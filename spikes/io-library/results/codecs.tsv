@@ -1,0 +1,17 @@
+file	containers	methods
+ancient.v30.noref.cram	29	gzip,gzip-min,r4x8-o0,r4x8-o1,raw
+ancient.v31.noref.archive.cram	4	arith-o0,arith-o1,arith-o1R,arith-stripe,bzip2-7,fqzcomp,gzip-max,gzip-min,r32x16-o0,r32x16-o1,r4x16-o0,r4x16-o0P,r4x16-o1,rNx16-cat,tok3-arith
+ancient.v31.noref.cram	29	gzip,gzip-min,r32x16-o1PR,r4x16-o0,r4x16-o0P,r4x16-o0R,r4x16-o1,rNx16-cat,rNx16-xo0,raw,tok3-rans
+ancient.x100.v31.noref.cram	1299	gzip,gzip-min,r32x16-o1PR,r4x16-o0,r4x16-o0P,r4x16-o0R,r4x16-o1,r4x16-o1PR,rNx16-cat,rNx16-xo0,raw,tok3-rans
+ancient21.v30.bzip2-lzma.cram	1	bzip2-5,gzip,gzip-min,r4x8-o0,raw
+ancient21.v30.cram	1	gzip,gzip-min,r4x8-o0,r4x8-o1,raw
+ancient21.v31.archive.cram	1	arith-o0,arith-o1,arith-stripe,bzip2-7,fqzcomp,gzip-max,rNx16-cat,raw,tok3-arith
+ancient21.v31.archive9.cram	1	arith-o0,arith-o1,arith-stripe,fqzcomp,gzip-max,rNx16-cat,raw,tok3-arith
+ancient21.v31.cram	1	gzip,gzip-min,r32x16-o1,r4x16-o0,rNx16-cat,raw,tok3-rans
+ancient21.v31.embed.cram	1	gzip,gzip-min,r32x16-o1,r32x16-o1PR,r4x16-o0,rNx16-cat,raw,tok3-rans
+ancient21.v31.fast.cram	1	gzip-min,r32x16-o1,r4x16-o0,r4x16-o1,raw
+ancient21.v31.small.cram	1	bzip2-6,fqzcomp,gzip,gzip-min,r4x16-o0,rNx16-cat,raw,tok3-rans
+ancient21.v31.store-md.cram	1	gzip,gzip-min,r32x16-o1,r4x16-o0,r4x16-o1,rNx16-cat,raw,tok3-rans
+modern.v30.cram	294	gzip,gzip-min,r4x8-o0,r4x8-o1,raw
+modern.v31.archive.cram	30	arith-o0,arith-o0R,arith-o1,arith-o1P,arith-o1PR,arith-o1R,arith-stripe,bzip2-7,fqzcomp,gzip-max,r32x16-o0,r32x16-o1,r32x16-o1P,r32x16-o1R,r4x16-o0,r4x16-o0R,r4x16-o1,rNx16-cat,raw,tok3-arith
+modern.v31.cram	294	gzip,gzip-min,r32x16-o1,r32x16-o1R,r4x16-o0,r4x16-o0P,r4x16-o0R,r4x16-o1,r4x16-o1R,rNx16-cat,rNx16-xo0,raw,tok3-rans

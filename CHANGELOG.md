@@ -9,6 +9,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Project plan, research notes on the original tools, credits and contribution guide.
 - Cargo workspace with the `damageprofiler-core` library, the `damageprofiler-rs` binary and the `xtask` developer tool.
 - Reference-tool harness: `cargo xtask golden` runs the original tools from containers pinned by digest and stores their output with a provenance record. 37 cases cover DamageProfiler 1.1, mapDamage 2.2.3 and PMDtools 0.60.
+- Decision record for the HTS library: noodles, after a spike that compared it with rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness. The spike and its results are in `spikes/io-library`.
 - Command-line skeleton: `profile`, `legacy`, `report`, `fit`, `score`, `rescale` and `trim` are declared and exit with code 3 until they are implemented.
 
 ### Changed

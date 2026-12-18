@@ -1,0 +1,21 @@
+# Spike for issue M0-08: noodles against rust-htslib. Not part of the workspace:
+# it has its own lock file so its dependencies never constrain the real crates.
+[package]
+name = "io-library-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[dependencies]
+noodles = { version = "0.122", features = ["bam", "sam", "cram", "bgzf", "fasta", "core"] }
+noodles-bgzf = { version = "0.55", features = ["libdeflate"] }
+noodles-cram = { version = "0.105", features = ["libdeflate"] }
+rust-htslib = { version = "1.0", default-features = false, features = ["libdeflate", "bzip2", "lzma"] }

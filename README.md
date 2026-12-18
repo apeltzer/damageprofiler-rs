@@ -10,7 +10,7 @@ Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler
 - Much faster, with memory use that does not grow with the number of reads or the size of the reference.
 - A superset that also covers what [mapDamage2](https://github.com/ginolhac/mapDamage) and [PMDtools](https://github.com/pontussk/PMDtools) offer: flanking base composition, damage model estimation, base-quality rescaling, PMD scores and filtering, CpG and UDG-aware counting, single-stranded libraries.
 
-The scope, the compatibility rules and the test and benchmark strategy are in [PLAN.md](PLAN.md). What was learned about the original tools is in [docs/research/reference-tools.md](docs/research/reference-tools.md).
+The scope, the compatibility rules and the test and benchmark strategy are in [PLAN.md](PLAN.md). What was learned about the original tools is in [docs/research/reference-tools.md](docs/research/reference-tools.md). Decisions with their evidence are in [docs/decisions](docs/decisions).
 
 ## Building
 
