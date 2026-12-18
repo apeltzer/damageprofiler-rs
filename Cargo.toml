@@ -7,7 +7,7 @@ default-members = ["crates/damageprofiler-core", "crates/damageprofiler-rs"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.91"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/apeltzer/damageprofiler-rs"
 authors = ["Alexander Peltzer"]

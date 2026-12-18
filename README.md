@@ -19,7 +19,7 @@ cargo build --release
 ./target/release/damageprofiler-rs --help
 ```
 
-Rust 1.85 or later is required.
+Rust 1.91 or later is required.
 
 ## Validation status
 

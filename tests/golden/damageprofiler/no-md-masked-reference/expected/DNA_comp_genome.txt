@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file no_md_masked.sam
+# Sample ID: no_md_masked.sam
+DNA base frequencies Sample
+A	C	G	T
+0.273972602739726	0.2465753424657534	0.2602739726027397	0.2191780821917808
+
+DNA base frequencies Reference
+A	C	G	T
+0.2792022792022792	0.2564102564102564	0.2564102564102564	0.20797720797720798

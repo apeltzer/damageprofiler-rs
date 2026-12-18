@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Reads without MD tags on a reference with soft-masked bases, an IUPAC code and N; one read runs past the end of its sequence."
+inputs = ["../../../fixtures/no_md_masked.sam", "../../../fixtures/masked.fa", "../../../fixtures/masked.fa.fai"]
+args = ["-i", "no_md_masked.sam", "-o", "out", "-r", "masked.fa"]
+output_dir = "out"
+keep_streams = true

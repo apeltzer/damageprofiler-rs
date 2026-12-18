@@ -1,0 +1,4 @@
+md_too_short
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 20 for read md_too_short with CIGAR 31M
+No MD tag defined. Please specify reference file which is needed for MD tag calculations.

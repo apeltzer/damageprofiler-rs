@@ -24,6 +24,13 @@ These are named here so the credit exists before the code does. Each entry gets 
 | [bamUtil trimBam](https://github.com/statgen/bamUtil) | End trimming behaviour |
 | [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Frequency-threshold masking |
 
+## Libraries
+
+| Library | Role | Licence |
+| --- | --- | --- |
+| [noodles](https://github.com/zaeleus/noodles) by Michael Macias and contributors | Reads SAM, BAM, BGZF and indexed FASTA | MIT |
+| [htsjdk](https://github.com/samtools/htsjdk) by the Broad Institute and contributors | Not a dependency. DamageProfiler 1.1 takes its reference bases from htsjdk 2.22.0, so the rules of `SequenceUtil.makeReferenceFromAlignment` and `SequenceUtil.calculateMdAndNmTags` are reimplemented in `crates/damageprofiler-core/src/md.rs` to give the same numbers | MIT |
+
 ## Tools used for testing and benchmarking
 
 [gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks.

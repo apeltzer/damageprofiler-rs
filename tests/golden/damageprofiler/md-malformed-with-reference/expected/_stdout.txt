@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:md_malformed.sam
+	Output folder:out

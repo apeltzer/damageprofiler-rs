@@ -55,7 +55,7 @@ Running without arguments starts the JavaFX GUI.
 
 - Format is chosen by file extension only (`.sam`, `.bam`, `.cram`); no stdin.
 - With `-r`, the whole FASTA is loaded into memory even if every read has an MD tag.
-- Per read, MD is used when present; otherwise MD is computed from the cached reference.
+- Per read, MD is used when present; otherwise MD is computed from the cached reference. An MD tag that htsjdk cannot use is recomputed from the reference when `-r` is given and ends the run otherwise; see section 8 for the details.
 - Reference names are stored after splitting on the substring `ref`, but looked up by the raw name, so MD-less input whose reference names contain `ref` crashes.
 - No check of FASTA lengths against the header (#62).
 - Only the unmapped flag is checked. No filter for duplicate, secondary, supplementary, QC-fail, MAPQ or length. No paired-end logic.
@@ -451,6 +451,28 @@ The Java runtime is older than JDK 19, so `Double.toString` in the target is the
 | No MD tags and no reference exits 1 | Confirmed | `damageprofiler/chrT-no-md-no-reference` |
 | `-r` needs a `.fai` index next to the FASTA | **New.** Without it: `FileNotFoundException`, exit 1, even when every read has an MD tag | `damageprofiler/reference-without-fai` |
 | Reference names containing `ref` | **Worse than the source reading.** A name such as `ref1` crashes with `StringIndexOutOfBoundsException` in `FastACacher.getKeyName` as soon as `-r` is given, even when every read has an MD tag. A name of the form `gi\|…\|ref\|…\|` works with MD tags and ends in a `NullPointerException` at `DamageProfiler.java:186` without them | `damageprofiler/reference-name-contains-ref`, `damageprofiler/gi-name-md-and-reference`, `damageprofiler/gi-name-no-md-with-reference` |
+
+### DamageProfiler 1.1: MD tags and reference lookup
+
+Added with issue M1-02. The fixtures are written by `tests/fixtures/make_reference.py`; every read has its own length, so it can be found again in `lgdistribution.txt`.
+
+| Finding | Result | Case |
+| --- | --- | --- |
+| An MD tag that describes more than the alignment is accepted | Confirmed: `36M` with `MD:Z:46` and `37M` with `MD:Z:37A5` are used, without a message | `damageprofiler/md-shapes` |
+| A run of matches in MD may continue across an insertion or a skipped region | Confirmed: `10M2I26M` with `MD:Z:36` and `10M50N29M` with `MD:Z:39` are used | `damageprofiler/md-shapes` |
+| A lowercase reference base in MD is kept in lowercase | Confirmed: the mismatch of `MD:Z:10c20` is missing from `C>A` at position 11, where the only count comes from another read, and it is in the edit distance | `damageprofiler/md-shapes` |
+| The MD tag is believed over the real reference | Confirmed: a read identical to the reference with `MD:Z:5A42` gets a mismatch at position 6 | `damageprofiler/md-shapes` |
+| Lowercase read bases in SAM text are folded to uppercase | Confirmed: a read written in lowercase enters read composition and its mismatch is counted | `damageprofiler/md-shapes` |
+| `H`, `P`, `=`, `X` and `N` in the CIGAR | Confirmed: hard clips and pads are ignored, `=` and `X` are treated as `M`, a skipped region does not shift positions | `damageprofiler/md-shapes` |
+| An MD tag that contradicts the CIGAR, no `-r` | **New.** The run ends at the first such read with "No MD tag defined. Please specify reference file …" and exit code 1; nothing is written | `damageprofiler/md-malformed-no-reference` |
+| An MD tag that contradicts the CIGAR, with `-r` | **New.** The tag is recomputed from the reference and the read is used; the error stream names each read. Seen for a tag that is too short, one with an ambiguity code, a run of matches over a deletion, a deletion where the CIGAR has none, and a deletion longer than the CIGAR's | `damageprofiler/md-malformed-with-reference` |
+| A read's length can be counted twice | **New.** With `10M2D10M2S` and `MD:Z:22`, htsjdk returns a pseudo-reference two characters longer than the read. The length is entered, the comparison then fails, the tag is recomputed and the length is entered again: `lgdistribution.txt` has 2 at length 22 for one read | `damageprofiler/md-run-over-deletion-clipped` |
+| Without MD, a mismatch on a soft-masked reference base is not counted | **New.** htsjdk writes the reference character into the computed tag as it is, the pseudo-reference then holds a lowercase letter, and the counting code only knows uppercase. The mismatch stays in the edit distance. Matches on soft-masked bases are unaffected, because htsjdk compares without case | `damageprofiler/no-md-masked-reference` |
+| Without MD, a mismatch or deletion on an ambiguity code skips the read | **New.** The reference has `R`: reads with `A` or `C` there, and a read with a deletion over it, are reported as "will be skipped"; a read with `R` itself is used, because equal codes match | `damageprofiler/no-md-masked-reference` |
+| Without MD, `N` in the reference | Confirmed: read bases against `N` are mismatches that no substitution column counts; `N` against `N` is a match | `damageprofiler/no-md-masked-reference` |
+| Without MD, a read past the end of its reference sequence is skipped | **New.** `40M` starting 20 bases before the end: the computed tag stops at the end ("Illegal MD pattern: 20") and the read is skipped | `damageprofiler/no-md-masked-reference` |
+
+A `.` in a read cannot be told from `N` in any output file, so how htsjdk reads it was not determined.
 
 ### mapDamage 2.2.3
 

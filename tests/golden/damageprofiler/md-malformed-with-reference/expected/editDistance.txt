@@ -1,0 +1,4 @@
+#Edit distances for file:md_malformed.sam
+Edit distance	Occurrences
+0.0	0
+1.0	0

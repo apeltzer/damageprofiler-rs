@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "A read whose MD tag has a run of matches where the CIGAR has a deletion and which ends in a soft clip; indexed reference given with -r."
+inputs = ["../../../fixtures/md_run_over_deletion_clipped.sam", "../../../fixtures/masked.fa", "../../../fixtures/masked.fa.fai"]
+args = ["-i", "md_run_over_deletion_clipped.sam", "-o", "out", "-r", "masked.fa"]
+output_dir = "out"
+keep_streams = true

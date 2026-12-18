@@ -1,0 +1,20 @@
+iupac_read_a
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 15R18 for read iupac_read_a with CIGAR 34M
+Re-calculation failed. Record iupac_read_a will be skipped.
+
+iupac_read_c
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 15R11 for read iupac_read_c with CIGAR 27M
+Re-calculation failed. Record iupac_read_c will be skipped.
+
+deletion_iupac
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Got a deletion in CIGAR (10M2D29M, deletion 2 length) with an unequal ref insertion in MD (10^CR19N0N0N0N6, md 1 length
+Re-calculation failed. Record deletion_iupac will be skipped.
+
+past_the_end
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 20 for read past_the_end with CIGAR 40M
+Re-calculation failed. Record past_the_end will be skipped.
+

@@ -1,0 +1,7 @@
+# table produced by DamageProfiler
+# using mapped file md_run_over_deletion_clipped.sam
+# Sample ID: md_run_over_deletion_clipped.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	22	2
++	30	1

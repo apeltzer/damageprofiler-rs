@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:md_run_over_deletion_clipped.sam
+	Output folder:out

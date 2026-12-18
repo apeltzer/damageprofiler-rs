@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Reads whose MD tag contradicts the CIGAR, between good reads; no reference given."
+inputs = ["../../../fixtures/md_malformed.sam"]
+args = ["-i", "md_malformed.sam", "-o", "out"]
+output_dir = "out"
+keep_streams = true

@@ -173,6 +173,8 @@ Every place where native behaviour differs from an original is recorded in `docs
 | D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
 | D-15 | With `-r`, a reference name containing `ref` crashes (`ref1`) or, for `gi\|…\|ref\|…\|` names without MD tags, ends in a NullPointerException | Names are used as written | No, never reproduced |
 | D-16 | `-r` fails without a `.fai` file next to the FASTA, even when every read has an MD tag | The index is used when present and built in memory otherwise | No, never reproduced |
+| D-17 | A read whose MD tag contradicts its CIGAR: without `-r` the run ends with exit code 1 at that read; with `-r` the tag is recomputed from the reference, and in one arrangement (a run of matches over a deletion, read ending in a soft clip) the read's length is then counted twice | With a reference the bases come from it and the read is counted once; without one the read is skipped and reported. Settled with the `profile` command in M1-08 | Yes, except the double count, which is never reproduced |
+| D-18 | Reads without MD tag, reference given: a mismatch on a soft-masked (lowercase) reference base is left out of the substitution counts but stays in the edit distance; a read with a mismatch or deletion on an ambiguity code, or running past the end of its reference sequence, is skipped with a message | Reference bases are folded to uppercase; ambiguity codes are counted as what they are and such reads are kept; a read past the end is skipped and reported | Yes |
 
 ## 7. Interfaces
 
@@ -246,10 +248,18 @@ The command-line tool is a thin layer over a library crate, so the counting engi
 
 ```rust
 /// Where reads come from: SAM, BAM, CRAM or a test vector.
-trait RecordSource { fn next_batch(&mut self, out: &mut Vec<Record>) -> Result<bool>; }
+trait RecordSource {
+    fn header(&self) -> &Header;
+    fn read_record(&mut self, record: &mut Record) -> Result<bool, ReadError>;
+    fn next_batch(&mut self, batch: &mut Vec<Record>, max: usize) -> Result<bool, ReadError>;
+}
 
-/// Reference bases for MD-less reads, CRAM decoding and flanks.
-trait ReferenceProvider { fn fetch(&self, tid: usize, start: u64, end: u64) -> Result<Cow<[u8]>>; }
+/// Reference sequences for MD-less reads, CRAM decoding and flanks. One sequence
+/// is read at a time and shared between threads.
+trait ReferenceProvider: Send + Sync {
+    fn sequence(&self, name: &[u8]) -> Result<Arc<[u8]>, ReferenceError>;
+    fn length(&self, name: &[u8]) -> Option<u64>;
+}
 
 /// The reference bases under one alignment, from the MD tag or the FASTA,
 /// with one flanking base on each side where known.
@@ -450,7 +460,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 ### M1: core engine and DamageProfiler 1.1 parity
 
 - [x] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
-- [ ] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
+- [x] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
 - [ ] M1-03 Count tensor and histograms with integer counters
 - [ ] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants

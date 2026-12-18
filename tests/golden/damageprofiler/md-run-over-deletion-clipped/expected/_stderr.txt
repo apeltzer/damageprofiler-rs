@@ -1,0 +1,5 @@
+md_run_over_deletion_clipped
+MD and NM value will be re-calculated.
+Error:java.lang.IllegalArgumentException: CharSequences must have the same length
+Re-calculation was successful!
+

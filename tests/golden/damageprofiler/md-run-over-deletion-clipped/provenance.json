@@ -1,0 +1,59 @@
+{
+  "description": "A read whose MD tag has a run of matches where the CIGAR has a deletion and which ends in a soft clip; indexed reference given with -r.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "md_run_over_deletion_clipped.sam",
+    "-o",
+    "out",
+    "-r",
+    "masked.fa"
+  ],
+  "inputs_sha256": {
+    "masked.fa": "fed2e90188e8911ab4fb17d06fd138f23ff1fdce0677598afdc86565e6791057",
+    "masked.fa.fai": "fb6bd140b8d736858d7acf324e315d80229e1d4f1dca6bc6dbad9b29642b6228",
+    "md_run_over_deletion_clipped.sam": "80ce01ae5f85bbad83b49a03698e22ecb357f6944ca1882c3206fb87288b3824"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "DamagePlot.pdf",
+    "DamagePlot_five_prime.svg",
+    "DamagePlot_three_prime.svg",
+    "DamageProfiler.log",
+    "Length_plot.pdf",
+    "Length_plot_combined_data.svg",
+    "Length_plot_forward_reverse_separated.svg",
+    "dmgprof.json",
+    "editDistance.txt",
+    "edit_distance.pdf",
+    "edit_distance.svg",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "_stderr.txt",
+    "_stdout.txt",
+    "dmgprof.json",
+    "editDistance.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T20:52:37Z"
+}
