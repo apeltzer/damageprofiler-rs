@@ -116,6 +116,20 @@ pub trait EventSink {
     fn read(&mut self, summary: &ReadSummary);
 }
 
+/// Two sinks that take the same events, the first one first.
+impl<A: EventSink, B: EventSink> EventSink for (A, B) {
+    #[inline]
+    fn column(&mut self, column: &Column) {
+        self.0.column(column);
+        self.1.column(column);
+    }
+
+    fn read(&mut self, summary: &ReadSummary) {
+        self.0.read(summary);
+        self.1.read(summary);
+    }
+}
+
 /// The reference under one alignment.
 ///
 /// `bases` holds one base for every `M`, `=`, `X` and `D` position of the

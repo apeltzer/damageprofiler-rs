@@ -159,7 +159,7 @@ Every place where native behaviour differs from an original is recorded in `docs
 | --- | --- | --- | --- |
 | D-01 | `editDistance.txt` counts all 0, rows in hash order | Correct counts, sorted | OP-02 |
 | D-02 | Missing tab in three blocks of `misincorporation.txt` | Well-formed table | OP-02 |
-| D-03 | Mean, median and standard deviation computed with one extra count per length and strand | Exact statistics | OP-02 |
+| D-03 | Mean, median and standard deviation computed with one extra count per length and strand, and summed in the iteration order of the Java hash maps of lengths | Exact statistics from integer sums | Yes, to the last digit (M1-05); see D-19 for the one limit |
 | D-04 | `-l` reset to 100 after the first read; `-l 50` and `-l 200` both exit 1 without complete output | `-l` honoured | Only `-l 100` accepted |
 | D-05 | `->T` insertions never counted; reverse-strand C/G/T insertions dropped at 5' | Counted | Yes |
 | D-06 | Deletions never counted | Counted | Yes |
@@ -175,6 +175,7 @@ Every place where native behaviour differs from an original is recorded in `docs
 | D-16 | `-r` fails without a `.fai` file next to the FASTA, even when every read has an MD tag | The index is used when present and built in memory otherwise | No, never reproduced |
 | D-17 | A read whose MD tag contradicts its CIGAR: without `-r` the run ends with exit code 1 at that read; with `-r` the tag is recomputed from the reference, and in one arrangement (a run of matches over a deletion, read ending in a soft clip) the read's length is then counted twice | With a reference the bases come from it and the read is counted once; without one the read is skipped and reported. Settled with the `profile` command in M1-08 | Yes, except the double count, which is never reproduced |
 | D-18 | Reads without MD tag, reference given: a mismatch on a soft-masked (lowercase) reference base is left out of the substitution counts but stays in the edit distance; a read with a mismatch or deletion on an ambiguity code, or running past the end of its reference sequence, is skipped with a message | Reference bases are folded to uppercase; ambiguity codes are counted as what they are and such reads are kept; a read past the end is skipped and reported | Yes |
+| D-19 | The iteration order of Java hash maps shows in the output: in the last digits of mean and standard deviation, and in the order of rows and JSON keys. The order depends on which read length is seen first. When nine or more keys share one slot of a table with 64 or more slots, Java keeps them in a tree | Sorted output; statistics that do not depend on the order of the reads | Yes, except for maps with such a tree, where mean and standard deviation can differ from the Java tool's in their last digits. Read lengths below 65,536 that span fewer than 512 values on a strand cannot form one |
 
 ## 7. Interfaces
 
@@ -287,7 +288,7 @@ A view does not look up the reference itself. The engine resolves the bases unde
 
 ## 8. Architecture
 
-**Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool; for CRAM it hands over whole containers, which the workers decode themselves. Each worker walks its records through an `AlignmentView` into thread-local accumulators. The spike in M0-08 measured why the pool is needed: with record handling on one thread, extra decompression threads stop helping after two. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers.
+**Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool; for CRAM it hands over whole containers, which the workers decode themselves. Each worker walks its records through an `AlignmentView` into thread-local accumulators. The spike in M0-08 measured why the pool is needed: with record handling on one thread, extra decompression threads stop helping after two. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers. One thing in `dp-1.1` mode is not a sum: the order in which read lengths are first seen, which the Java tool's statistics depend on (D-19). `FirstSeen` records it per batch, and batches are joined in input order.
 
 **Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. A tensor takes 60 counters of 64 bits per end, strand and position (36 symbol pairs, and 24 more for reference C and G in CpG and non-CpG context), which is 192 kB for a window of 100. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
 
@@ -463,7 +464,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
 - [x] M1-03 Count tensor and histograms with integer counters
 - [x] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
-- [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
+- [x] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
 - [ ] M1-06 Writers for the nine text files and `dmgprof.json`
 - [ ] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
 - [ ] M1-08 `profile` command with native behaviour; `docs/deviations.md`
@@ -480,7 +481,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [ ] M2-04 `--max-reads`, `--subsample`, `--seed`
 - [ ] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [ ] M2-06 Region and reference restriction, using the index when present
-- [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks
+- [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks. Candidate from M1-05: the `dp-1.1` summary statistics repeat one floating-point addition per read, four times over; runs of equal terms can be stepped through without changing a bit
 - [ ] M2-08 aarch64 build and determinism test across architectures
 
 ### M3: plots, report, JSON

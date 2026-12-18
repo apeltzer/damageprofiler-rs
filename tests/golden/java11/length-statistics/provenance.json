@@ -1,0 +1,25 @@
+{
+  "description": "Mean, standard deviation and median of read lengths as the code of DamageProfiler 1.1 computes them with commons-math3 3.5, and the iteration order of its HashMap of lengths.",
+  "tool": "java11",
+  "tool_version": "11.0.9.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "java",
+    "-cp",
+    "/usr/local/share/damageprofiler-1.1-2/DamageProfiler-1.1-java11.jar",
+    "LengthStatistics.java",
+    "lengths.txt"
+  ],
+  "inputs_sha256": {
+    "LengthStatistics.java": "b7a6284399d844782b3427399cf49d8b782603caef2fa2654f09084248e51fb4",
+    "lengths.txt": "180596a2bcb415f9e29072e70e8b5f279852bbe3dab048485663670f3627ccd8"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "statistics.tsv"
+  ],
+  "generated_utc": "2026-12-18T21:38:27Z"
+}

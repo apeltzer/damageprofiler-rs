@@ -10,15 +10,22 @@
 //!    orientation.
 //! 4. [`tally`] counts the events: the tensor of [`counts`] and the
 //!    [`histogram`]s, all integers, which merge by addition.
+//! 5. [`statistics`] summarises the histograms.
+//!
+//! For the legacy output, [`java_format`] writes numbers as the Java runtime of
+//! DamageProfiler 1.1 writes them, and [`java_hash`] gives the order in which a
+//! Java hash map hands out its keys.
 
 pub mod counts;
 pub mod histogram;
 pub mod java_format;
+pub mod java_hash;
 pub mod md;
 pub mod record;
 pub mod reference;
 pub mod resolve;
 pub mod source;
+pub mod statistics;
 pub mod tally;
 pub mod view;
 
