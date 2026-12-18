@@ -195,9 +195,40 @@ fn errors_say_where_reading_failed() {
         }
     };
     assert!(
-        matches!(truncated, ReadError::Header(_) | ReadError::Record { .. }),
+        matches!(&truncated, ReadError::Truncated { what } if what == "record 1"),
         "{truncated}"
     );
+
+    // What cannot be alignments is refused before a parser sees it.
+    let open = |bytes: &[u8]| AlignmentFile::from_reader(Cursor::new(bytes.to_vec())).unwrap_err();
+    assert!(matches!(open(b""), ReadError::Empty));
+    assert!(matches!(
+        open(b">chr1\nACGT\n"),
+        ReadError::NotAlignments { .. }
+    ));
+    // gzip, but not the block format of BAM.
+    let gzip = [
+        0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    assert!(matches!(open(&gzip), ReadError::Gzip));
+    // A BAM file cut inside the header of its first block.
+    assert!(matches!(open(&bam[..17]), ReadError::Truncated { .. }));
+
+    // A file that was read to its end knows whether it ended as it should.
+    let read_all = |bytes: &[u8]| -> Option<&'static str> {
+        let mut file = AlignmentFile::from_reader(Cursor::new(bytes.to_vec())).unwrap();
+        let mut record = Record::default();
+        assert_eq!(file.sign_of_a_cut(), None, "before the end");
+        while file.read_record(&mut record).unwrap() {}
+        file.sign_of_a_cut()
+    };
+    assert_eq!(read_all(&bam), None);
+    assert!(
+        read_all(&bam[..bam.len() - 28]).is_some_and(|sign| sign.contains("end-of-file block"))
+    );
+    let sam = fs::read(fixtures().join("md_shapes.sam")).unwrap();
+    assert_eq!(read_all(&sam), None);
+    assert!(read_all(&sam[..sam.len() - 1]).is_some_and(|sign| sign.contains("line feed")));
 
     // A SAM line with a broken field: the third record has a CIGAR that is not one.
     let text = "@SQ\tSN:chr1\tLN:100\n\

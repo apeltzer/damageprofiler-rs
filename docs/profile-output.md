@@ -4,7 +4,9 @@
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25]
 ```
 
-writes six files into the output directory. This page says what is in them. The layout of the tables is meant to stay; the summary file `damageprofiler-rs.json` has format version 0.1 and may change until its schema is published.
+writes six files into the output directory. This page says what is in them.
+
+The input is SAM, BAM, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay; the summary file `damageprofiler-rs.json` has format version 0.1 and may change until its schema is published.
 
 ## Which reads are counted
 
@@ -90,4 +92,4 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 
 ## Exit codes
 
-0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input, which includes a file without a single byte.
+0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit. 3 for CRAM input, which this version cannot read yet.

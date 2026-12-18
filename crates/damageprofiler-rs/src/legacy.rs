@@ -14,10 +14,11 @@ use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use damageprofiler_core::legacy::{self, Compat, LegacyCounts};
-use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
-use damageprofiler_core::source::AlignmentFile;
+use damageprofiler_core::reference::ReferenceProvider;
+use damageprofiler_core::source::RecordSource;
 
 use crate::exit;
+use crate::input::{self, Failure};
 
 /// The version of the Java tool whose output is written.
 const JAVA_VERSION: &str = "1.1";
@@ -228,25 +229,36 @@ fn species(options: &Options) -> Result<Option<Vec<String>>, String> {
 }
 
 /// Counts and writes. An error is a message for the user.
-fn run(options: &Options) -> Result<(), String> {
-    let species = species(options)?;
-    let reference = options
-        .reference
-        .as_ref()
-        .map(IndexedFasta::open)
-        .transpose()
-        .map_err(|error| error.to_string())?;
+fn run(options: &Options) -> Result<(), Failure> {
+    let species = species(options).map_err(Failure::input)?;
+    let mut input = input::open(&options.input, false)?;
+    let reference = input::open_reference(options.reference.as_deref(), input.header())?;
+    if let Some((_, check)) = &reference {
+        // The Java tool does not compare the two (D-20), and with MD tags it
+        // does not read the reference at all. So this is no error here.
+        if let Some(mismatch) = check.mismatch() {
+            eprintln!(
+                "  warning: the reference does not fit the input: {mismatch}. DamageProfiler 1.1 \
+                 does not check this; reads without a usable MD tag get their bases from this \
+                 reference all the same."
+            );
+        } else if let Some(note) = check.missing_note() {
+            eprintln!("  note: {note}");
+        }
+    }
     let provider = reference
         .as_ref()
-        .map(|fasta| fasta as &dyn ReferenceProvider);
-    let mut input = AlignmentFile::open(&options.input).map_err(|error| error.to_string())?;
+        .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
     let groups = legacy::count(
         &mut input,
         provider,
         options.only_merged,
         species.as_deref(),
-    )
-    .map_err(|error| format!("{}: {error}", options.input))?;
+    );
+    // Also when counting failed: the last read of a file that was cut off is
+    // a likely place for it to fail.
+    input::warn_if_cut_off(&input);
+    let groups = groups.map_err(|error| Failure::input(format!("{}: {error}", options.input)))?;
 
     for group in &groups {
         let directory = match &group.species {
@@ -261,7 +273,9 @@ fn run(options: &Options) -> Result<(), String> {
         );
         fs::create_dir_all(&directory)
             .and_then(|()| files.write_to(&directory))
-            .map_err(|error| format!("cannot write to {}: {error}", directory.display()))?;
+            .map_err(|error| {
+                Failure::input(format!("cannot write to {}: {error}", directory.display()))
+            })?;
         report(group, &directory);
         if !files.order_is_known() {
             eprintln!(
@@ -349,9 +363,9 @@ pub fn main(arguments: &[String]) -> ExitCode {
     }
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("error: {message}");
-            ExitCode::from(exit::INPUT)
+        Err(failure) => {
+            eprintln!("error: {}", failure.message);
+            ExitCode::from(failure.code)
         }
     }
 }

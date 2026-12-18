@@ -1,0 +1,76 @@
+//! Opening the input and the reference, for both commands.
+
+use std::path::Path;
+
+use damageprofiler_core::reference::IndexedFasta;
+use damageprofiler_core::resolve::ReferenceCheck;
+use damageprofiler_core::source::{AlignmentFile, Header, ReadError};
+
+use crate::exit;
+
+/// A run that ends with an error: the message and the exit code.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// One of the codes of [`exit`].
+    pub code: u8,
+    /// What to tell the user, without the leading `error: `.
+    pub message: String,
+}
+
+impl Failure {
+    /// An error in the input: exit code 2.
+    pub fn input(message: impl Into<String>) -> Self {
+        Self {
+            code: exit::INPUT,
+            message: message.into(),
+        }
+    }
+}
+
+/// A read error as a failure. The message names the input, and CRAM, which is
+/// a valid input that this version cannot read, gets the exit code for that.
+pub fn read_failure(input: &str, error: &ReadError) -> Failure {
+    let message = match error {
+        // This message has the path in it.
+        ReadError::Open { .. } => error.to_string(),
+        _ => format!("{input}: {error}"),
+    };
+    let code = match error {
+        ReadError::Cram => exit::UNSUPPORTED,
+        _ => exit::INPUT,
+    };
+    Failure { code, message }
+}
+
+/// Opens the alignments. With `stdin`, the name `-` stands for standard input.
+pub fn open(input: &str, stdin: bool) -> Result<AlignmentFile, Failure> {
+    if stdin && input == "-" {
+        AlignmentFile::from_reader(std::io::stdin())
+    } else {
+        AlignmentFile::open(input)
+    }
+    .map_err(|error| read_failure(input, &error))
+}
+
+/// Opens the reference, if one was given, and compares it with the header.
+pub fn open_reference(
+    path: Option<&Path>,
+    header: &Header,
+) -> Result<Option<(IndexedFasta, ReferenceCheck)>, Failure> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let fasta = IndexedFasta::open(path).map_err(|error| Failure::input(error.to_string()))?;
+    let check = ReferenceCheck::of(header, &fasta);
+    Ok(Some((fasta, check)))
+}
+
+/// Warns when the input does not end as a complete file does.
+pub fn warn_if_cut_off(input: &AlignmentFile) {
+    if let Some(sign) = input.sign_of_a_cut() {
+        eprintln!(
+            "  warning: the input {sign}. It was probably cut off, and reads or parts of the \
+             last read may be missing."
+        );
+    }
+}

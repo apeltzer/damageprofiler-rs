@@ -153,7 +153,7 @@ The tolerances for the last three rows are proposals until you approve them (OP-
 
 ### Deviations register
 
-Every place where native behaviour differs from an original is recorded in [docs/deviations.md](docs/deviations.md) with an identifier, an input that shows it, and the mode that restores the original behaviour. The register started in this section with D-01 to D-13 and moved to that file with M1-08; it holds D-01 to D-19 now, all for DamageProfiler 1.1. Identifiers are never reused.
+Every place where native behaviour differs from an original is recorded in [docs/deviations.md](docs/deviations.md) with an identifier, an input that shows it, and the mode that restores the original behaviour. The register started in this section with D-01 to D-13 and moved to that file with M1-08; it holds D-01 to D-20 now, all for DamageProfiler 1.1. Identifiers are never reused.
 
 ## 7. Interfaces
 
@@ -215,7 +215,7 @@ As built in M1-07:
 | 0 | Success, including valid input with zero usable reads |
 | 1 | Usage error |
 | 2 | Input error: missing or unreadable file, malformed record, reference mismatch |
-| 3 | Unsupported feature requested |
+| 3 | Unsupported feature requested. Until M2-05 this includes CRAM input |
 
 ### Output layout
 
@@ -465,7 +465,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
 - [x] M1-08 `profile` command with native behaviour; `docs/deviations.md`
 - [x] M1-09 Zero-read, header-only and single-read inputs give valid output
-- [ ] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
+- [x] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
 - [ ] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
 - [ ] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on
 

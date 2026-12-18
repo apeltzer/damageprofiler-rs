@@ -30,12 +30,13 @@ damageprofiler-rs legacy -i sample.bam -o results/ -t 25
 damageprofiler-rs legacy -h
 ```
 
-The options are those of DamageProfiler 1.1. A copy or link of the binary named `damageprofiler` behaves as `damageprofiler-rs legacy`. Input is SAM or BAM; `-r` takes a FASTA for reads without an `MD` tag. The files reproduce the Java tool's known defects on purpose. `--compat fixed` corrects three of them in the same file layout: the edit distance counts, a missing tab, and mean, median and standard deviation of the read lengths.
+The options are those of DamageProfiler 1.1. A copy or link of the binary named `damageprofiler` behaves as `damageprofiler-rs legacy`. Input is SAM or BAM, recognised by content; `-r` takes a FASTA for reads without an `MD` tag. The files reproduce the Java tool's known defects on purpose. `--compat fixed` corrects three of them in the same file layout: the edit distance counts, a missing tab, and mean, median and standard deviation of the read lengths.
 
 With this tool's own counting and tables:
 
 ```sh
 damageprofiler-rs profile -i sample.bam -o results/ --window 25
+samtools view -u -q 30 sample.bam | damageprofiler-rs profile -i - -o results/
 ```
 
 It leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
@@ -46,7 +47,7 @@ No performance figure has been measured, and nothing has been compared on real d
 
 | Feature | Compared with | Data | Result | Date |
 | --- | --- | --- | --- | --- |
-| `legacy`: the nine text files and `dmgprof.json` | DamageProfiler 1.1 with OpenJDK 11, Bioconda build `1.1-2`, from the container pinned in `reference-tools/manifest.toml` | 28 runs on the synthetic SAM files in `tests/fixtures` (1 to 60 reads each), with the arguments in `tests/golden/damageprofiler/*/case.toml` | Identical bytes in 318 of 320 files. The two that differ are `lgdistribution.txt` and `dmgprof.json` of one run in which the Java tool counts a read's length twice (D-17) | 2026-12-18 |
+| `legacy`: the nine text files and `dmgprof.json` | DamageProfiler 1.1 with OpenJDK 11, Bioconda build `1.1-2`, from the container pinned in `reference-tools/manifest.toml` | 30 runs on the synthetic SAM files in `tests/fixtures` (1 to 60 reads each), with the arguments in `tests/golden/damageprofiler/*/case.toml` | Identical bytes in 338 of 340 files. The two that differ are `lgdistribution.txt` and `dmgprof.json` of one run in which the Java tool counts a read's length twice (D-17) | 2026-12-18 |
 
 | `profile`: counts, substitution frequencies, lengths, base composition | The same | The 5 of those runs whose reads have no clipped bases, insertions, deletions or filtered flags, where both tools should count alike | The same numbers as in `misincorporation.txt`, `5pCtoT_freq.txt`, `3pGtoA_freq.txt`, `lgdistribution.txt` and `DNA_composition_sample.txt`. Edit distances equal the `NM` tags of the test files | 2026-12-18 |
 
