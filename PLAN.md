@@ -153,29 +153,7 @@ The tolerances for the last three rows are proposals until you approve them (OP-
 
 ### Deviations register
 
-Every place where native behaviour differs from an original is recorded in `docs/deviations.md` with an identifier, a minimal reproducing input, and the mode that restores the original behaviour. The initial entries, all for DamageProfiler 1.1:
-
-| ID | Original behaviour | Native behaviour | Reproduced in `dp-1.1` mode |
-| --- | --- | --- | --- |
-| D-01 | `editDistance.txt` counts all 0, rows in hash order | Correct counts, sorted | OP-02 |
-| D-02 | Missing tab in three blocks of `misincorporation.txt` | Well-formed table | OP-02 |
-| D-03 | Mean, median and standard deviation computed with one extra count per length and strand, and summed in the iteration order of the Java hash maps of lengths | Exact statistics from integer sums | Yes, to the last digit (M1-05); see D-19 for the one limit |
-| D-04 | `-l` reset to 100 after the first read; `-l 50` and `-l 200` both exit 1 without complete output | `-l` honoured | Only `-l 100` accepted |
-| D-05 | `->T` insertions never counted; reverse-strand C/G/T insertions dropped at 5' | Counted | Yes |
-| D-06 | Deletions never counted | Counted | Yes |
-| D-07 | Positions include soft-clipped bases; clipped bases count as mismatches in edit distance | OP-08 | Yes |
-| D-08 | Only unmapped reads filtered | OP-08 | Yes |
-| D-09 | `DNA_comp_genome.txt` is computed from read windows, not from the genome | Real genome composition in a separate file | Yes |
-| D-10 | `-sslib` cosmetic | Library type changes the counting | Yes |
-| D-11 | Crash or no output on zero reads; exit 0 on missing input. When every read is skipped for want of a usable reference, eight files are written, `dmgprof.json` and `editDistance.txt` are missing, and the exit code is 1. With `-s` or `-sf`, a name without reads gets no folder and the run goes on, with a message that gives the first name of the list whichever name it was | Zero-filled output; non-zero exit on real errors | No, never reproduced |
-| D-12 | Input type by file extension; no stdin | Content detection; stdin | No, never reproduced |
-| D-13 | Mirrored indel curves on the 3' plot | Correct orientation | No, never reproduced |
-| D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
-| D-15 | With `-r`, a reference name containing `ref` crashes (`ref1`) or, for `gi\|…\|ref\|…\|` names without MD tags, ends in a NullPointerException | Names are used as written | No, never reproduced |
-| D-16 | `-r` fails without a `.fai` file next to the FASTA, even when every read has an MD tag | The index is used when present and built in memory otherwise | No, never reproduced |
-| D-17 | A read whose MD tag contradicts its CIGAR: without `-r` the run ends with exit code 1 at that read; with `-r` the tag is recomputed from the reference, and in one arrangement (a run of matches over a deletion, read ending in a soft clip) the read's length is then counted twice | With a reference the bases come from it and the read is counted once; without one the read is skipped and reported. Settled with the `profile` command in M1-08 | Yes, except the double count, which is never reproduced |
-| D-18 | Reads without MD tag, reference given: a mismatch on a soft-masked (lowercase) reference base is left out of the substitution counts but stays in the edit distance; a read with a mismatch or deletion on an ambiguity code, or running past the end of its reference sequence, is skipped with a message | Reference bases are folded to uppercase; ambiguity codes are counted as what they are and such reads are kept; a read past the end is skipped and reported | Yes |
-| D-19 | The iteration order of Java hash maps shows in the output: in the last digits of mean and standard deviation, and in the order of rows and JSON keys. The order depends on which read length is seen first. When nine or more keys share one slot of a table with 64 or more slots, Java keeps them in a tree | Sorted output; statistics that do not depend on the order of the reads | Yes, except for maps with such a tree, where mean and standard deviation can differ from the Java tool's in their last digits. Read lengths below 65,536 that span fewer than 512 values on a strand cannot form one |
+Every place where native behaviour differs from an original is recorded in [docs/deviations.md](docs/deviations.md) with an identifier, an input that shows it, and the mode that restores the original behaviour. The register started in this section with D-01 to D-13 and moved to that file with M1-08; it holds D-01 to D-19 now, all for DamageProfiler 1.1. Identifiers are never reused.
 
 ## 7. Interfaces
 
@@ -219,8 +197,16 @@ As built in M1-07:
 - `-sf` wins over `-s`; the lines of the file are trimmed and empty lines left out; a name is matched against the whole reference name; each name gets `<o>/<name>/`. A name must be a plain relative path, since it becomes a directory.
 - `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
 - Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
-- Every run prints one line on standard error that names the mode and the reproduced deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
-- `--compat fixed` of OP-02 is not built. What corrected files in the Java layout hold is decided with `profile --emit dp-1.1` in M1-08, so that there is one definition of it.
+- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
+- `--compat fixed` (OP-02, built in M1-08) corrects the defects of the Java tool's writers and nothing else: D-01, D-02, D-03 and D-19. What is counted stays as the Java tool counts it, so the seven other files are identical. `dmgprof.json` keeps its metadata, `tool_name` DamageProfiler and `version` 1.1, so that the layout is exactly the Java tool's; whether a corrected file should say so in its metadata is open.
+
+`profile` as built in M1-08:
+
+- Options: `-i`, `-o`, `-r` and `--window` (25 unless given). The other options of the tables above arrive with their issues; until then they are unknown options and an error.
+- Files: `damageprofiler-rs.json`, `counts.tsv`, `frequencies.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`, described in [docs/profile-output.md](docs/profile-output.md). Every table has the `stratum` column of the layout below, with the one value `all` until M2-03. The JSON file has format version 0.1 until M3-01 publishes its schema.
+- A substitution frequency is the count of the pair divided by the number of times the reference base was under an `A`, `C`, `G` or `T` of the read, both strands together. Reads showing `N` or a deletion there are not in the denominator.
+- Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
+- When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
 
 ### Exit codes
 
@@ -477,7 +463,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
 - [x] M1-06 Writers for the nine text files and `dmgprof.json`
 - [x] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
-- [ ] M1-08 `profile` command with native behaviour; `docs/deviations.md`
+- [x] M1-08 `profile` command with native behaviour; `docs/deviations.md`
 - [ ] M1-09 Zero-read, header-only and single-read inputs give valid output
 - [ ] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
 - [ ] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test

@@ -32,7 +32,7 @@ use crate::record::{Record, Strand};
 use crate::reference::ReferenceProvider;
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::source::{ReadError, RecordSource};
-use crate::statistics::{FirstSeen, dp11_summary};
+use crate::statistics::{FirstSeen, Summary, dp11_summary};
 use crate::tally::Tally;
 use crate::view::{AlignmentView, Dp11View, WalkError};
 
@@ -101,6 +101,24 @@ const FREQUENCY_COLUMNS: [(Symbol, Symbol); 12] = {
 /// an inserted `T`; the `->T` counter gets the columns where a gap faces a gap.
 const INSERTED: [Symbol; 4] = [Symbol::A, Symbol::Gap, Symbol::C, Symbol::G];
 
+/// How closely the files follow the Java tool (PLAN.md, OP-02).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compat {
+    /// As DamageProfiler 1.1 writes them, defects included.
+    #[default]
+    Java,
+    /// The same files with the defects of the writers corrected:
+    ///
+    /// * `editDistance.txt` has the number of reads per distance, in ascending
+    ///   order of distance (D-01);
+    /// * `misincorporation.txt` has its tab in every row (D-02);
+    /// * the summary statistics in `dmgprof.json` are those of the read
+    ///   lengths (D-03), and its length tables are in ascending order (D-19).
+    ///
+    /// What is counted stays as the Java tool counts it (D-04 to D-10).
+    Fixed,
+}
+
 /// Everything the legacy files are made of.
 #[derive(Clone, Copy, Debug)]
 pub struct LegacyReport<'a> {
@@ -122,6 +140,8 @@ pub struct LegacyReport<'a> {
     pub threshold: u32,
     /// The version the JSON file names: `1.1`.
     pub version: &'a str,
+    /// Whether the defects of the Java tool's writers are reproduced.
+    pub compat: Compat,
 }
 
 /// The last component of a path as Java's `input.split("/")` finds it:
@@ -324,7 +344,7 @@ impl LegacyReport<'_> {
                 let deleted = [Symbol::A, Symbol::T, Symbol::C, Symbol::G];
                 for (index, reference) in deleted.into_iter().enumerate() {
                     // The Java tool forgot this tab in all blocks but the first.
-                    if index > 0 || block == 0 {
+                    if index > 0 || block == 0 || self.compat == Compat::Fixed {
                         out.push('\t');
                     }
                     out.push_str(&double(counts.get(
@@ -463,12 +483,20 @@ impl LegacyReport<'_> {
     }
 
     /// `editDistance.txt`. Every distance has 0 occurrences: the Java tool looks
-    /// a `Double` up in a list of `Integer` (D-01).
+    /// a `Double` up in a list of `Integer` (D-01). With [`Compat::Fixed`] the
+    /// rows are in ascending order and hold the number of reads.
     pub fn edit_distance(&self) -> String {
         let mut out = format!(
             "#Edit distances for file:{}\nEdit distance\tOccurrences\n",
             self.input
         );
+        if self.compat == Compat::Fixed {
+            for (distance, count) in self.tally.edit_distances.iter() {
+                writeln!(out, "{}\t{count}", double_to_string(f64::from(distance)))
+                    .expect("writing to a string");
+            }
+            return out;
+        }
         for distance in self.edit_distance_order().0 {
             writeln!(out, "{}\t0", double_to_string(f64::from(distance)))
                 .expect("writing to a string");
@@ -484,16 +512,22 @@ impl LegacyReport<'_> {
     pub fn json(&self) -> String {
         let lengths = |strand: Strand| -> String {
             let histogram: &Histogram = self.tally.lengths(strand);
-            // The Java tool fills these maps in ascending order of length.
-            let mut map = JavaHashMap::new();
-            map.extend(
-                histogram
-                    .iter()
-                    .map(|(length, _)| (integer_hash_code(length as i32), length)),
-            );
-            let entries: Vec<String> = map
-                .keys()
-                .map(|&length| format!("    \"{length}\": {}", histogram.count(length)))
+            // The Java tool fills these maps in ascending order of length and
+            // prints them in the order of the hash map.
+            let ordered: Vec<u32> = if self.compat == Compat::Fixed {
+                histogram.iter().map(|(length, _)| length).collect()
+            } else {
+                let mut map = JavaHashMap::new();
+                map.extend(
+                    histogram
+                        .iter()
+                        .map(|(length, _)| (integer_hash_code(length as i32), length)),
+                );
+                map.keys().copied().collect()
+            };
+            let entries: Vec<String> = ordered
+                .into_iter()
+                .map(|length| format!("    \"{length}\": {}", histogram.count(length)))
                 .collect();
             if entries.is_empty() {
                 "{}".into()
@@ -512,7 +546,14 @@ impl LegacyReport<'_> {
                 format!("[\n{}\n  ]", values.join(",\n"))
             }
         };
-        let summary = dp11_summary(&self.tally.lengths, self.first_seen);
+        let (std_dev, median, mean) = if self.compat == Compat::Fixed {
+            Summary::of(&self.tally.lengths).map_or((f64::NAN, f64::NAN, f64::NAN), |summary| {
+                (summary.std_dev, summary.median, summary.mean)
+            })
+        } else {
+            let summary = dp11_summary(&self.tally.lengths, self.first_seen);
+            (summary.std_dev, summary.median, summary.mean)
+        };
         let number = |value: f64| double_to_string(if value.is_nan() { 0.0 } else { value });
         format!(
             "{{\n  \"metadata\": {{\n    \"tool_name\": \"DamageProfiler\",\n    \"version\": {},\n    \
@@ -523,12 +564,23 @@ impl LegacyReport<'_> {
             gson_string(sample_name(self.input)),
             lengths(Strand::Forward),
             array(self.curve(End::Five, Symbol::C, Symbol::T)),
-            number(summary.std_dev),
-            number(summary.median),
-            number(summary.mean),
+            number(std_dev),
+            number(median),
+            number(mean),
             array(self.curve(End::Three, Symbol::G, Symbol::A)),
             lengths(Strand::Reverse),
         )
+    }
+
+    /// Whether the files are certain to have the Java tool's order of rows and
+    /// its last digits of mean and standard deviation (D-19). They are not when
+    /// the Java tool keeps the read lengths or the edit distances in a hash map
+    /// with a slot that has become a tree. With [`Compat::Fixed`] nothing
+    /// depends on that order.
+    pub fn order_is_known(&self) -> bool {
+        self.compat == Compat::Fixed
+            || (dp11_summary(&self.tally.lengths, self.first_seen).order_is_known
+                && self.edit_distance_order().1)
     }
 
     /// The content of one of the [`FILES`], or `None` for any other name.
@@ -603,6 +655,7 @@ impl LegacyCounts {
         input: &'a str,
         threshold: u32,
         version: &'a str,
+        compat: Compat,
     ) -> LegacyReport<'a> {
         LegacyReport {
             tally: &self.tally,
@@ -612,6 +665,7 @@ impl LegacyCounts {
             reference: &self.reference,
             threshold,
             version,
+            compat,
         }
     }
 }
@@ -758,10 +812,41 @@ mod tests {
             reference: "",
             threshold: 25,
             version: "1.1",
+            compat: Compat::Java,
         };
         for name in FILES {
             assert!(report.file(name).is_some(), "{name}");
         }
         assert_eq!(report.file("DamagePlot.pdf"), None);
+    }
+
+    /// D-19. Twelve read lengths that fall into one slot of a Java hash map:
+    /// the map grows to 64 slots and then turns the slot into a tree.
+    #[test]
+    fn says_when_the_order_of_the_java_tool_is_not_certain() {
+        let first_seen = FirstSeen::new();
+        let report = |tally: &Tally, compat| {
+            LegacyReport {
+                tally,
+                first_seen: &first_seen,
+                used_reads: tally.reads,
+                input: "reads.sam",
+                reference: "",
+                threshold: 25,
+                version: "1.1",
+                compat,
+            }
+            .order_is_known()
+        };
+
+        let mut few = Tally::dp11();
+        let mut crowded = Tally::dp11();
+        for index in 0..12 {
+            few.lengths[0].add(30 + index);
+            crowded.lengths[0].add(1 + 64 * index);
+        }
+        assert!(report(&few, Compat::Java));
+        assert!(!report(&crowded, Compat::Java));
+        assert!(report(&crowded, Compat::Fixed));
     }
 }

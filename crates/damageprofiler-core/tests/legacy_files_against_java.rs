@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use damageprofiler_core::legacy::{FILES, LegacyReport};
+use damageprofiler_core::legacy::{Compat, FILES, LegacyReport};
 use damageprofiler_core::record::Record;
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::resolve::{ReferenceResolver, ResolveError};
@@ -148,6 +148,7 @@ fn files(options: &Options) -> Vec<(&'static str, String)> {
         reference: reference.as_deref().unwrap_or(""),
         threshold: options.threshold,
         version: "1.1",
+        compat: Compat::Java,
     };
     FILES
         .map(|name| (name, report.file(name).expect("a listed file")))
@@ -287,6 +288,7 @@ fn edit_distance_rows_are_in_javas_order() {
             reference: "",
             threshold: 25,
             version: "1.1",
+            compat: Compat::Java,
         };
         let (order, known) = report.edit_distance_order();
         // "3.0:0 1.0:0" as the lines of the table.

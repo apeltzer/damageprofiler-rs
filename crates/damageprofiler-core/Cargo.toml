@@ -18,4 +18,5 @@ workspace = true
 # the golden files (docs/decisions/0001-hts-library.md).
 noodles = { version = "=0.122.0", features = ["bam", "bgzf", "core", "fasta", "sam"] }
 noodles-bgzf = { version = "=0.55.0", features = ["libdeflate"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 thiserror = "2.0.21"
