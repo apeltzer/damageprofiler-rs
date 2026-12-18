@@ -1,0 +1,3 @@
+#Edit distances for file:prefix_refs.sam
+Edit distance	Occurrences
+1.0	0

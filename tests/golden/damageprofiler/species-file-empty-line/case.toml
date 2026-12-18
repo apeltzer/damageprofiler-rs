@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Option -sf with an empty line between two names."
+inputs = ["../../../fixtures/prefix_refs.sam", "../../../fixtures/species_empty_line.txt"]
+args = ["-i", "prefix_refs.sam", "-o", "out", "-sf", "species_empty_line.txt"]
+output_dir = "out"
+keep_streams = true

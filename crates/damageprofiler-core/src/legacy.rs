@@ -1,7 +1,7 @@
 //! The output files of DamageProfiler 1.1, byte for byte.
 //!
 //! [`LegacyReport`] turns a [`Tally`] filled through the
-//! [`Dp11View`](crate::view::Dp11View) into the nine text files and
+//! [`Dp11View`] into the nine text files and
 //! `dmgprof.json` of the Java tool. The files reproduce its layout, its number
 //! formats and its defects, so that a `diff -r` against the Java output is
 //! empty:
@@ -28,9 +28,13 @@ use crate::counts::{End, Symbol};
 use crate::histogram::Histogram;
 use crate::java_format::{double_to_string, format_6f, plain_string};
 use crate::java_hash::{JavaHashMap, double_hash_code, integer_hash_code};
-use crate::record::Strand;
+use crate::record::{Record, Strand};
+use crate::reference::ReferenceProvider;
+use crate::resolve::{Origin, ReferenceResolver, ResolveError};
+use crate::source::{ReadError, RecordSource};
 use crate::statistics::{FirstSeen, dp11_summary};
 use crate::tally::Tally;
+use crate::view::{AlignmentView, Dp11View, WalkError};
 
 /// The files [`LegacyReport::write_to`] writes.
 pub const FILES: [&str; 10] = [
@@ -552,6 +556,174 @@ impl LegacyReport<'_> {
         }
         Ok(())
     }
+}
+
+/// What was counted for one set of output files: all reads, or the reads on one
+/// reference sequence (`-s`, `-sf`).
+#[derive(Clone, Debug)]
+pub struct LegacyCounts {
+    /// The reference name the reads were restricted to, if any. The Java tool
+    /// calls it a species and writes its files into a directory of this name.
+    pub species: Option<String>,
+    /// The counters.
+    pub tally: Tally,
+    /// The order in which read lengths were first seen.
+    pub first_seen: FirstSeen,
+    /// Reads that passed the filters, including the skipped ones.
+    pub used_reads: u64,
+    /// The `Chr` column: the reference name if those reads are on exactly one
+    /// reference sequence, and empty otherwise.
+    pub reference: String,
+    /// Reads whose `MD` tag could not be used and was computed from the
+    /// reference instead.
+    pub recomputed: Vec<String>,
+    /// Reads left out because the reference gave no usable bases either.
+    pub skipped: Vec<String>,
+    /// Reference sequences the used reads are on.
+    references: Vec<Option<u32>>,
+}
+
+impl LegacyCounts {
+    fn new(species: Option<String>) -> Self {
+        Self {
+            species,
+            tally: Tally::dp11(),
+            first_seen: FirstSeen::new(),
+            used_reads: 0,
+            reference: String::new(),
+            recomputed: Vec::new(),
+            skipped: Vec::new(),
+            references: Vec::new(),
+        }
+    }
+
+    /// The files for these counts.
+    pub fn report<'a>(
+        &'a self,
+        input: &'a str,
+        threshold: u32,
+        version: &'a str,
+    ) -> LegacyReport<'a> {
+        LegacyReport {
+            tally: &self.tally,
+            first_seen: &self.first_seen,
+            used_reads: self.used_reads,
+            input,
+            reference: &self.reference,
+            threshold,
+            version,
+        }
+    }
+}
+
+/// Why a legacy run stops. The Java tool stops in the same places.
+#[derive(Debug, thiserror::Error)]
+pub enum LegacyError {
+    /// The input could not be read.
+    #[error(transparent)]
+    Read(#[from] ReadError),
+    /// A read has no usable `MD` tag and there is no reference to compute one.
+    #[error("read {read}: {source}")]
+    Reference {
+        /// Name of the read.
+        read: String,
+        /// What is wrong.
+        #[source]
+        source: ResolveError,
+    },
+    /// A record contradicts itself.
+    #[error("read {read}: {source}")]
+    Record {
+        /// Name of the read.
+        read: String,
+        /// What is wrong.
+        #[source]
+        source: WalkError,
+    },
+}
+
+/// Counts the reads of `source` as DamageProfiler 1.1 counts them.
+///
+/// Unmapped reads are left out, and with `only_merged` every read whose name
+/// does not start with `M_`. No other flag is looked at (D-08).
+///
+/// Without `species` there is one set of counts for all reads. With it there
+/// is one per name, in the given order, each for the reads whose reference
+/// sequence has exactly that name. The Java tool reads the input once per
+/// name; one pass gives the same counts.
+pub fn count<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    only_merged: bool,
+    species: Option<&[String]>,
+) -> Result<Vec<LegacyCounts>, LegacyError> {
+    let header = source.header().clone();
+    let mut resolver = ReferenceResolver::new(&header, reference);
+    let mut groups: Vec<LegacyCounts> = match species {
+        Some(names) => names
+            .iter()
+            .map(|name| LegacyCounts::new(Some(name.clone())))
+            .collect(),
+        None => vec![LegacyCounts::new(None)],
+    };
+
+    let mut record = Record::default();
+    while source.read_record(&mut record)? {
+        if record.flags.is_unmapped() || (only_merged && !record.name.starts_with(b"M_")) {
+            continue;
+        }
+        // An unplaced read has the reference name `*` in htsjdk.
+        let reference_name: &[u8] = header
+            .reference(record.reference_id)
+            .map_or(b"*", |reference| &reference.name);
+        for group in &mut groups {
+            if group
+                .species
+                .as_ref()
+                .is_some_and(|name| name.as_bytes() != reference_name)
+            {
+                continue;
+            }
+            group.used_reads += 1;
+            if !group.references.contains(&record.reference_id) {
+                group.references.push(record.reference_id);
+            }
+            let read = || record.to_string();
+            match resolver.htsjdk(&record) {
+                Ok((aligned, origin)) => {
+                    if matches!(origin, Origin::ReferenceAfterMd(_)) {
+                        group.recomputed.push(read());
+                    }
+                    let mut sinks = (&mut group.tally, &mut group.first_seen);
+                    Dp11View
+                        .walk(&record, &aligned, &mut sinks)
+                        .map_err(|source| LegacyError::Record {
+                            read: read(),
+                            source,
+                        })?;
+                }
+                Err(ResolveError::Unusable { .. }) => {
+                    group.recomputed.push(read());
+                    group.skipped.push(read());
+                }
+                Err(source) => {
+                    return Err(LegacyError::Reference {
+                        read: read(),
+                        source,
+                    });
+                }
+            }
+        }
+    }
+    for group in &mut groups {
+        if let [id] = group.references[..] {
+            group.reference = header.reference(id).map_or_else(
+                || "*".into(),
+                |r| String::from_utf8_lossy(&r.name).into_owned(),
+            );
+        }
+    }
+    Ok(groups)
 }
 
 #[cfg(test)]

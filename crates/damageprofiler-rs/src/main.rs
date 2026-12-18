@@ -1,10 +1,16 @@
 //! Command-line entry point of `damageprofiler-rs`.
 //!
-//! This is the scaffold from milestone M0: the commands exist so the interface
-//! can be reviewed, but none of them does any work yet. Each one fails with exit
-//! code 3 and names the original tool to use in the meantime, following the rule
-//! in `PLAN.md` that nothing is silently ignored.
+//! `legacy` works: it takes the command line of the Java DamageProfiler 1.1 and
+//! writes its output files. The other commands exist so the interface can be
+//! reviewed; each fails with exit code 3 and names the original tool to use in
+//! the meantime, following the rule in `PLAN.md` that nothing is silently
+//! ignored.
+//!
+//! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
+mod legacy;
+
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
@@ -14,6 +20,8 @@ use clap::{Parser, Subcommand};
 mod exit {
     /// Wrong command line.
     pub const USAGE: u8 = 1;
+    /// Missing or unreadable input, malformed record.
+    pub const INPUT: u8 = 2;
     /// A requested feature is not available.
     pub const UNSUPPORTED: u8 = 3;
 }
@@ -31,7 +39,12 @@ enum Command {
     /// Count damage patterns, fragment lengths, edit distances and base composition
     Profile,
     /// Run with the command line of the Java DamageProfiler 1.1
-    Legacy,
+    #[command(disable_help_flag = true)]
+    Legacy {
+        /// Options of DamageProfiler 1.1; `legacy -h` lists them
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        arguments: Vec<String>,
+    },
     /// Re-render plots and the HTML report from a results file
     Report,
     /// Estimate damage model parameters
@@ -49,7 +62,7 @@ impl Command {
     fn name_and_original(&self) -> (&'static str, &'static str) {
         match self {
             Command::Profile => ("profile", "DamageProfiler 1.1 or mapDamage 2.2.3"),
-            Command::Legacy => ("legacy", "DamageProfiler 1.1"),
+            Command::Legacy { .. } => ("legacy", "DamageProfiler 1.1"),
             Command::Report => ("report", "DamageProfiler 1.1"),
             Command::Fit => ("fit", "mapDamage 2.2.3"),
             Command::Score => ("score", "PMDtools 0.60"),
@@ -59,7 +72,22 @@ impl Command {
     }
 }
 
+/// Whether the program was started under the name of the Java tool.
+fn invoked_as_damageprofiler() -> bool {
+    std::env::args_os()
+        .next()
+        .and_then(|program| Some(Path::new(&program).file_stem()?.to_str()?.to_owned()))
+        .is_some_and(|name| name.eq_ignore_ascii_case("damageprofiler"))
+}
+
 fn main() -> ExitCode {
+    if invoked_as_damageprofiler() {
+        let arguments: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        return legacy::main(&arguments);
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => {
@@ -78,6 +106,9 @@ fn main() -> ExitCode {
         }
     };
 
+    if let Command::Legacy { arguments } = &cli.command {
+        return legacy::main(arguments);
+    }
     let (name, original) = cli.command.name_and_original();
     eprintln!(
         "error: `{name}` is not implemented yet (damageprofiler-rs {}).\n\

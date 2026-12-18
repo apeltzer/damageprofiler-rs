@@ -479,6 +479,11 @@ The Java runtime is older than JDK 19, so `Double.toString` in the target is the
 | Only the unmapped flag is filtered | Confirmed: secondary, QC-fail, duplicate, supplementary and both paired reads are used; only the unmapped read is missing | `damageprofiler/flags` |
 | `-only_merged` keeps reads named `M_*` | Confirmed: lengths 40, 45, 50 are used; 55 and 60 are not | `damageprofiler/only-merged` |
 | `Chr` column is empty with more than one reference | Confirmed; with one reference it holds the name | `damageprofiler/two-refs-default`, `damageprofiler/basic` |
+| `-s` and `-sf` together | `-sf` is used, `-s` ignored | `damageprofiler/species-file-and-list` |
+| `-s a,b` | One directory per name; the order of the names changes no file | `damageprofiler/species-list` |
+| Species names are matched whole | Confirmed: with references `ref1` and `ref10`, `-s ref1` counts the six reads on `ref1` only | `damageprofiler/species-name-is-prefix` |
+| Lines of the `-sf` file are trimmed | Confirmed for spaces and a tab around the names | `damageprofiler/species-file-spaces` |
+| A species without reads | No directory for it, exit code 0, and `No reads found for <name>` on standard error, where the name is always the first of the list (`specieslist[0]`), not the one without reads. An empty line in the `-sf` file is such a species. Without `-s` or `-sf` the same line throws the `NullPointerException` of the zero-read case, because there is no list | `damageprofiler/species-without-reads`, `damageprofiler/species-file-empty-line`, `damageprofiler/only-merged-zero-reads` |
 | `-sf` writes one directory per species plus a summary PDF | Confirmed: `<o>/<species>/` for each, and `DamageProfiler.log` and `two_refs.sam_summary.pdf` in `<o>/` | `damageprofiler/species-file` |
 | MD tags win over the reference | Confirmed: with MD tags present, adding `-r` changes no file | `damageprofiler/chrT-md`, `damageprofiler/chrT-md-and-reference` |
 | Without MD tags the reference gives the same result | Confirmed: every file is identical to the MD-based run once the input file name in the headers is normalised | `damageprofiler/chrT-no-md-with-reference` |

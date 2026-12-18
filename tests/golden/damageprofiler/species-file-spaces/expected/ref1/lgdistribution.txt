@@ -1,0 +1,6 @@
+# table produced by DamageProfiler
+# using mapped file prefix_refs.sam
+# Sample ID: prefix_refs.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	40	6

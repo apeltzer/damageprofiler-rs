@@ -116,6 +116,18 @@ pub trait EventSink {
     fn read(&mut self, summary: &ReadSummary);
 }
 
+/// A borrowed sink is a sink.
+impl<S: EventSink + ?Sized> EventSink for &mut S {
+    #[inline]
+    fn column(&mut self, column: &Column) {
+        (**self).column(column);
+    }
+
+    fn read(&mut self, summary: &ReadSummary) {
+        (**self).read(summary);
+    }
+}
+
 /// Two sinks that take the same events, the first one first.
 impl<A: EventSink, B: EventSink> EventSink for (A, B) {
     #[inline]
