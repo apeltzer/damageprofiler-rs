@@ -185,6 +185,37 @@ pub(crate) fn docker(tool: &Tool) -> Command {
     docker
 }
 
+/// Makes sure the image of a tool is present before a container is started from
+/// it. `docker run` would fetch it too, but it reports that on standard error,
+/// where it would be taken for output of the tool.
+pub(crate) fn ensure_image(tool: &Tool) -> Result<()> {
+    static PRESENT: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let image = image(tool);
+    let mut present = PRESENT.lock().expect("no panic while the lock is held");
+    if present.contains(&image) {
+        return Ok(());
+    }
+    let found = Command::new("docker")
+        .args(["image", "inspect", &image])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("starting docker")?
+        .success();
+    if !found {
+        println!("pulling  {image}");
+        let pulled = Command::new("docker")
+            .args(["pull", "--quiet", "--platform", &tool.platform, &image])
+            .stdout(Stdio::null())
+            .status()
+            .context("starting docker")?;
+        ensure!(pulled.success(), "docker could not pull {image}");
+    }
+    present.insert(image);
+    Ok(())
+}
+
 /// The image of a tool, as given to Docker.
 pub(crate) fn image(tool: &Tool) -> String {
     format!("{}@{}", tool.image, tool.digest)
@@ -285,6 +316,7 @@ fn run_case(root: &Path, dir: &Path, name: &str, case: &Case, tool: &Tool) -> Re
         fs::write(target, bytes)?;
     }
 
+    ensure_image(tool)?;
     let mut docker = docker(tool);
     docker
         .arg("--volume")

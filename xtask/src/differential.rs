@@ -916,6 +916,20 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
         .trim_start_matches("damageprofiler-rs ")
         .to_string();
 
+    // Before any container starts, so that Docker's messages about fetching an
+    // image are not in the logs of a run.
+    for tool in [original, multiqc_tool]
+        .into_iter()
+        .chain(derived.iter().filter_map(|derived| {
+            let key = derived
+                .tool
+                .as_deref()
+                .or(derived.faidx.as_ref().map(|_| "samtools"))?;
+            tools.get(key)
+        }))
+    {
+        golden::ensure_image(tool)?;
+    }
     for derived in &derived {
         derive(derived, &tools, &work, &root)?;
     }
