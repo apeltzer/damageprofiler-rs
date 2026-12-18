@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+mod data;
 mod golden;
 
 /// Developer tasks for damageprofiler-rs.
@@ -24,10 +25,41 @@ enum Task {
         /// Only run cases whose path contains this text
         filter: Option<String>,
     },
+    /// List, validate or download the datasets named in `data/datasets.toml`
+    Data {
+        #[command(subcommand)]
+        action: DataAction,
+    },
     /// Run the benchmark manifest
     Bench,
     /// Generate the command reference from the `--help` text
     Docs,
+}
+
+#[derive(Subcommand)]
+enum DataAction {
+    /// Show every dataset with its tier, state and download size
+    List,
+    /// Validate the manifest without downloading anything
+    Check,
+    /// Download datasets into `data/cache/datasets` and verify size and checksums
+    Fetch {
+        /// Allow datasets of the large tier
+        #[arg(long)]
+        large: bool,
+        /// Dataset ids; without any, every dataset of the medium tier
+        ids: Vec<String>,
+    },
+}
+
+fn report(result: anyhow::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -36,13 +68,12 @@ fn main() -> ExitCode {
         ExitCode::from(3)
     };
     match Cli::parse().task {
-        Task::Golden { check, filter } => match golden::run(check, filter.as_deref()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("error: {err:#}");
-                ExitCode::FAILURE
-            }
-        },
+        Task::Golden { check, filter } => report(golden::run(check, filter.as_deref())),
+        Task::Data { action } => report(data::run(match action {
+            DataAction::List => data::Action::List,
+            DataAction::Check => data::Action::Check,
+            DataAction::Fetch { large, ids } => data::Action::Fetch { large, ids },
+        })),
         Task::Bench => unimplemented("bench", "M7-02"),
         Task::Docs => unimplemented("docs", "M8-02"),
     }

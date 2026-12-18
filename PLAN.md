@@ -1,6 +1,6 @@
 # damageprofiler-rs: project plan
 
-Status: **approved 2026-12-18**. Milestone M0 is in progress.
+Status: **approved 2026-12-18**. Milestone M0 is complete except for the part of M0-06 that concerns mapDamage's statistics and rescaling and the PMDtools library modes; those findings are verified at the start of M4, M5 and M6.
 
 This is the single plan for the project. Section 13 holds the milestones and issues as checkboxes, section 14 the open points that need a decision before implementation starts. The facts about the reference tools that this plan relies on are recorded in [docs/research/reference-tools.md](docs/research/reference-tools.md).
 
@@ -330,7 +330,7 @@ Reference tools run only in containers pinned by digest; none of them is a build
 
 ### Real-data matrix
 
-rewrites.bio asks for several organisms, platforms and library preparations, and for empty, single-read and very large inputs. Concrete accessions are chosen in M0-07 (OP-13).
+rewrites.bio asks for several organisms, platforms and library preparations, and for empty, single-read and very large inputs. The datasets are named in [data/datasets.toml](data/datasets.toml) with accessions and checksums; [docs/datasets.md](docs/datasets.md) shows which dataset covers which row below and which rows have none yet.
 
 | Axis | Values |
 | --- | --- |
@@ -344,7 +344,7 @@ rewrites.bio asks for several organisms, platforms and library preparations, and
 
 ### How the originals were tested
 
-- DamageProfiler ships a 13-read BAM without indels, clips or unmapped reads, and unit tests for Hamming distance and species-list parsing only. The paper reports a simulated dataset that reproduced the expected pattern, tests across common mappers, and a metagenomic use case. The supplement with the details could not be retrieved (M0-09).
+- DamageProfiler ships a 13-read BAM without indels, clips or unmapped reads, and unit tests for Hamming distance and species-list parsing only. The paper's supplement adds three checks, all by eye on plots: a gargammel simulation of one million 55-base fragments whose profile matched mapDamage 2.0, one mitochondrial sample mapped with bowtie2, bwa aln, bwa mem and minimap2, and a MALT metagenome profiled per species. Details are in [the research notes](docs/research/reference-tools.md), section 9. The simulation and the mapper comparison are repeated here as tests with numeric comparison.
 - mapDamage 2.2.3 ships a 9-record BAM and two tests: `dnacomp.txt` content and a byte comparison of rescaled reads. Both fixtures are reused here.
 - PMDtools ships no tests.
 
@@ -374,12 +374,13 @@ Tools do different things, so they are compared per task, each against the tools
 
 ### Fairness rules
 
-- Every tool runs from a container pinned by digest, on the same machine and storage, with the same input file.
+- Every tool runs natively on the same machine and storage, with the same input file, in the same version that the golden containers pin. The machine is macOS on Apple silicon (OP-14), where containers run inside a Linux virtual machine and the pinned amd64 images are emulated, so timing a container would measure the emulator. A tool that cannot be installed natively runs in an arm64 Linux container and its figures are marked as such. The environments are locked and committed.
 - The headline comparison is single-threaded, because every original is single-threaded. Multithreaded results are a separate series.
 - Settings are matched as closely as each tool allows: same window, same read filters, no downsampling. Where settings cannot be matched, the difference is stated next to the result.
 - Preprocessing a tool needs is counted: `samtools calmd` and the SAM pipes for PMDtools, index creation where required. Results are given with and without it.
 - The JVM gets enough heap to finish, and its start-up time is included. Runs that fail with the Bioconda default heap of 1 GB are reported as such.
-- The paper timed only substitution counting and output generation, on five files of different sizes and references, with a 48 hour limit. T1 reproduces that design; T2 adds the run users actually perform.
+- The paper timed reading the file, counting and plotting, as the mean of ten runs on five files, on Ubuntu 18.04 with 16 cores and 64 GB, with DamageProfiler 1.0. T2 repeats that design on the same five samples; T1 leaves plotting out. All originals are timed again here, because figures from another machine cannot be set against ours. What can be compared with the paper is the ratio between tools.
+- Three of the paper's five files have to be mapped again from archived reads and will not be byte-identical to the files the authors timed; the report states the read count and size of each next to the paper's.
 - Every benchmark run also compares outputs, so no speed figure is reported for a run whose result differs.
 
 ### Measurements
@@ -387,16 +388,16 @@ Tools do different things, so they are compared per task, each against the tools
 | Item | Method |
 | --- | --- |
 | Wall time, CPU time | `hyperfine`, one warm-up, at least five runs; three for runs over 30 minutes; one for runs that reach the time limit |
-| Peak memory | GNU `time -v`, maximum resident set size |
+| Peak memory | Maximum resident set size as recorded by `hyperfine` 2, checked against `/usr/bin/time -l` |
 | Size scaling | Subsamples of one dataset: 1, 10 and 100 million reads, and the full file |
 | Thread scaling | 1, 2, 4, 8, 16 threads |
 | Data-type variation | Small bacterial reference, human genome, large plant genome, metagenome with many references; BAM and CRAM |
 | Cache state | Warm page cache for the headline; one cold run reported separately |
-| Architecture | Linux x86_64 as primary, Linux aarch64 and macOS arm64 as secondary |
+| Architecture | macOS arm64 only. Linux is covered for correctness in CI but not timed; the harness is published so that others can run it there |
 
 ### Reporting
 
-`docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. Canonical numbers come from one named Linux machine (OP-14); the development machine here is an Apple M3 Max with 16 cores and 64 GB, suitable for development runs only.
+`docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. All numbers come from one machine, an Apple M3 Max with 16 cores and 64 GB running macOS (OP-14). The report says so at the top, and says that no Linux timing exists.
 
 ## 12. Documentation
 
@@ -423,15 +424,15 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M0: decisions and foundations
 
-- [ ] M0-01 Decide the open points in section 14 and record the decisions here
+- [x] M0-01 Decide the open points in section 14 and record the decisions here
 - [x] M0-02 Licence, `CREDITS.md`, `CITATION.cff`, AI disclosure in the README
 - [x] M0-03 Install the Rust toolchain; workspace scaffold; rustfmt, clippy and `cargo-deny` configuration
 - [x] M0-04 CI for format, lint and tests on Linux x86_64, Linux aarch64, macOS arm64
 - [x] M0-05 Reference-tool harness: containers pinned by digest, `xtask golden`, provenance manifest
 - [ ] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
-- [ ] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets
+- [x] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets
 - [x] M0-08 I/O spike: noodles against rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness; decision record
-- [ ] M0-09 Obtain the DamageProfiler paper supplement (datasets, hardware, per-file runtimes)
+- [x] M0-09 Obtain the DamageProfiler paper supplement (datasets, hardware, per-file runtimes)
 - [x] M0-10 `CONTRIBUTING.md`, `CHANGELOG.md`, issue templates, upstream-version policy
 
 ### M1: core engine and DamageProfiler 1.1 parity
@@ -504,11 +505,11 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M7: benchmark
 
-- [ ] M7-01 Benchmark manifest: datasets, tool versions, container digests, commands per task
-- [ ] M7-02 Harness: hyperfine, GNU time, hardware capture, machine-readable results
-- [ ] M7-03 Dataset preparation: downloads, subsample series, MD tags, CRAM conversion, replicated large file
+- [ ] M7-01 Benchmark manifest: datasets, tool versions, locked native environments for the original tools, commands per task
+- [ ] M7-02 Harness: hyperfine, hardware capture, machine-readable results
+- [ ] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset
 - [ ] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
-- [ ] M7-05 Thread, size and architecture scaling
+- [ ] M7-05 Thread and size scaling
 - [ ] M7-06 Report with charts and raw data in `docs/benchmarks.md`
 - [ ] M7-07 Benchmark regression job in CI
 
@@ -527,7 +528,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ## 14. Open points
 
-The plan was approved on 2026-12-18 with every recommendation below adopted as the decision. Three points still need input and stay open: **OP-13** (datasets and the paper supplement), **OP-14** (benchmark machine) and **OP-19** (maintainers and outreach). A decision can be reopened by editing its row and noting the date.
+The plan was approved on 2026-12-18 with every recommendation below adopted as the decision. The three points that were still open then, OP-13, OP-14 and OP-19, were decided the same day. Every point is now decided. A decision can be reopened by editing its row and noting the date.
 
 | ID | Question | Decision | Blocks |
 | --- | --- | --- | --- |
@@ -536,20 +537,20 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | OP-03 | **Is DamageProfiler 0.4.9 a compatibility target?** eager 2.x pins it; its flags and layout differ from 1.1. | No. Target 1.1 only; benchmark 0.4.9. | M1-07 |
 | OP-04 | **Binary name.** A drop-in needs to answer to `damageprofiler`, which collides with the Java package in Bioconda. | Ship `damageprofiler-rs`; behave as `legacy` when invoked under the name `damageprofiler`; let the nf-core module call `damageprofiler-rs legacy`. No `damageprofiler` file in the Bioconda package. | M1-07, M8-08 |
 | OP-05 | **mapDamage target.** Release 2.2.3 or unreleased master. | 2.2.3. Master's per-library split is available natively through `--by library`. | M4-02 |
-| OP-06 | **PMD scoring and pmdshodh.** Reimplement, depend on it, or leave scoring to it. Also: PMDtools tag 0.60 or master as the byte-level target. | Contact the pmdshodh author first. Implement scoring in the shared engine, since the formula is small and it lets profile and score share one pass, and validate against both PMDtools and pmdshodh. Target the 0.60 tag, which is what Bioconda ships. | M6-02 |
+| OP-06 | **PMD scoring and pmdshodh.** Reimplement, depend on it, or leave scoring to it. Also: PMDtools tag 0.60 or master as the byte-level target. | Implement scoring in the shared engine, since the formula is small and it lets profile and score share one pass, and validate against both PMDtools and pmdshodh. Target the 0.60 tag, which is what Bioconda ships. The pmdshodh author is not contacted beforehand (OP-19, 2026-12-18); pmdshodh is credited in `CREDITS.md`. | M6-02 |
 | OP-07 | **HTS library.** noodles or rust-htslib. | **noodles**, confirmed by the spike on 2026-12-18 ([decision record](docs/decisions/0001-hts-library.md)). Consequences: mismatches in CRAM input are always computed from the reference, because noodles does not regenerate MD; threaded CRAM decoding is our own container pool (M2-05). | M0-08 |
 | OP-08 | **Native defaults that differ between tools.** Soft clips: do clipped bases shift positions? Read filters: which flags are excluded by default? | Positions count from the molecule end, so clipped bases shift positions but are not themselves counted as matches, mismatches or composition. Exclude unmapped, secondary, supplementary, QC-fail and duplicate reads by default, as mapDamage does. | M1-01, M4-01 |
 | OP-09 | **Unmerged pairs.** Treat the 5' end of each mate as one end of the fragment and take length from the template length? | Yes, in native mode, in M4. Until then, paired reads are handled as DamageProfiler handles them. | M4-07 |
 | OP-10 | **Which models belong in 1.0?** | Both the Briggs fit (needed for rescaling) and the per-stratum exponential fit with a significance test. PyDamage's predicted-accuracy classifier stays out: its coefficients are GPL-3.0 and it needs separate validation. | M5 |
 | OP-11 | **Numeric tolerances** for PMD scores, MCMC summaries and model fits (section 6). | PMD score equal at three decimals. Posterior means within the larger of three Monte Carlo standard errors and 0.005 of the mean over 20 mapDamage runs. Fits within 0.01 absolute of the simulated truth at 100,000 reads. To be revised once real numbers exist. | M5-06, M6-06 |
 | OP-12 | **Plots and GUI.** Same file names and content without pixel identity; no GUI. | Yes to both. The HTML report takes the GUI's role. | M3 |
-| OP-13 | **Datasets.** Which public datasets fill the matrix in section 10, where large files are stored, and whether you can supply the paper's supplement with the five benchmark files. | **Open.** Proposal: reuse the paper's five files so the old and new benchmarks are comparable, add one dataset per library type, and use nf-core/test-datasets for CI-sized files. | M0-07, M0-09 |
-| OP-14 | **Benchmark machine and orchestration.** | **Open** for the machine. Proposal: one named cloud instance type for x86_64 and one for aarch64. Decided: a manifest-driven script, not a workflow manager, so the commands in the report are the commands that ran. | M7 |
+| OP-13 | **Datasets.** Which public datasets fill the matrix in section 10, and where large files are stored. | Decided 2026-12-18: cover every row of the matrix; reuse the five samples of the paper's Table S1 so the benchmarks relate to the published ones; one dataset per library type; nf-core/test-datasets for CI-sized files. Nothing is stored by this project: files are downloaded from ENA and the other original sources and verified by checksum. The result is [data/datasets.toml](data/datasets.toml). Still without a dataset: a single-stranded library (M7-03). | M0-07, M0-09 |
+| OP-14 | **Benchmark machine and orchestration.** | Decided 2026-12-18: the only machine available is the development machine, an Apple M3 Max running macOS. All benchmarks run there, natively; section 11 holds the consequences. A manifest-driven script, not a workflow manager, so the commands in the report are the commands that ran. | M7 |
 | OP-15 | **Release cadence.** Is 0.1 the drop-in, with 1.0 only after the benchmark? | Yes, as listed in section 13. | all |
 | OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. | M3-07, M8-01 |
 | OP-17 | **Tracking.** Keep the checkboxes here, or mirror milestones and issues to GitHub. | Mirror to GitHub after approval; this file stays the source for scope and decisions. | M0-01 |
 | OP-18 | **Toolchain on this machine.** Rust is not installed; reference tools need Docker images. | Install Rust with rustup; pull the pinned images when M0-05 starts. | M0-03 |
-| OP-19 | **Governance and outreach.** Who is named as maintainer, and whether to inform the DamageProfiler, mapDamage and pmdshodh authors before the first release. | **Open.** Until decided, the repository owner is the only named maintainer and nobody is contacted. | M0-02 |
+| OP-19 | **Governance and outreach.** Who is named as maintainer, and whether to inform the DamageProfiler, mapDamage and pmdshodh authors before the first release. | Decided 2026-12-18: the repository owner is the only maintainer. Nobody is contacted before a release. Every tool, method and dataset used is credited in `CREDITS.md`, and that file is updated in the same change that starts using one. | M0-02 |
 
 ## 15. Risks
 
@@ -560,5 +561,5 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | CRAM 3.1 support in the chosen library is incomplete | The M0-08 spike found no decoding failure in files written by samtools 1.25 with every 3.1 profile. Files from other writers are tested in M2-05. I/O stays behind a trait |
 | Scope of three tools plus models delays the drop-in | Tiers; 0.1 contains only M1 |
 | Model fits disagree with mapDamage for reasons in mapDamage (open issues #64, #65) | Compare on simulated truth as well; document each disagreement; report upstream only after manual reproduction |
-| Duplicated effort with pmdshodh | OP-06: contact first |
-| Benchmark seen as unfair | Section 11 rules; commands, containers and raw data published |
+| Duplicated effort with pmdshodh | OP-06: scoring shares the profiling pass, which pmdshodh cannot offer; pmdshodh is a validation target and is credited |
+| Benchmark seen as unfair | Section 11 rules; commands, environments and raw data published; the single-machine, macOS-only limitation stated at the top of the report |

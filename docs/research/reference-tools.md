@@ -385,7 +385,7 @@ No Rust reimplementation of DamageProfiler or mapDamage was found on GitHub or c
 ## 7. Not verified
 
 - mapDamage and PMDtools have not been run yet. Their output whitespace and float formatting are inferred from code.
-- The DamageProfiler paper supplement, and the full texts of Skoglund 2014 and Briggs 2007, were not retrieved; the model formulas are from code.
+- The full texts of Skoglund 2014 and Briggs 2007 were not retrieved; the model formulas are from code. The DamageProfiler paper supplement was supplied on 2026-12-18 and is summarised in section 9.
 - Whether lowercase MD bases drop mismatches in DamageProfiler (inferred from htsjdk source).
 - The smoother behind mapDamage's GAM for ν.
 - mapDamage with CRAM input.
@@ -487,3 +487,70 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 - **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
 - **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, base-quality masking with `-Q`, downsampling, paired reads in `misincorporation.txt`.
 - **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes, the reconstruction quirks for reads that combine deletions with insertions or clips, MD tags without `0` separators, the options that are broken upstream.
+
+## 9. The DamageProfiler paper's supplement
+
+Source: Supplementary Information of Neukamm, Peltzer and Nieselt 2021 (doi:10.1093/bioinformatics/btab190), supplied by the repository owner on 2026-12-18. The file is not redistributed here. Everything below is from that document; accessions were then looked up at ENA, see [data/datasets.toml](../../data/datasets.toml).
+
+### How correctness was evaluated (Supplementary Note 1)
+
+- gargammel, Illumina HiSeq 2500 profile, 1 million fragments of 55 bases.
+- Simulated damage: C to T at 18%, 11% and 7% on the first, second and third 5' position; G to A at the same rates on the last three 3' positions.
+- Processing with EAGER: AdapterRemoval 2.2.1a with a minimum overlap of 10 for merging, bwa aln 0.7.17 with seed length 1024, minimum quality 25 and `-n 0.01`, duplicates removed with MarkDuplicates 2.15.0.
+- Result: the expected pattern, and profiles "identical" to mapDamage 2.0. The comparison is a plot of both curves (Figure S3), not a comparison of numbers.
+
+### Mapper comparison (Supplementary Note 2)
+
+One sample, the Egyptian mummy JK2134 (Schuenemann et al. 2017), against the human mitochondrial genome NC_012920.1, mapped four ways:
+
+```text
+bowtie2 -x reference.fasta -U input.fq.gz -S output.sam --end-to-end --very-sensitive -p 8
+bwa aln -t 8 -n 0.01 -l 1024 -o 2 -f output.sai input.fq.gz
+bwa samse -r reference.fasta output.sai input.fq.gz -f output.sam
+bwa mem -t 8 reference.fasta input.fq.gz > output.sam
+minimap2 --MD --eqx -t 8 -ax sr reference.fasta input.fq.gz > aln.sam
+```
+
+Versions: bowtie2 2.3.4.1, bwa 0.7.17; none is given for minimap2. Afterwards unmapped records were removed, only reads with mapping quality above 25 kept, and duplicates removed. The bwa aln file held 30,064 mapped reads (Figure S1). DamageProfiler was run as
+
+```text
+java -jar DamageProfiler-1.0.jar -i input.bam -o output_folder -title 'JK2134 (mapper)' -yaxis_dp_max 0.4
+```
+
+Two things matter for this project. The version evaluated in the paper is **1.0**, not the 1.1 targeted here. And the minimap2 command uses `--eqx`, so files with `=` and `X` CIGAR operators were part of the published evaluation; the comparison was again by plot (Figure S4).
+
+### Metagenomic example (Supplementary Note 3)
+
+Shotgun data of a dental calculus sample, SRR957739 (Warinner et al. 2014), mapped with MALT against all complete bacterial, viral and archaeal genomes in GenBank as of May 2018: minimum identity 85%, minimum support 5, BlastN mode, semi-global alignment, top percent 1. Profiles were computed for a species list: NZ_CP012590.1, NC_021175.1, NC_009009.1, NZ_CP017039.1, NC_004350.2, NC_016630.1, NC_014363.1, NC_016610.1 "and other typical oral bacteria"; the figure legend also names *T. denticola* and *P. gingivalis*. The MALT database of that date cannot be rebuilt, so this run can be approximated but not repeated.
+
+### Runtime comparison (Supplementary Note 4, Table S1)
+
+- Machine: Ubuntu 18.04 LTS, 16 cores, 64 GB. The CPU model, the storage and the number of threads given to each tool are not stated.
+- Tools: DamageProfiler, mapDamage 2.0, PMDtools. Exact versions of mapDamage and PMDtools are not stated.
+- Scope: "reading the bam file, and calculating and plotting the damage patterns", the functionality the three tools share.
+- Each figure is the mean of ten runs, in seconds.
+- Mapping with EAGER as in Note 1, except Loschbour, for which an existing mapping file was used.
+- PMDtools "did not work" for Motala12 and Loschbour.
+
+| Sample (BioSample) | Publication | Reference | Coverage | BAM in MB | mapDamage | PMDtools | DamageProfiler | mapDamage / DP | PMDtools / DP |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| TU7 (SAMN11897366) | Gretzinger et al. 2019 | Cave bear mitochondrion NC_011112.1 | 70.9 | 0.7 | 3.3 | 49.8 | 2.0 | 1.7 | 24.9 |
+| JK2134 (SAMEA4461508) | Schuenemann et al. 2017 | Human mitochondrion NC_012920.1 | 131.9 | 1.5 | 4.2 | 122.1 | 2.1 | 2.0 | 58.1 |
+| Jorgen533 (SAMEA102120418) | Schuenemann et al. 2018 | *M. leprae* NC_002677.1 | 9.6 | 21.6 | 28.3 | 2,689.5 | 6.1 | 4.6 | 440.9 |
+| Motala12 (SAMEA2697132) | Lazaridis et al. 2014 | GRCh37.p13 | 2.4 | 5,500.0 | 7,603.6 | failed | 803.7 | 9.5 | |
+| Loschbour (SAMEA2697124) | Lazaridis et al. 2014 | GRCh37.p13 | 22.0 | 50,700.0 | 81,132.7 | failed | 8,410.2 | 9.6 | |
+
+### What can and cannot be reproduced
+
+Looked up at ENA on 2026-12-18:
+
+| Sample | In the archive | Consequence |
+| --- | --- | --- |
+| TU7 | Raw paired reads, SRR9164693 | Has to be mapped again; the result will be close to the paper's file, not identical |
+| JK2134 | A submitted BAM of 204,658 reads on the mitochondrial genome, and the reads derived from it (ERR1654402). No raw sequencing output | The paper's 30,064-read file cannot be rebuilt exactly. The submitted BAM is a useful test file in its own right: real soft clips and merged-read name prefixes |
+| Jorgen533 | Four runs under the ENA alias G943: shotgun without UDG, shotgun with UDG (two runs), and an HLA capture | The paper does not say which runs were used |
+| Motala12 | Submitted BAM, 7.26 GB, ERR577498 | Usable as it is, but larger than the paper's 5.5 GB file, which was mapped again with EAGER |
+| Loschbour | Submitted BAM, 50,665,593,075 bytes, ERR577490 | Matches the paper's 50.7 GB; this is the one file that is very probably the same |
+| Calculus | Raw reads, SRR957739 | The MALT database is gone; mapped against the listed species instead |
+
+So the paper's benchmark can be repeated in design, on the same samples, but only Loschbour on what is probably the same file. Absolute times from the paper are not comparable with ours in any case: another machine, another operating system, DamageProfiler 1.0 instead of 1.1. The ratios between tools are.
