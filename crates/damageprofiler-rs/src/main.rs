@@ -9,6 +9,7 @@
 //!
 //! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
+mod input;
 mod legacy;
 mod profile;
 

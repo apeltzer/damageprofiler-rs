@@ -66,6 +66,74 @@ pub enum ResolveError {
     Reference(#[from] ReferenceError),
 }
 
+/// How the reference sequences of an input's header compare with a reference.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReferenceCheck {
+    /// Number of sequences in the header.
+    pub in_header: usize,
+    /// Sequences of the header that the reference has, with the same length.
+    pub matching: usize,
+    /// Sequences of the header that the reference does not have, in header order.
+    pub missing: Vec<String>,
+    /// Sequences that both have with different lengths: name, length in the
+    /// header, length in the reference.
+    pub different: Vec<(String, u64, u64)>,
+}
+
+impl ReferenceCheck {
+    /// Compares by name and length. No sequence is read.
+    pub fn of(header: &Header, reference: &dyn ReferenceProvider) -> Self {
+        let mut check = Self {
+            in_header: header.references.len(),
+            ..Self::default()
+        };
+        for info in &header.references {
+            let name = || String::from_utf8_lossy(&info.name).into_owned();
+            match reference.length(&info.name) {
+                Some(length) if length == info.length => check.matching += 1,
+                Some(length) => check.different.push((name(), info.length, length)),
+                None => check.missing.push(name()),
+            }
+        }
+        check
+    }
+
+    /// Why this reference cannot be the one the reads were aligned to, if that
+    /// is certain: a sequence has another length, or the reference has none of
+    /// the header's sequences.
+    pub fn mismatch(&self) -> Option<String> {
+        if let Some((name, in_header, in_reference)) = self.different.first() {
+            let more = match self.different.len() - 1 {
+                0 => String::new(),
+                n => format!(", and {n} more sequences differ"),
+            };
+            return Some(format!(
+                "sequence {name} has {in_header} bases according to the header of the input and \
+                 {in_reference} in the reference{more}"
+            ));
+        }
+        (self.in_header > 0 && self.missing.len() == self.in_header).then(|| {
+            format!(
+                "the reference has none of the {} sequences of the input's header (the first is {})",
+                self.in_header, self.missing[0]
+            )
+        })
+    }
+
+    /// What to tell the user when only some sequences are missing.
+    pub fn missing_note(&self) -> Option<String> {
+        (!self.missing.is_empty() && self.missing.len() < self.in_header).then(|| {
+            format!(
+                "{} of the {} sequences of the input's header are not in the reference (the first \
+                 is {}); reads on them need an MD tag",
+                self.missing.len(),
+                self.in_header,
+                self.missing[0]
+            )
+        })
+    }
+}
+
 /// Produces the [`AlignedReference`] of one record after the other.
 ///
 /// It keeps the reference sequence it used last, so records sorted by position
@@ -246,6 +314,50 @@ mod tests {
         let mut memory = MemoryReference::new();
         memory.insert(b"chr1", CHR1);
         memory
+    }
+
+    #[test]
+    fn a_reference_is_compared_with_the_header_by_name_and_length() {
+        // The header has chr1 with 16 bases and chr2 with 8.
+        let fits = ReferenceCheck::of(&header(), &memory());
+        assert_eq!((fits.in_header, fits.matching), (2, 1));
+        assert_eq!(fits.missing, ["chr2"]);
+        assert_eq!(fits.mismatch(), None);
+        assert!(
+            fits.missing_note()
+                .is_some_and(|note| note.starts_with("1 of the 2 "))
+        );
+
+        let mut both = memory();
+        both.insert(b"chr2", b"ACGTACGT");
+        let whole = ReferenceCheck::of(&header(), &both);
+        assert_eq!(
+            (whole.matching, whole.mismatch(), whole.missing_note()),
+            (2, None, None)
+        );
+
+        let mut longer = MemoryReference::new();
+        longer.insert(b"chr1", b"ACGTACGTACGTACGTAC");
+        let different = ReferenceCheck::of(&header(), &longer);
+        assert_eq!(different.different, [("chr1".to_owned(), 16, 18)]);
+        assert!(
+            different
+                .mismatch()
+                .is_some_and(|why| why.contains("16 bases") && why.contains("18 in"))
+        );
+
+        let mut other = MemoryReference::new();
+        other.insert(b"chrM", b"ACGT");
+        let none = ReferenceCheck::of(&header(), &other);
+        assert!(
+            none.mismatch()
+                .is_some_and(|why| why.contains("none of the 2 sequences"))
+        );
+        assert_eq!(none.missing_note(), None);
+
+        // A header without sequences says nothing about the reference.
+        let empty = ReferenceCheck::of(&Header::default(), &other);
+        assert_eq!((empty.mismatch(), empty.missing_note()), (None, None));
     }
 
     fn record(position: u64, cigar: &str, sequence: &str, md: Option<&str>) -> Record {

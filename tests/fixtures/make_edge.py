@@ -190,6 +190,11 @@ def main(outdir: Path) -> None:
         "\n".join(line.split("\tNM:i:")[0] for line in basic.splitlines()) + "\n"
     )
     (outdir / "chrT.fa").write_text((outdir / "ref1.fa").read_text().replace(">ref1", ">chrT"))
+    # The same reads under a header that gives chrT 500 bases, where chrT.fa has 400: what a
+    # file looks like that was aligned to another version of the reference.
+    for name in ["basic_chrT", "basic_chrT_no_md"]:
+        text = (outdir / f"{name}.sam").read_text()
+        (outdir / f"{name}_header_500.sam").write_text(text.replace("SN:chrT\tLN:400", "SN:chrT\tLN:500"))
     fai(outdir / "chrT.fa")
     # One reference whose name has the NCBI form gi|...|ref|...|, with and without MD tags.
     gi = {REF2_NAME: ref2}

@@ -134,7 +134,7 @@ fn stderr(run: &Run) -> String {
 }
 
 /// Cases in which the Java tool wrote its tables and this tool writes the same.
-const SAME: [&str; 28] = [
+const SAME: [&str; 30] = [
     "basic",
     "chrT-md",
     "chrT-md-and-reference",
@@ -148,6 +148,8 @@ const SAME: [&str; 28] = [
     "no-md-masked-reference",
     "only-merged",
     "softclip",
+    "reference-length-differs-md",
+    "reference-length-differs-no-md",
     "short-reads",
     "single-read-forward",
     "single-read-reverse",
@@ -342,6 +344,35 @@ fn a_species_without_reads() {
         "{lengths}"
     );
     assert!(stderr(&run).contains("DamageProfiler 1.1 writes nothing for this name"));
+}
+
+/// D-20. The header gives the reference sequence another length than the FASTA
+/// has. The Java tool says nothing, and its files are in the list of equal
+/// output above; this tool writes the same files and warns.
+#[test]
+fn a_reference_of_another_length_is_reported() {
+    for case in [
+        "reference-length-differs-md",
+        "reference-length-differs-no-md",
+    ] {
+        let theirs = fs::read_to_string(
+            repository()
+                .join("tests/golden/damageprofiler")
+                .join(case)
+                .join("expected/_stderr.txt"),
+        )
+        .expect("the Java tool's standard error");
+        assert_eq!(theirs, "", "{case}: the Java tool said something");
+        let run = run_with(case, &format!("_warning-{case}"), &[]);
+        assert!(run.output.status.success(), "{case}");
+        assert!(
+            stderr(&run).contains(
+                "warning: the reference does not fit the input: sequence chrT has 500 bases"
+            ),
+            "{case}: {}",
+            stderr(&run)
+        );
+    }
 }
 
 /// OP-02. With `--compat fixed` three defects of the Java tool's writers are

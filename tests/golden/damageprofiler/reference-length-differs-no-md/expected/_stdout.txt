@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:basic_chrT_no_md_header_500.sam
+	Output folder:out

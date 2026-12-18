@@ -11,17 +11,17 @@ use std::process::ExitCode;
 
 use clap::Args;
 use damageprofiler_core::profile::{
-    self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileReport, SkipReason,
+    self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport, SkipReason,
 };
-use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
-use damageprofiler_core::source::AlignmentFile;
+use damageprofiler_core::reference::ReferenceProvider;
+use damageprofiler_core::source::RecordSource;
 
-use crate::exit;
+use crate::input::{self, Failure};
 
 /// Options of `profile`.
 #[derive(Args, Debug)]
 pub struct Options {
-    /// Alignments to profile: a SAM or BAM file
+    /// Alignments to profile: a SAM or BAM file, or - for standard input
     #[arg(short, long, value_name = "FILE")]
     input: PathBuf,
 
@@ -41,21 +41,34 @@ pub struct Options {
 }
 
 /// Counts and writes. An error is a message for the user.
-fn run(options: &Options) -> Result<Profile, String> {
-    let reference = options
-        .reference
-        .as_ref()
-        .map(IndexedFasta::open)
-        .transpose()
-        .map_err(|error| error.to_string())?;
+fn run(options: &Options) -> Result<Profile, Failure> {
+    let input_name = options.input.to_string_lossy();
+    let mut input = input::open(&input_name, true)?;
+    let reference = input::open_reference(options.reference.as_deref(), input.header())?;
+    if let Some((_, check)) = &reference {
+        // A reference of another length is another reference: bases taken from
+        // it would be wrong without any sign of it (PLAN.md, exit code 2).
+        if let Some(mismatch) = check.mismatch() {
+            return Err(Failure::input(format!(
+                "the reference does not fit the input: {mismatch}"
+            )));
+        }
+        if let Some(note) = check.missing_note() {
+            eprintln!("note: {note}");
+        }
+    }
     let provider = reference
         .as_ref()
-        .map(|fasta| fasta as &dyn ReferenceProvider);
-    let mut input = AlignmentFile::open(&options.input).map_err(|error| error.to_string())?;
-    let counted = profile::count(&mut input, provider, options.window)
-        .map_err(|error| format!("{}: {error}", options.input.display()))?;
+        .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
+    let counted = profile::count(&mut input, provider, options.window);
+    // Also when counting failed: the last read of a file that was cut off is
+    // a likely place for it to fail.
+    input::warn_if_cut_off(&input);
+    let counted = counted.map_err(|error| match &error {
+        ProfileError::Read(read) => input::read_failure(&input_name, read),
+        _ => Failure::input(format!("{input_name}: {error}")),
+    })?;
 
-    let input_name = options.input.to_string_lossy();
     let reference_name = options
         .reference
         .as_ref()
@@ -68,7 +81,12 @@ fn run(options: &Options) -> Result<Profile, String> {
     };
     fs::create_dir_all(&options.outdir)
         .and_then(|()| report.write_to(&options.outdir))
-        .map_err(|error| format!("cannot write to {}: {error}", options.outdir.display()))?;
+        .map_err(|error| {
+            Failure::input(format!(
+                "cannot write to {}: {error}",
+                options.outdir.display()
+            ))
+        })?;
     Ok(counted)
 }
 
@@ -119,9 +137,9 @@ pub fn main(options: &Options) -> ExitCode {
             report(&counted, options);
             ExitCode::SUCCESS
         }
-        Err(message) => {
-            eprintln!("error: {message}");
-            ExitCode::from(exit::INPUT)
+        Err(failure) => {
+            eprintln!("error: {}", failure.message);
+            ExitCode::from(failure.code)
         }
     }
 }

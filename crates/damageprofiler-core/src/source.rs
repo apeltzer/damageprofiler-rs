@@ -8,6 +8,7 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use noodles::sam::alignment::record::cigar::op::Kind;
 use noodles::sam::alignment::record::data::field::{Tag, Value};
@@ -54,9 +55,28 @@ pub enum ReadError {
     /// failed, and samtools refuses it as well.
     #[error("the input is empty: it has neither a header nor reads")]
     Empty,
+    /// The input is compressed with gzip but is not BGZF, the block format of
+    /// BAM and of files written by `bgzip`.
+    #[error(
+        "the input is gzip-compressed but not a BAM file. If it is compressed SAM, \
+         decompress it or write it as BAM with `samtools view -b`"
+    )]
+    Gzip,
+    /// The input is neither SAM nor BAM.
+    #[error("the input is neither SAM nor BAM{hint}")]
+    NotAlignments {
+        /// What it looks like instead, if anything; starts with a separator.
+        hint: &'static str,
+    },
     /// The header is missing or malformed.
     #[error("cannot read the header: {0}")]
     Header(#[source] io::Error),
+    /// The input ends inside its header or inside a record.
+    #[error("the input is truncated: it ends in the middle of {what}")]
+    Truncated {
+        /// Where the input ends: `the header` or `record 5`.
+        what: String,
+    },
     /// The input is a CRAM file, which this version cannot read yet.
     #[error("CRAM input is not supported yet")]
     Cram,
@@ -101,6 +121,105 @@ pub trait RecordSource {
 
 type Input = Box<dyn BufRead + Send>;
 
+/// The 28 bytes every BGZF file ends with: an empty block. A BAM file that
+/// lacks them was cut off, at the end of a block if nothing else is wrong.
+const BGZF_EOF: [u8; 28] = [
+    0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43, 0x02, 0x00,
+    0x1b, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+/// The last bytes that came out of the raw input, and whether it has ended.
+#[derive(Debug, Default)]
+struct Tail {
+    last: Vec<u8>,
+    ended: bool,
+}
+
+/// Passes the raw input through and remembers its last bytes.
+struct Tracked<R> {
+    inner: R,
+    tail: Arc<Mutex<Tail>>,
+}
+
+impl<R: Read> Read for Tracked<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buffer)?;
+        // Reads are tens of kilobytes each, so this costs nothing per record.
+        let mut tail = self.tail.lock().expect("no thread panics holding the lock");
+        if n == 0 {
+            tail.ended = !buffer.is_empty() || tail.ended;
+        } else if n >= BGZF_EOF.len() {
+            tail.last.clear();
+            tail.last.extend_from_slice(&buffer[n - BGZF_EOF.len()..n]);
+        } else {
+            tail.last.extend_from_slice(&buffer[..n]);
+            let excess = tail.last.len().saturating_sub(BGZF_EOF.len());
+            tail.last.drain(..excess);
+        }
+        Ok(n)
+    }
+}
+
+/// Whether a gzip stream is BGZF: its first member carries the `BC` field.
+fn is_bgzf(start: &[u8]) -> bool {
+    // ID1 ID2 CM FLG MTIME(4) XFL OS XLEN(2), then XLEN bytes of subfields.
+    if start.len() < 12 || start[3] & 0x04 == 0 {
+        return false;
+    }
+    let extra_len = usize::from(u16::from_le_bytes([start[10], start[11]]));
+    let extra = &start[12..start.len().min(12 + extra_len)];
+    let mut at = 0;
+    while at + 4 <= extra.len() {
+        if &extra[at..at + 2] == b"BC" {
+            return true;
+        }
+        at += 4 + usize::from(u16::from_le_bytes([extra[at + 2], extra[at + 3]]));
+    }
+    false
+}
+
+/// Checks that text begins as a SAM file does: with a header line, or with a
+/// line of at least eleven tab-separated fields.
+fn check_sam_text(start: &[u8]) -> Result<(), ReadError> {
+    let (line, complete) = match start.iter().position(|&byte| byte == b'\n') {
+        Some(end) => (&start[..end], true),
+        None => (start, false),
+    };
+    let is_header = line.len() >= 3
+        && line[0] == b'@'
+        && line[1].is_ascii_uppercase()
+        && line[2].is_ascii_uppercase()
+        && line
+            .get(3)
+            .is_none_or(|&byte| byte == b'\t' || byte == b'\r');
+    let is_text = !line.is_empty()
+        && line
+            .iter()
+            .all(|&byte| byte == b'\t' || !byte.is_ascii_control());
+    let fields = line.split(|&byte| byte == b'\t').count();
+    // A line that does not fit into the buffer is left to the parser.
+    if is_header || (is_text && (fields >= 11 || !complete)) {
+        return Ok(());
+    }
+    let hint = match line.first() {
+        Some(b'>') => "; it looks like a FASTA file",
+        Some(b'@') => "; it looks like a FASTQ file",
+        _ => "",
+    };
+    Err(ReadError::NotAlignments { hint })
+}
+
+/// A read error of the header, with the end of the input told apart.
+fn header_error(source: io::Error) -> ReadError {
+    if source.kind() == io::ErrorKind::UnexpectedEof {
+        ReadError::Truncated {
+            what: "the header".into(),
+        }
+    } else {
+        ReadError::Header(source)
+    }
+}
+
 enum Format {
     Sam(sam::io::Reader<Input>, sam::Record),
     Bam(bam::io::Reader<bgzf::io::Reader<Input>>, bam::Record),
@@ -122,6 +241,9 @@ pub struct AlignmentFile {
     header: Header,
     hts_header: sam::Header,
     number: u64,
+    /// The end of the raw input, for [`AlignmentFile::sign_of_a_cut`].
+    tail: Arc<Mutex<Tail>>,
+    compressed: bool,
 }
 
 impl std::fmt::Debug for AlignmentFile {
@@ -224,7 +346,15 @@ fn from_bam(source: &bam::Record, record: &mut Record) -> io::Result<()> {
 fn from_sam(source: &sam::Record, header: &sam::Header, record: &mut Record) -> io::Result<()> {
     name(source.name().map(|n| n.as_ref()), &mut record.name);
     record.flags = Flags(source.flags()?.bits());
-    record.reference_id = id(source.reference_sequence_id(header))?;
+    record.reference_id = id(source.reference_sequence_id(header)).map_err(|error| match source
+        .reference_sequence_name()
+    {
+        Some(name) => invalid(format!(
+            "its reference sequence `{}` is not in the header (no @SQ line with this name)",
+            String::from_utf8_lossy(name.as_ref())
+        )),
+        None => error,
+    })?;
     record.position = position(source.alignment_start())?;
     record.mapping_quality = source.mapping_quality().transpose()?.map(u8::from);
     for op in source.cigar().iter() {
@@ -253,28 +383,68 @@ impl AlignmentFile {
     /// Opens a SAM or BAM file and reads its header.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ReadError> {
         let path = path.as_ref();
-        let file = File::open(path).map_err(|source| ReadError::Open {
+        let open_error = |source| ReadError::Open {
             path: path.to_owned(),
             source,
-        })?;
-        Self::from_reader(file)
+        };
+        if path.is_dir() {
+            return Err(open_error(io::Error::other("it is a directory")));
+        }
+        Self::from_reader(File::open(path).map_err(open_error)?)
     }
 
     /// Reads SAM or BAM from any stream and reads its header.
+    ///
+    /// SAM text may be compressed with `bgzip`. Anything else is refused with
+    /// an error that says what the input looks like.
     pub fn from_reader(reader: impl Read + Send + 'static) -> Result<Self, ReadError> {
-        let mut input: Input = Box::new(BufReader::with_capacity(1 << 16, reader));
+        let tail = Arc::new(Mutex::new(Tail::default()));
+        let tracked = Tracked {
+            inner: reader,
+            tail: Arc::clone(&tail),
+        };
+        let mut input: Input = Box::new(BufReader::with_capacity(1 << 16, tracked));
         let start = input.fill_buf().map_err(ReadError::Header)?;
+        let compressed = start.starts_with(&[0x1f, 0x8b]);
         let (format, hts_header) = if start.is_empty() {
             return Err(ReadError::Empty);
         } else if start.starts_with(b"CRAM") {
             return Err(ReadError::Cram);
-        } else if start.starts_with(&[0x1f, 0x8b]) {
-            let mut reader = bam::io::Reader::new(input);
-            let header = reader.read_header().map_err(ReadError::Header)?;
-            (Format::Bam(reader, bam::Record::default()), header)
+        } else if compressed {
+            if !is_bgzf(start) {
+                return Err(ReadError::Gzip);
+            }
+            // The whole input, if it is that short: only the closing block.
+            let only_the_end = start == BGZF_EOF;
+            let mut blocks = bgzf::io::Reader::new(input);
+            let unpacked = blocks.fill_buf().map_err(header_error)?;
+            if unpacked.is_empty() {
+                // No data in the first block. The reader takes the end of the
+                // input inside a block header for the end of the file.
+                return Err(if only_the_end {
+                    ReadError::Empty
+                } else {
+                    ReadError::Truncated {
+                        what: "its first block".into(),
+                    }
+                });
+            }
+            let is_bam = unpacked.starts_with(b"BAM\x01");
+            if is_bam {
+                let mut reader = bam::io::Reader::from(blocks);
+                let header = reader.read_header().map_err(header_error)?;
+                (Format::Bam(reader, bam::Record::default()), header)
+            } else {
+                check_sam_text(blocks.fill_buf().map_err(header_error)?)?;
+                let text: Input = Box::new(blocks);
+                let mut reader = sam::io::Reader::new(text);
+                let header = reader.read_header().map_err(header_error)?;
+                (Format::Sam(reader, sam::Record::default()), header)
+            }
         } else {
+            check_sam_text(start)?;
             let mut reader = sam::io::Reader::new(input);
-            let header = reader.read_header().map_err(ReadError::Header)?;
+            let header = reader.read_header().map_err(header_error)?;
             (Format::Sam(reader, sam::Record::default()), header)
         };
         let references = hts_header
@@ -290,7 +460,32 @@ impl AlignmentFile {
             header: Header { references },
             hts_header,
             number: 0,
+            tail,
+            compressed,
         })
+    }
+
+    /// For an input that has been read to its end: what is wrong with the end,
+    /// if something is. The text completes "the input ...".
+    ///
+    /// * A BAM file or compressed SAM file ends with the empty block that closes
+    ///   a BGZF file. Without it the file was most likely cut off at the end of
+    ///   a block, and reads are missing without any record being damaged.
+    /// * A SAM file ends with a line feed. Without it the last line may have
+    ///   lost its end, and with it tags such as `MD`, and still be a valid
+    ///   record.
+    ///
+    /// samtools warns in the first case and reads on; so does this.
+    pub fn sign_of_a_cut(&self) -> Option<&'static str> {
+        let tail = self.tail.lock().expect("no thread panics holding the lock");
+        if !tail.ended {
+            None
+        } else if self.compressed {
+            (tail.last != BGZF_EOF)
+                .then_some("does not end with the end-of-file block of a BAM file")
+        } else {
+            (tail.last.last() != Some(&b'\n')).then_some("does not end with a line feed")
+        }
     }
 }
 
@@ -324,8 +519,83 @@ impl RecordSource for AlignmentFile {
             Ok(false) => Ok(false),
             Err(source) => {
                 record.clear();
-                Err(ReadError::Record { number, source })
+                if source.kind() == io::ErrorKind::UnexpectedEof {
+                    Err(ReadError::Truncated {
+                        what: format!("record {number}"),
+                    })
+                } else {
+                    Err(ReadError::Record { number, source })
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bgzf_is_told_from_other_gzip() {
+        assert!(is_bgzf(&BGZF_EOF));
+        // gzip without extra field.
+        assert!(!is_bgzf(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0]));
+        // An extra field that is not BC, then one that is.
+        let mut other = vec![0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 4, 0];
+        other.extend_from_slice(b"XY\0\0");
+        assert!(!is_bgzf(&other));
+        other[10] = 10;
+        other.extend_from_slice(b"BC\x02\0\x1b\0");
+        assert!(is_bgzf(&other));
+        // Too short to tell.
+        assert!(!is_bgzf(&BGZF_EOF[..11]));
+    }
+
+    #[test]
+    fn sam_text_starts_with_a_header_or_eleven_fields() {
+        let ok = |text: &[u8]| check_sam_text(text).is_ok();
+        assert!(ok(b"@HD\tVN:1.6\n"));
+        assert!(ok(b"@SQ\tSN:chr1\tLN:5\n"));
+        assert!(ok(b"@CO\n"));
+        assert!(ok(b"@HD\r\n"));
+        assert!(ok(b"r\t0\tchr1\t1\t37\t4M\t*\t0\t0\tACGT\tIIII\n"));
+        assert!(ok(b"r\t0\tchr1\t1\t37\t4M\t*\t0\t0\tACGT\tIIII\tNM:i:0\n"));
+        // A first line that does not end within the buffer is the parser's business.
+        assert!(ok(b"r\t0\tchr1\t1\t37\t40000M\t*\t0\t0\tACGTACGT"));
+
+        let hint = |text: &[u8]| match check_sam_text(text) {
+            Err(ReadError::NotAlignments { hint }) => hint,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(hint(b">chr1\nACGT\n"), "; it looks like a FASTA file");
+        assert_eq!(
+            hint(b"@read1\nACGT\n+\nIIII\n"),
+            "; it looks like a FASTQ file"
+        );
+        assert_eq!(hint(b"@hd\tVN:1.6\n"), "; it looks like a FASTQ file");
+        assert_eq!(hint(b"r\t0\tchr1\t1\t37\t4M\t*\t0\t0\tACGT\n"), "");
+        assert_eq!(hint(b"\x00\x01\x02binary"), "");
+        assert_eq!(hint(b""), "");
+        assert_eq!(hint(b"\n"), "");
+    }
+
+    #[test]
+    fn the_end_of_the_input_is_remembered() {
+        let tail = Arc::new(Mutex::new(Tail::default()));
+        let data: Vec<u8> = (0..100u8).collect();
+        let mut reader = Tracked {
+            inner: &data[..],
+            tail: Arc::clone(&tail),
+        };
+        // In pieces smaller and larger than the 28 bytes that are kept.
+        let mut buffer = [0u8; 40];
+        for size in [5, 7, 40, 3, 40, 40] {
+            let _ = reader.read(&mut buffer[..size]).unwrap();
+        }
+        // All 100 bytes are out, but the end has not been seen yet.
+        assert!(!tail.lock().unwrap().ended);
+        assert_eq!(reader.read(&mut buffer).unwrap(), 0);
+        assert!(tail.lock().unwrap().ended);
+        assert_eq!(tail.lock().unwrap().last, &data[72..]);
     }
 }

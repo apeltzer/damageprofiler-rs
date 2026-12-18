@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "The header gives the reference sequence 500 bases, the FASTA has 400. Reads with MD tags."
+inputs = ["../../../fixtures/basic_chrT_header_500.sam", "../../../fixtures/chrT.fa", "../../../fixtures/chrT.fa.fai"]
+args = ["-i", "basic_chrT_header_500.sam", "-o", "out", "-r", "chrT.fa"]
+output_dir = "out"
+keep_streams = true

@@ -482,6 +482,7 @@ The Java runtime is older than JDK 19, so `Double.toString` in the target is the
 | A file with a header and no reads, or with unmapped reads only | `NullPointerException` at `StartCalculations.java:208`, exit code 1, no file | `damageprofiler/header-only`, `damageprofiler/only-unmapped` |
 | One read | Works, on either strand: all ten files, standard deviation `0.0` | `damageprofiler/single-read-forward`, `damageprofiler/single-read-reverse` |
 | Reads shorter than `-t` | Works: positions that no read reaches have 0 in the count tables and `0.0` in the frequency tables and in `dmgprof.json` | `damageprofiler/short-reads` |
+| The header gives a sequence another length than the FASTA has (issue 62) | No message, exit code 0. The files equal those of the run with matching lengths, with and without `MD` tags | `damageprofiler/reference-length-differs-md`, `damageprofiler/reference-length-differs-no-md` |
 | `-s` and `-sf` together | `-sf` is used, `-s` ignored | `damageprofiler/species-file-and-list` |
 | `-s a,b` | One directory per name; the order of the names changes no file | `damageprofiler/species-list` |
 | Species names are matched whole | Confirmed: with references `ref1` and `ref10`, `-s ref1` counts the six reads on `ref1` only | `damageprofiler/species-name-is-prefix` |
