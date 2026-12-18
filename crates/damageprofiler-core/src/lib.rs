@@ -8,12 +8,17 @@
 //!    ([`md`]) or from a FASTA file ([`mod@reference`]).
 //! 3. [`view`] turns record and reference into per-position events in molecule
 //!    orientation.
+//! 4. [`tally`] counts the events: the tensor of [`counts`] and the
+//!    [`histogram`]s, all integers, which merge by addition.
 
+pub mod counts;
+pub mod histogram;
 pub mod md;
 pub mod record;
 pub mod reference;
 pub mod resolve;
 pub mod source;
+pub mod tally;
 pub mod view;
 
 /// Version of the crate, as recorded in `Cargo.toml`.

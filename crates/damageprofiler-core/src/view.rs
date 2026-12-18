@@ -64,6 +64,8 @@ pub enum Context {
 /// One position of an alignment, in molecule orientation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Column {
+    /// Strand of the read the column belongs to.
+    pub strand: Strand,
     /// What the column is.
     pub kind: ColumnKind,
     /// Distance from the 5' end of the molecule; the terminal base has 0.
