@@ -1,0 +1,511 @@
+# Test and benchmark data for damageprofiler-rs (issue M0-07, open point OP-13).
+#
+# Every dataset the tests and benchmarks use is named here, with where it comes
+# from and how a download is verified. Nothing in this file is committed as data:
+# `cargo xtask data fetch` downloads into data/cache/datasets/<id>/ and checks
+# each file against the checksum below.
+#
+# tier
+#   medium  Small enough to fetch in CI. Used by the differential tests.
+#   large   Benchmark inputs. Fetched on demand with `--large`.
+#
+# state
+#   ready          The files are the inputs; nothing to prepare.
+#   needs-mapping  Raw reads. The mapped file is produced in M7-03 with the
+#                  recipe named in `preparation`; its checksum is added then.
+#
+# Checksums: `sha256` was computed here from a verified download. `md5` is the
+# value ENA publishes for the file; it is checked on download all the same.
+# Library metadata (`strandedness`, `udg`) is given only where the source named
+# in `library_source` states it.
+#
+# The small hand-written inputs live in tests/fixtures and are not listed here.
+# docs/datasets.md explains which dataset covers which part of the test matrix.
+
+# ---------------------------------------------------------------------------
+# Medium: ready-made files for differential tests
+# ---------------------------------------------------------------------------
+
+[[dataset]]
+id = "jk2067"
+tier = "medium"
+state = "ready"
+description = "Ancient human, bwa aln, single-end, 125,285 mapped reads across 86 reference sequences"
+organism = "Homo sapiens"
+reference = "hs37d5"
+strandedness = "double"
+udg = "full"
+library_source = "nf-core/eager sample sheet testdata/Human/human_design_bam.tsv"
+layout = "single"
+source = "nf-core/test-datasets, branch eager"
+uses = ["differential", "small benchmark"]
+
+[[dataset.file]]
+name = "JK2067.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/eager/testdata/Human/bam/JK2067.bam"
+bytes = 6334960
+sha256 = "03d25b27c269d6f86e0ce8b9866fe641cc46ce674dc0f67740af53f3a673735c"
+
+[[dataset]]
+id = "jk2067-downsampled"
+tier = "medium"
+state = "ready"
+description = "A tenth of jk2067: 12,473 mapped reads. The file nf-core/eager's test profile starts from"
+organism = "Homo sapiens"
+reference = "hs37d5"
+strandedness = "double"
+udg = "full"
+library_source = "nf-core/eager sample sheet testdata/Human/human_design_bam.tsv"
+layout = "single"
+source = "nf-core/test-datasets, branch eager"
+uses = ["differential", "downstream: MultiQC"]
+
+[[dataset.file]]
+name = "JK2067_downsampled_s0.1.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/eager/testdata/Human/bam/JK2067_downsampled_s0.1.bam"
+bytes = 679943
+sha256 = "65f68bde0128bcad5fe127463a391525eb245eb13d2d6e615df9ea4248cddd4a"
+
+[[dataset]]
+id = "jk2782-mammoth-mt"
+tier = "medium"
+state = "ready"
+description = "Mammoth mitochondrial capture, 9,892 records of which 1,197 are mapped; exercises the unmapped-read filter"
+organism = "Mammuthus primigenius"
+reference = "mammoth-mt-reference"
+strandedness = "double"
+udg = "none"
+library_source = "nf-core/eager sample sheet testdata/Mammoth/mammoth_design_fastq.tsv"
+layout = "paired, merged"
+source = "nf-core/test-datasets, branch eager"
+uses = ["differential"]
+
+[[dataset.file]]
+name = "JK2782.mapped.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/eager/testdata/Mammoth/bam/JK2782_TGGCCGATCAACGA_L008_R1_001.fastq.gz.tengrand.fq.combined.fq.mapped.bam"
+bytes = 451867
+sha256 = "7bf408daf1d7c438af7829078f795d3838048c600903ac8d29662558bd8bf0eb"
+
+[[dataset]]
+id = "jk2802-mammoth-mt"
+tier = "medium"
+state = "ready"
+description = "Mammoth mitochondrial capture, 9,883 records of which 1,544 are mapped; UDG-treated counterpart of jk2782-mammoth-mt"
+organism = "Mammuthus primigenius"
+reference = "mammoth-mt-reference"
+strandedness = "double"
+udg = "full"
+library_source = "nf-core/eager sample sheet testdata/Mammoth/mammoth_design_fastq.tsv"
+layout = "single"
+source = "nf-core/test-datasets, branch eager"
+uses = ["differential"]
+
+[[dataset.file]]
+name = "JK2802.mapped.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/eager/testdata/Mammoth/bam/JK2802_AGAATAACCTACCA_L008_R1_001.fastq.gz.tengrand.fq.combined.fq.mapped.bam"
+bytes = 413520
+sha256 = "abe8b71ca9a2310807ca83ba3a50c6fd899b80a04c370ec892339b048bc67f92"
+
+[[dataset]]
+id = "mammoth-mt-reference"
+tier = "medium"
+state = "ready"
+description = "Mammoth mitochondrial reference for the two mammoth files"
+organism = "Mammuthus primigenius"
+source = "nf-core/test-datasets, branch eager"
+uses = ["reference"]
+
+[[dataset.file]]
+name = "Mammoth_MT_Krause.fasta"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/eager/reference/Mammoth/Mammoth_MT_Krause.fasta"
+bytes = 17077
+sha256 = "ad3bb60b81ea101578b63f9cc438fbff8e939374142492f779d6627d16d5d75e"
+
+[[dataset]]
+id = "jk2134-ena"
+tier = "medium"
+state = "ready"
+description = "Egyptian mummy JK2134 as submitted to ENA: 204,658 reads on the human mitochondrial genome, bwa aln, duplicates removed, soft clips from circular realignment, merged-read name prefixes. Same sample as row 2 of the paper's Table S1, but not the file timed there (30,064 reads after remapping)"
+organism = "Homo sapiens"
+reference = "chrMT, 16,569 bases, named in the header"
+layout = "paired, merged"
+platform = "Illumina HiSeq 2500"
+accession = "ERR1654402 (sample SAMEA4461508, study PRJEB15464)"
+publication = "Schuenemann et al. 2017, Nat. Commun. 8:15694"
+uses = ["differential: soft clips and -only_merged on real data"]
+
+[[dataset.file]]
+name = "JK2134.MT_realigned.rmdup.bam"
+url = "https://ftp.sra.ebi.ac.uk/vol1/run/ERR165/ERR1654402/JK2134_GGTTAGTCTAACCG_L004_R1_001.fastq.merged.fq.MT_realigned.qF.sorted_rmdup.bam"
+bytes = 9613554
+md5 = "7affc6578e14b39ee54946bbbdc238ce"
+sha256 = "b7cc09af3c14458bf51e0f3957590f0a522985b3c13716622998a728b6112a71"
+
+[[dataset]]
+id = "hg00096-chr20"
+tier = "medium"
+state = "ready"
+description = "Modern human without damage, 1000 Genomes low coverage, paired-end 100 bases, 2,931,500 reads on chromosome 20 of which 7,247 are unmapped"
+organism = "Homo sapiens"
+reference = "grch37-chr20"
+layout = "paired, unmerged"
+source = "1000 Genomes Project, phase 3"
+uses = ["differential: unmerged pairs and a profile without damage", "small benchmark", "CRAM conversion"]
+
+[[dataset.file]]
+name = "HG00096.chrom20.bam"
+url = "http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam"
+bytes = 318238352
+sha256 = "56b2017d3817c22f9853464a977775bf1b73fcf9dfc374148ac0913a02347327"
+
+[[dataset]]
+id = "grch37-chr20"
+tier = "medium"
+state = "ready"
+description = "GRCh37 chromosome 20, for hg00096-chr20 and its CRAM conversions"
+organism = "Homo sapiens"
+source = "Ensembl GRCh37"
+uses = ["reference"]
+
+[[dataset.file]]
+name = "chr20.fa.gz"
+url = "https://ftp.ensembl.org/pub/grch37/current/fasta/homo_sapiens/dna/Homo_sapiens.GRCh37.dna.chromosome.20.fa.gz"
+bytes = 18066255
+sha256 = "67a8ad2e59bd707a05d5addc964acc6f6c3813a71a4dc71afaedc102a9e123c1"
+
+[[dataset]]
+id = "grch37-chr21"
+tier = "medium"
+state = "ready"
+description = "GRCh37 chromosome 21, for the chromosome 21 reads of jk2067 and their CRAM conversions"
+organism = "Homo sapiens"
+source = "Ensembl GRCh37"
+uses = ["reference"]
+
+[[dataset.file]]
+name = "chr21.fa.gz"
+url = "https://ftp.ensembl.org/pub/grch37/current/fasta/homo_sapiens/dna/Homo_sapiens.GRCh37.dna.chromosome.21.fa.gz"
+bytes = 10716588
+sha256 = "392e9acfdeb62a72a97fead0037362646958a78c59bdacf8448ee6481d8e479a"
+
+# ---------------------------------------------------------------------------
+# Large: the five files of the DamageProfiler paper (Table S1)
+#
+# `paper` holds what the supplement reports for the file the authors timed:
+# mean coverage, BAM size in MB and mean run time in seconds over ten runs
+# on Ubuntu 18.04 with 16 cores and 64 GB (mapDamage 2.0, PMDtools,
+# DamageProfiler 1.0). A dash in the paper is left out here.
+# ---------------------------------------------------------------------------
+
+[[dataset]]
+id = "tu7"
+tier = "large"
+state = "needs-mapping"
+description = "Cave bear TU7, mitochondrial capture, 4,586,398 read pairs"
+organism = "Ursus spelaeus"
+reference = "Cave bear mitochondrial genome NC_011112.1"
+layout = "paired"
+platform = "Illumina HiSeq 4000"
+accession = "SRR9164693 (sample SAMN11897366, study PRJNA545596)"
+publication = "Gretzinger et al. 2019, Sci. Rep. 9:10700"
+preparation = "paper-eager"
+uses = ["benchmark: paper file 1 of 5"]
+paper = { coverage = 70.9, bam_mb = 0.7, mapdamage_s = 3.3, pmdtools_s = 49.8, damageprofiler_s = 2.0 }
+
+[[dataset.file]]
+name = "SRR9164693_1.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR916/003/SRR9164693/SRR9164693_1.fastq.gz"
+bytes = 171642353
+md5 = "e486aeddf80cbddf1db91d28af9c2052"
+
+[[dataset.file]]
+name = "SRR9164693_2.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR916/003/SRR9164693/SRR9164693_2.fastq.gz"
+bytes = 182257651
+md5 = "608ab1ef75844d3e49991e40332cbca0"
+
+[[dataset]]
+id = "jk2134"
+tier = "large"
+state = "needs-mapping"
+description = "Egyptian mummy JK2134, the reads ENA derived from the submitted BAM, to be mapped again as in the paper (30,064 mapped reads there). ENA holds only the 204,658 reads of that BAM, not the raw sequencing output, so the paper's file cannot be rebuilt exactly. Also the input of the paper's mapper comparison: bowtie2, bwa aln, bwa mem and minimap2"
+organism = "Homo sapiens"
+reference = "Human mitochondrial genome NC_012920.1"
+layout = "paired, merged"
+platform = "Illumina HiSeq 2500"
+accession = "ERR1654402 (sample SAMEA4461508, study PRJEB15464)"
+publication = "Schuenemann et al. 2017, Nat. Commun. 8:15694"
+preparation = "paper-eager; paper-mappers for the mapper comparison"
+uses = ["benchmark: paper file 2 of 5", "differential: four mappers"]
+paper = { coverage = 131.9, bam_mb = 1.5, mapdamage_s = 4.2, pmdtools_s = 122.1, damageprofiler_s = 2.1 }
+
+[[dataset.file]]
+name = "ERR1654402.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR165/002/ERR1654402/ERR1654402.fastq.gz"
+bytes = 7105244
+md5 = "3768c9299c48232101b1338935aafdf7"
+
+[[dataset]]
+id = "jorgen533"
+tier = "large"
+state = "needs-mapping"
+description = "Medieval leprosy sample Jorgen533 (ENA alias G943). The sample has four runs and the paper does not say which were used; listed here are the shotgun library without UDG treatment and one with, which also serve as the pair for comparing untreated and fully treated libraries of one individual"
+organism = "Mycobacterium leprae in a human host"
+reference = "M. leprae NC_002677.1"
+strandedness = "double"
+udg = "none (ERR1884000), full (ERR1884001)"
+library_source = "ENA library names KH150936.nonUDG.shotgun and KH150936.UDG.shotgun"
+layout = "paired"
+platform = "Illumina HiSeq 3000"
+accession = "ERR1884000, ERR1884001 (sample SAMEA102120418, study PRJEB19769)"
+publication = "Schuenemann et al. 2018, PLoS Pathog. 14:e1006997"
+preparation = "paper-eager"
+uses = ["benchmark: paper file 3 of 5", "differential: bacterial reference, UDG none against full"]
+paper = { coverage = 9.6, bam_mb = 21.6, mapdamage_s = 28.3, pmdtools_s = 2689.5, damageprofiler_s = 6.1 }
+
+[[dataset.file]]
+name = "ERR1884000_1.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR188/000/ERR1884000/ERR1884000_1.fastq.gz"
+bytes = 1185823614
+md5 = "6043182d253f27466edf7f66ceabe5eb"
+
+[[dataset.file]]
+name = "ERR1884000_2.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR188/000/ERR1884000/ERR1884000_2.fastq.gz"
+bytes = 1383958339
+md5 = "70f4235d883c20da8103d5264f7c199b"
+
+[[dataset.file]]
+name = "ERR1884001_1.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR188/001/ERR1884001/ERR1884001_1.fastq.gz"
+bytes = 1858544701
+md5 = "865ada93c1e8d82d88c1421209394923"
+
+[[dataset.file]]
+name = "ERR1884001_2.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR188/001/ERR1884001/ERR1884001_2.fastq.gz"
+bytes = 2178259645
+md5 = "62121a6a948844432bd75ea8e2670f8e"
+
+[[dataset]]
+id = "motala12"
+tier = "large"
+state = "ready"
+description = "Mesolithic hunter-gatherer Motala12, the BAM as submitted to ENA, 94,818,771 reads. The paper's file was 5.5 GB after mapping with EAGER, so this file is the same sample but not byte for byte the file timed there"
+organism = "Homo sapiens"
+reference = "GRCh37; the header names the exact build"
+layout = "single"
+platform = "Illumina HiSeq 2000"
+accession = "ERR577498 (sample SAMEA2697132, study PRJEB6272)"
+publication = "Lazaridis et al. 2014, Nature 513:409-413"
+uses = ["benchmark: paper file 4 of 5", "size scaling by subsampling"]
+paper = { coverage = 2.4, bam_mb = 5500.0, mapdamage_s = 7603.6, damageprofiler_s = 803.7 }
+
+[[dataset.file]]
+name = "Motala12.bam"
+url = "https://ftp.sra.ebi.ac.uk/vol1/run/ERR577/ERR577498/Motala12.bam"
+bytes = 7256141979
+md5 = "87e390544b34b674038d67ec2b9a3cbf"
+
+[[dataset]]
+id = "loschbour"
+tier = "large"
+state = "ready"
+description = "Mesolithic hunter-gatherer Loschbour, the BAM as submitted to ENA, 869,739,005 reads. The paper used an existing mapping file of 50.7 GB, which is the size of this one"
+organism = "Homo sapiens"
+reference = "hg19 with the 1000 Genomes decoy, per the file name; the header names the exact build"
+layout = "paired"
+platform = "Illumina HiSeq 2000"
+accession = "ERR577490 (sample SAMEA2697124, study PRJEB6272)"
+publication = "Lazaridis et al. 2014, Nature 513:409-413"
+uses = ["benchmark: paper file 5 of 5", "very large input", "memory ceiling"]
+paper = { coverage = 22.0, bam_mb = 50700.0, mapdamage_s = 81132.7, damageprofiler_s = 8410.2 }
+
+[[dataset.file]]
+name = "Loschbour.hg19_1000g.bam"
+url = "https://ftp.sra.ebi.ac.uk/vol1/run/ERR577/ERR577490/Loschbour.hg19_1000g.bam"
+bytes = 50665593075
+md5 = "b66d109660efc576afad3e221fca0b71"
+
+# ---------------------------------------------------------------------------
+# Large: other axes of the test matrix
+# ---------------------------------------------------------------------------
+
+[[dataset]]
+id = "calculus-b61"
+tier = "large"
+state = "needs-mapping"
+description = "Archaeological dental calculus, shotgun, 13,260,566 reads. The paper's metagenomic example, mapped there with MALT against all complete bacterial, viral and archaeal genomes of GenBank as of May 2018. That database cannot be rebuilt, so the reads are mapped against the oral species the paper lists"
+organism = "Human oral metagenome"
+reference = "The species list of the paper's Supplementary Note 3: NZ_CP012590.1, NC_021175.1, NC_009009.1, NZ_CP017039.1, NC_004350.2, NC_016630.1, NC_014363.1, NC_016610.1"
+layout = "single"
+platform = "Illumina HiSeq 2000"
+accession = "SRR957739 (sample SAMN02333689, study PRJNA216965)"
+publication = "Warinner et al. 2014, Nat. Genet. 46:336-344"
+preparation = "metagenome-species-list"
+uses = ["benchmark T3: per-reference profiles", "differential: -sf with many references"]
+
+[[dataset.file]]
+name = "SRR957739.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR957/SRR957739/SRR957739.fastq.gz"
+bytes = 1026825795
+md5 = "dec1507f742de109529638bf00e0732f"
+
+[[dataset]]
+id = "post6-udg-half"
+tier = "large"
+state = "needs-mapping"
+description = "Individual Post6 of the Stone Age Plague study, partially UDG-treated library, single-end on four-colour chemistry, 50,735,294 reads"
+organism = "Yersinia pestis in a human host"
+reference = "Y. pestis CO92, and GRCh37 for the host"
+strandedness = "double"
+udg = "half"
+library_source = "nf-core/eager sample sheet testdata/Benchmarking/benchmarking_pathogenscreening.tsv"
+layout = "single"
+platform = "Illumina HiSeq 4000"
+accession = "ERR2112569 (study PRJEB19335)"
+publication = "ENA study: The Stone Age Plague: 1000 years of Persistence in Eurasia"
+preparation = "paper-eager"
+uses = ["differential: UDG-half", "PMDtools UDG-half mode"]
+
+[[dataset.file]]
+name = "ERR2112569.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR211/009/ERR2112569/ERR2112569.fastq.gz"
+bytes = 1810848448
+md5 = "665a95de7619e2ef8c8cbe7e34188012"
+
+[[dataset]]
+id = "post6-udg-half-two-colour"
+tier = "large"
+state = "needs-mapping"
+description = "The same individual and treatment as post6-udg-half, paired-end on two-colour chemistry, 60,086,789 read pairs"
+organism = "Yersinia pestis in a human host"
+reference = "Y. pestis CO92, and GRCh37 for the host"
+strandedness = "double"
+udg = "half"
+library_source = "nf-core/eager sample sheet testdata/Benchmarking/benchmarking_pathogenscreening.tsv"
+layout = "paired"
+platform = "Illumina NextSeq 500"
+accession = "ERR2112549 (study PRJEB19335)"
+publication = "ENA study: The Stone Age Plague: 1000 years of Persistence in Eurasia"
+preparation = "paper-eager, once merged and once unmerged"
+uses = ["differential: two-colour chemistry, unmerged ancient pairs"]
+
+[[dataset.file]]
+name = "ERR2112549_1.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR211/009/ERR2112549/ERR2112549_1.fastq.gz"
+bytes = 3392780292
+md5 = "73e9401de765e9b63fe1370747dd75ba"
+
+[[dataset.file]]
+name = "ERR2112549_2.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR211/009/ERR2112549/ERR2112549_2.fastq.gz"
+bytes = 3402358327
+md5 = "19b46ab79d451b77e49cb404fd5d8d0c"
+
+[[dataset]]
+id = "barley-tu1117"
+tier = "large"
+state = "needs-mapping"
+description = "Desiccated archaeological barley grain, 28,688,518 read pairs. The large plant genome of the matrix: a reference of several gigabases with chromosomes longer than 512 Mb. Library treatment is not stated in ENA and is taken from the publication in M7-03"
+organism = "Hordeum vulgare"
+reference = "Barley Morex reference; assembly accession fixed in M7-03"
+layout = "paired"
+platform = "Illumina NovaSeq 6000"
+accession = "ERR12685498 (sample alias TU1117, study PRJEB72849)"
+publication = "ENA study: Ancient DNA sequences from desiccated barley grains from desert regions in Israel"
+preparation = "paper-eager"
+uses = ["differential and benchmark: large plant genome, the case of nf-core/eager issue 173"]
+
+[[dataset.file]]
+name = "ERR12685498_1.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR126/098/ERR12685498/ERR12685498_1.fastq.gz"
+bytes = 377312477
+md5 = "53efb15444afc5d8b257f1dd2049671d"
+
+[[dataset.file]]
+name = "ERR12685498_2.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR126/098/ERR12685498/ERR12685498_2.fastq.gz"
+bytes = 372033151
+md5 = "08ff3ba281c0922468f75e187d85791b"
+
+[[dataset]]
+id = "tumat-wolf-bgiseq"
+tier = "large"
+state = "needs-mapping"
+description = "Ancient wolf sequenced on BGISEQ-500 (2,032,319 reads) and on Illumina HiSeq 2500 (1,886,994 reads). The non-Illumina dataset of the matrix. Whether both runs come from one library is checked against the publication in M7-03"
+organism = "Canis lupus"
+reference = "Dog reference genome; assembly fixed in M7-03"
+layout = "single"
+platform = "BGISEQ-500 (ERR1994764), Illumina HiSeq 2500 (ERR1994755)"
+accession = "ERR1994764, ERR1994755 (sample alias TumatWolf, study PRJEB21089)"
+publication = "ENA study: Comparative performance of the BGISEQ-500 vs Illumina sequencing platforms for palaeogenomic sequencing"
+preparation = "paper-eager"
+uses = ["differential: a platform other than Illumina"]
+
+[[dataset.file]]
+name = "ERR1994764.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR199/004/ERR1994764/ERR1994764.fastq.gz"
+bytes = 158018583
+md5 = "d89f627643d1941688d6767e5038e9ed"
+
+[[dataset.file]]
+name = "ERR1994755.fastq.gz"
+url = "https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR199/005/ERR1994755/ERR1994755.fastq.gz"
+bytes = 112879240
+md5 = "6d4ee954dae357b603bb8b535e5d5c52"
+
+# ---------------------------------------------------------------------------
+# Preparation recipes, carried out in M7-03. The commands are the ones the
+# paper's supplement gives; tool versions are pinned when the step is built.
+# ---------------------------------------------------------------------------
+
+[preparation.paper-eager]
+description = "Supplementary Notes 1 and 4: adapters removed and pairs merged with AdapterRemoval (minimum overlap 10), bwa aln -n 0.01 -l 1024 -o 2, unmapped reads removed, mapping quality filter, duplicates removed with Picard MarkDuplicates. The paper used AdapterRemoval 2.2.1a, bwa 0.7.17 and MarkDuplicates 2.15.0"
+
+[preparation.paper-mappers]
+description = "Supplementary Note 2, on the merged reads: bowtie2 --end-to-end --very-sensitive; bwa aln -n 0.01 -l 1024 -o 2 with bwa samse; bwa mem with defaults; minimap2 --MD --eqx -ax sr. Then unmapped reads removed, mapping quality above 25 kept, duplicates removed. The paper used bowtie2 2.3.4.1 and bwa 0.7.17 and gives no minimap2 version"
+
+[preparation.metagenome-species-list]
+description = "Replaces the paper's MALT run. Reads are mapped with the paper-eager recipe against one FASTA holding the listed genomes, so that one BAM carries many references"
+
+# ---------------------------------------------------------------------------
+# Simulated and derived data, produced in M5 and M7-03
+# ---------------------------------------------------------------------------
+
+[[derived]]
+id = "sim-paper-note1"
+description = "The paper's correctness check: gargammel, Illumina HiSeq 2500 error profile, 1 million fragments of 55 bases, C to T at 18%, 11% and 7% on the first three 5' positions and the same G to A rates on the last three 3' positions, then the paper-eager recipe. The paper reports identical profiles from DamageProfiler and mapDamage 2.0"
+uses = ["ground truth for counting", "reproduces the paper's Figure S3"]
+
+[[derived]]
+id = "sim-briggs"
+description = "gargammel simulations with known Briggs parameters, double- and single-stranded, for parameter recovery"
+uses = ["ground truth for the model fits of M5"]
+
+[[derived]]
+id = "motala12-subsamples"
+description = "Subsamples of motala12 at 1, 10 and the full 94.8 million reads"
+uses = ["benchmark: size scaling"]
+
+[[derived]]
+id = "loschbour-replicated"
+description = "loschbour concatenated until it holds more than 2^31 records"
+uses = ["edge case of nf-core/eager issue 942"]
+
+[[derived]]
+id = "cram-conversions"
+description = "CRAM 3.0 and 3.1 versions of jk2067 and hg00096-chr20, as prepared in spikes/io-library/prepare.sh"
+uses = ["differential: CRAM input"]
+
+# ---------------------------------------------------------------------------
+# Parts of the matrix without a dataset yet
+# ---------------------------------------------------------------------------
+
+[[open]]
+slot = "Single-stranded library, without and with UDG treatment"
+reason = "No public run was found whose single-stranded preparation is stated in the archive metadata. Needs an accession whose publication documents the protocol. Until then single-stranded behaviour is tested on gargammel simulations only"
+
+[[open]]
+slot = "Metagenome with a million reference sequences"
+reason = "Built synthetically in M2: a header with a million contigs and reads on a few thousand of them"

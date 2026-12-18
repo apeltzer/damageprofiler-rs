@@ -35,6 +35,14 @@ cargo xtask golden --check         # compare against the stored output, fail on 
 
 The tools run from the containers pinned by digest in `reference-tools/manifest.toml`. The images are built for linux/amd64 and run under emulation on Apple silicon. Logs and plots are not stored, because they contain timestamps and are outside the equivalence rules.
 
+## Data
+
+Real data for tests and benchmarks is named in `data/datasets.toml` and downloaded, never committed. See [docs/datasets.md](docs/datasets.md).
+
+```sh
+cargo xtask data fetch             # download and verify the medium tier, about 365 MB
+```
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).

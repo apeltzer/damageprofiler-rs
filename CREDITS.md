@@ -28,6 +28,26 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 [gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks.
 
+## Data
+
+The tests and benchmarks use published data. Nothing is redistributed; [data/datasets.toml](data/datasets.toml) points to the original archives. The people who produced the data are credited here.
+
+| Data | Used as | Source |
+| --- | --- | --- |
+| Cave bear TU7 | Benchmark | Gretzinger J et al. Large-scale mitogenomic analysis of the phylogeography of the Late Pleistocene cave bear. *Sci. Rep.* 9:10700, 2019. ENA PRJNA545596 |
+| Egyptian mummy JK2134 | Tests, benchmark, mapper comparison | Schuenemann VJ et al. Ancient Egyptian mummy genomes suggest an increase of Sub-Saharan African ancestry in post-Roman periods. *Nat. Commun.* 8:15694, 2017. ENA PRJEB15464 |
+| Jorgen533 | Benchmark, UDG comparison | Schuenemann VJ et al. Ancient genomes reveal a high diversity of Mycobacterium leprae in medieval Europe. *PLoS Pathog.* 14:e1006997, 2018. ENA PRJEB19769 |
+| Motala12, Loschbour | Benchmark | Lazaridis I et al. Ancient human genomes suggest three ancestral populations for present-day Europeans. *Nature* 513:409-413, 2014. ENA PRJEB6272 |
+| Dental calculus B61 | Per-reference profiles | Warinner C et al. Pathogens and host immunity in the ancient human oral cavity. *Nat. Genet.* 46:336-344, 2014. ENA PRJNA216965 |
+| Post6 | UDG-half libraries, two-colour chemistry | ENA study PRJEB19335, The Stone Age Plague: 1000 years of Persistence in Eurasia |
+| Barley TU1117 | Large plant genome | ENA study PRJEB72849, Ancient DNA sequences from desiccated barley grains from desert regions in Israel |
+| Tumat wolf | A platform other than Illumina | ENA study PRJEB21089, Comparative performance of the BGISEQ-500 vs Illumina sequencing platforms for palaeogenomic sequencing |
+| JK2067, JK2782, JK2802 | Tests | [nf-core/test-datasets](https://github.com/nf-core/test-datasets), branch `eager`, maintained by the nf-core/eager developers |
+| HG00096 | Modern sample without damage | The 1000 Genomes Project, phase 3 |
+| GRCh37 chromosomes | Reference | Ensembl |
+
+Post6, the barley grain and the Tumat wolf are cited by the title of their archive study; the full references are added when the data is first used in a published result. The choice of datasets for library types follows the benchmark sample sheets of [nf-core/eager](https://github.com/nf-core/eager).
+
 ## Guidance
 
 The project follows the principles at [rewrites.bio](https://rewrites.bio/).
