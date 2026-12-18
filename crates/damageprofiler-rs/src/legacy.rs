@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use damageprofiler_core::legacy::{self, LegacyCounts};
+use damageprofiler_core::legacy::{self, Compat, LegacyCounts};
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::source::AlignmentFile;
 
@@ -47,6 +47,11 @@ Options:
   -title <TITLE>, -yaxis_dp_max <MAX_VALUE>, -color_c_t <COLOR>, -color_g_a <COLOR>,
   -color_insertions <COLOR>, -color_deletions <COLOR>, -color_other <COLOR>
                       Plot settings. Accepted; plots are not written by this version.
+  --compat <MODE>     dp-1.1 (default): files identical to the Java tool's, defects
+                      included. fixed: the same files with three defects corrected:
+                      read counts in editDistance.txt, the missing tab in
+                      misincorporation.txt, and mean, median and standard deviation
+                      in dmgprof.json. Not an option of DamageProfiler 1.1.
   -h, --help          Show this help.
   -v, --version       Show the version.
 
@@ -99,6 +104,8 @@ pub struct Options {
     pub only_merged: bool,
     /// Options that were given and have no effect, as written.
     pub without_effect: Vec<String>,
+    /// Whether the defects of the Java tool's writers are reproduced (`--compat`).
+    pub compat: Compat,
 }
 
 /// Reads the Java command line. An option and its value are two arguments, or
@@ -161,6 +168,17 @@ pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
             "-s" => options.species = Some(value()?),
             "-sf" => options.species_file = Some(value()?.into()),
             "-only_merged" => options.only_merged = true,
+            "--compat" => {
+                options.compat = match value()?.as_str() {
+                    "dp-1.1" => Compat::Java,
+                    "fixed" => Compat::Fixed,
+                    other => {
+                        return Err(UsageError(format!(
+                            "option --compat: `{other}` is neither dp-1.1 nor fixed"
+                        )));
+                    }
+                };
+            }
             "-sslib" => options.without_effect.push(name.to_owned()),
             _ if PLOT_OPTIONS.contains(&name) => {
                 value()?;
@@ -235,14 +253,24 @@ fn run(options: &Options) -> Result<(), String> {
             Some(name) => options.output.join(name),
             None => options.output.clone(),
         };
+        let files = group.report(
+            &options.input,
+            options.threshold,
+            JAVA_VERSION,
+            options.compat,
+        );
         fs::create_dir_all(&directory)
-            .and_then(|()| {
-                group
-                    .report(&options.input, options.threshold, JAVA_VERSION)
-                    .write_to(&directory)
-            })
+            .and_then(|()| files.write_to(&directory))
             .map_err(|error| format!("cannot write to {}: {error}", directory.display()))?;
         report(group, &directory);
+        if !files.order_is_known() {
+            eprintln!(
+                "  warning: the read lengths or edit distances are so many that the order in \
+                 which DamageProfiler 1.1 writes them is not certain (D-19). Rows and JSON keys \
+                 may be in another order than the Java tool's, and mean and standard deviation \
+                 may differ from its values in their last digits."
+            );
+        }
     }
     Ok(())
 }
@@ -300,11 +328,19 @@ pub fn main(arguments: &[String]) -> ExitCode {
             return ExitCode::from(exit::USAGE);
         }
     };
-    eprintln!(
-        "damageprofiler-rs {}, legacy mode: output as DamageProfiler {JAVA_VERSION} writes it, \
-         with its known defects (deviations D-01 to D-10 in PLAN.md)",
-        damageprofiler_core::VERSION
-    );
+    match options.compat {
+        Compat::Java => eprintln!(
+            "damageprofiler-rs {}, legacy mode: output as DamageProfiler {JAVA_VERSION} writes \
+             it, with its known defects (D-01 to D-10 in docs/deviations.md)",
+            damageprofiler_core::VERSION
+        ),
+        Compat::Fixed => eprintln!(
+            "damageprofiler-rs {}, legacy mode with --compat fixed: the files of DamageProfiler \
+             {JAVA_VERSION} with D-01, D-02 and D-03 corrected (docs/deviations.md). They are \
+             not identical to the Java tool's.",
+            damageprofiler_core::VERSION
+        ),
+    }
     if !options.without_effect.is_empty() {
         eprintln!(
             "note: no effect, because plots are not written by this version: {}",

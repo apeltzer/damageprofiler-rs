@@ -66,13 +66,18 @@ fn tree(directory: &Path) -> BTreeMap<String, Vec<u8>> {
 
 /// Runs a golden case with this tool.
 fn run(case: &str) -> Run {
+    run_with(case, case, &[])
+}
+
+/// Runs a golden case with more arguments, in a working directory of its own.
+fn run_with(case: &str, work: &str, more: &[&str]) -> Run {
     let root = repository();
     let directory = root.join("tests/golden/damageprofiler").join(case);
     let text = fs::read_to_string(directory.join("case.toml")).expect("case.toml");
 
     let work = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("legacy")
-        .join(case);
+        .join(work);
     if work.exists() {
         fs::remove_dir_all(&work).expect("old working directory removed");
     }
@@ -102,6 +107,7 @@ fn run(case: &str) -> Run {
         .expect("binary is built by cargo")
         .arg("legacy")
         .args(list(&text, "args"))
+        .args(more)
         .current_dir(&work)
         .output()
         .expect("the binary runs");
@@ -244,6 +250,155 @@ fn a_species_without_reads() {
         "{lengths}"
     );
     assert!(stderr(&run).contains("DamageProfiler 1.1 writes nothing for this name"));
+}
+
+/// OP-02. With `--compat fixed` three defects of the Java tool's writers are
+/// corrected and nothing else changes: seven files are the Java tool's, and the
+/// other three differ from them in the stated way only.
+#[test]
+fn compat_fixed() {
+    for case in [
+        "basic",
+        "indels",
+        "softclip",
+        "two-refs-default",
+        "threshold-100",
+    ] {
+        let run = run_with(case, &format!("_fixed-{case}"), &["--compat", "fixed"]);
+        assert!(run.output.status.success(), "{case}: {}", stderr(&run));
+        assert!(stderr(&run).contains("--compat fixed"), "{case}");
+        let java = java(case);
+        assert_eq!(run.files.len(), 10, "{case}");
+        let text = |files: &BTreeMap<String, Vec<u8>>, name: &str| -> String {
+            String::from_utf8(files[name].clone()).expect("UTF-8")
+        };
+        for (name, theirs) in &java {
+            let changed = ["misincorporation.txt", "editDistance.txt", "dmgprof.json"];
+            if !changed.contains(&name.as_str()) {
+                assert_eq!(&run.files[name], theirs, "{case}/{name}");
+            }
+        }
+
+        // D-02: every row has 30 fields, and taking the tab after G>T out of the
+        // rows of the last three blocks gives the Java tool's file.
+        let ours = text(&run.files, "misincorporation.txt");
+        let mut as_java = String::new();
+        for (index, line) in ours.lines().enumerate() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if line.starts_with('#') {
+                as_java.push_str(line);
+            } else {
+                assert_eq!(fields.len(), 30, "{case}: {line}");
+                // Three comment lines, the header and the 100 rows of the first block.
+                if index < 104 {
+                    as_java.push_str(line);
+                } else {
+                    as_java.push_str(&fields[..21].join("\t"));
+                    as_java.push_str(&fields[21..].join("\t"));
+                }
+            }
+            as_java.push('\n');
+        }
+        assert_eq!(as_java, text(&java, "misincorporation.txt"), "{case}");
+
+        // D-01: the same distances as in the Java tool's file, in ascending
+        // order, with as many reads in total as there are in the length table.
+        let rows = |content: &str| -> Vec<(f64, u64)> {
+            content
+                .lines()
+                .skip(2)
+                .map(|line| {
+                    let (distance, count) = line.split_once('\t').expect("two fields");
+                    (
+                        distance.parse().expect("a distance"),
+                        count.parse().expect("a count"),
+                    )
+                })
+                .collect()
+        };
+        let ours = rows(&text(&run.files, "editDistance.txt"));
+        let mut theirs = rows(&text(&java, "editDistance.txt"));
+        theirs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let distances = |rows: &[(f64, u64)]| rows.iter().map(|row| row.0).collect::<Vec<f64>>();
+        assert_eq!(distances(&ours), distances(&theirs), "{case}");
+        assert!(theirs.iter().all(|row| row.1 == 0), "{case}");
+        let mut lengths: Vec<f64> = Vec::new();
+        for line in text(&java, "lgdistribution.txt").lines().skip(5) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let count: usize = fields[2].parse().expect("a count");
+            lengths.extend(std::iter::repeat_n(
+                fields[1].parse::<f64>().expect("a length"),
+                count,
+            ));
+        }
+        assert_eq!(
+            ours.iter().map(|row| row.1).sum::<u64>(),
+            lengths.len() as u64,
+            "{case}"
+        );
+
+        // D-03 and D-19: the JSON file holds the same values, except that mean,
+        // median and standard deviation are those of the lengths.
+        let ours_text = text(&run.files, "dmgprof.json");
+        let mut ours: serde_json::Value = serde_json::from_str(&ours_text).expect("JSON");
+        let mut theirs: serde_json::Value =
+            serde_json::from_str(&text(&java, "dmgprof.json")).expect("JSON");
+        let ours_summary = ours["summary_stats"].take();
+        let theirs_summary = theirs["summary_stats"].take();
+        assert_eq!(ours, theirs, "{case}");
+        lengths.sort_by(f64::total_cmp);
+        let n = lengths.len();
+        let mean = lengths.iter().sum::<f64>() / n as f64;
+        let variance = lengths.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0);
+        let median = f64::midpoint(lengths[(n - 1) / 2], lengths[n / 2]);
+        for (key, expected) in [
+            ("mean_readlength", mean),
+            ("median", median),
+            ("std", variance.sqrt()),
+        ] {
+            let value = ours_summary[key].as_f64().expect("a number");
+            assert!(
+                (value - expected).abs() < 1e-9,
+                "{case} {key}: {value} is not {expected}"
+            );
+        }
+        // The Java tool's mean is another number, unless all reads have one length.
+        if lengths[0] != lengths[n - 1] {
+            assert_ne!(
+                ours_summary["mean_readlength"], theirs_summary["mean_readlength"],
+                "{case}"
+            );
+        }
+        // The lengths are in ascending order.
+        let keys: Vec<u32> = ours_text
+            .split("\"lendist_fw\": {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect("the forward lengths")
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix('"')?
+                    .split('"')
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .collect();
+        assert!(!keys.is_empty() && keys.is_sorted(), "{case}: {keys:?}");
+    }
+
+    // For reads without clipped bases the distances are those of the NM tags.
+    let run = run_with("basic", "_fixed-nm", &["--compat=fixed"]);
+    let table = String::from_utf8(run.files["editDistance.txt"].clone()).expect("UTF-8");
+    assert!(
+        table.ends_with("Occurrences\n0.0\t24\n1.0\t19\n2.0\t11\n3.0\t6\n"),
+        "{table}"
+    );
+
+    let unknown = run_with("basic", "_fixed-unknown", &["--compat", "better"]);
+    assert_eq!(unknown.output.status.code(), Some(1));
+    assert!(unknown.files.is_empty());
 }
 
 /// D-15 and D-16. Reference names that contain `ref` and a FASTA without an index

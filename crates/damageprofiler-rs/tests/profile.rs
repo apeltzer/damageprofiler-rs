@@ -1,0 +1,862 @@
+//! The `profile` command.
+//!
+//! No original tool writes these files, so there is no output to be equal to.
+//! The tests are of three kinds:
+//!
+//! * Where the native conventions and those of DamageProfiler 1.1 agree, which
+//!   is for reads without clipped bases, insertions, deletions or filtered
+//!   flags, the native tables must hold the numbers of the Java tool's recorded
+//!   files.
+//! * Where they differ, the expected numbers follow from how the fixture was
+//!   built (`tests/fixtures/make_edge.py`), and the test says which deviation
+//!   it shows.
+//! * Errors and the read accounting of the summary file.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use serde_json::Value;
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repository root")
+}
+
+fn fixture(name: &str) -> PathBuf {
+    repository().join("tests/fixtures").join(name)
+}
+
+/// The output of one run.
+struct Run {
+    output: Output,
+    directory: PathBuf,
+}
+
+impl Run {
+    fn stderr(&self) -> String {
+        String::from_utf8_lossy(&self.output.stderr).into_owned()
+    }
+
+    fn text(&self, name: &str) -> String {
+        fs::read_to_string(self.directory.join(name)).unwrap_or_else(|error| {
+            panic!("{name}: {error}\n{}", self.stderr());
+        })
+    }
+
+    /// A table as rows of column name to value.
+    fn table(&self, name: &str) -> Vec<BTreeMap<String, String>> {
+        let text = self.text(name);
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().expect("a header line").split('\t').collect();
+        lines
+            .map(|line| {
+                let fields: Vec<&str> = line.split('\t').collect();
+                assert_eq!(fields.len(), header.len(), "{name}: {line}");
+                header
+                    .iter()
+                    .zip(fields)
+                    .map(|(key, value)| ((*key).to_owned(), value.to_owned()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.text("damageprofiler-rs.json")).expect("valid JSON")
+    }
+
+    /// Sum of the `count` column of `counts.tsv` over the rows that `keep`.
+    fn count(&self, keep: impl Fn(&BTreeMap<String, String>) -> bool) -> u64 {
+        self.table("counts.tsv")
+            .iter()
+            .filter(|row| keep(row))
+            .map(|row| row["count"].parse::<u64>().expect("a count"))
+            .sum()
+    }
+}
+
+/// Runs `profile` on a fixture, with the output in a directory of its own.
+fn profile(test: &str, input: &str, more: &[&str]) -> Run {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("profile")
+        .join(test);
+    if directory.exists() {
+        fs::remove_dir_all(&directory).expect("old output removed");
+    }
+    let output = Command::cargo_bin("damageprofiler-rs")
+        .expect("binary built")
+        .arg("profile")
+        .arg("-i")
+        .arg(fixture(input))
+        .arg("-o")
+        .arg(&directory)
+        .args(more)
+        .output()
+        .expect("the command runs");
+    Run { output, directory }
+}
+
+fn with_reference(name: &str) -> Vec<String> {
+    vec![
+        "-r".to_owned(),
+        fixture(name).to_string_lossy().into_owned(),
+    ]
+}
+
+/// A file the Java tool wrote for a golden case, without its `#` lines.
+fn java(case: &str, file: &str) -> Vec<Vec<String>> {
+    let path = repository()
+        .join("tests/golden/damageprofiler")
+        .join(case)
+        .join("expected")
+        .join(file);
+    fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .skip(1)
+        .map(|line| line.split('\t').map(str::to_owned).collect())
+        .collect()
+}
+
+/// A count the Java tool printed as a double, such as `12.0`.
+fn java_count(text: &str) -> u64 {
+    let value: f64 = text
+        .parse()
+        .unwrap_or_else(|_| panic!("not a number: {text}"));
+    assert!(value >= 0.0 && value.fract() == 0.0, "not a count: {text}");
+    value as u64
+}
+
+/// Golden cases of reads without clips, indels or filtered flags, with the
+/// input and the reference this tool is given.
+const AGREEING: [(&str, &str, Option<&str>); 5] = [
+    ("basic", "basic.sam", None),
+    ("two-refs-default", "two_refs.sam", None),
+    ("chrT-md", "basic_chrT.sam", None),
+    (
+        "chrT-no-md-with-reference",
+        "basic_chrT_no_md.sam",
+        Some("chrT.fa"),
+    ),
+    ("gi-name-md-and-reference", "gi.sam", Some("gi.fa")),
+];
+
+fn agreeing(test: &str, case: &str, input: &str, reference: Option<&str>) -> Run {
+    let mut more = vec!["--window".to_owned(), "100".to_owned()];
+    if let Some(reference) = reference {
+        more.extend(with_reference(reference));
+    }
+    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    // Tests run at the same time: each needs a directory of its own.
+    let run = profile(&format!("agreeing-{test}-{case}"), input, &more);
+    assert!(run.output.status.success(), "{case}: {}", run.stderr());
+    run
+}
+
+/// `counts.tsv` against the Java tool's `misincorporation.txt`: reference base
+/// counts and all twelve substitutions, for 100 positions of both ends and
+/// strands.
+#[test]
+fn counts_are_the_java_tools_where_the_conventions_agree() {
+    const SUBSTITUTIONS: [&str; 12] = [
+        "G>A", "C>T", "A>G", "T>C", "A>C", "A>T", "C>G", "C>A", "T>G", "T>A", "G>C", "G>T",
+    ];
+    for (case, input, reference) in AGREEING {
+        let run = agreeing("counts", case, input, reference);
+        // (end, strand, position, reference, read) -> count
+        let mut ours: BTreeMap<(String, String, String, String, String), u64> = BTreeMap::new();
+        for row in run.table("counts.tsv") {
+            let key = (
+                row["end"].clone(),
+                row["strand"].clone(),
+                row["position"].clone(),
+                row["reference"].clone(),
+                row["read"].clone(),
+            );
+            *ours.entry(key).or_default() += row["count"].parse::<u64>().expect("a count");
+        }
+        let pair = |row: &[String], reference: &str, read: &str| -> u64 {
+            let key = (
+                row[1].clone(),
+                row[2].clone(),
+                row[3].clone(),
+                reference.to_owned(),
+                read.to_owned(),
+            );
+            ours.get(&key).copied().unwrap_or(0)
+        };
+
+        let rows = java(case, "misincorporation.txt");
+        assert_eq!(rows.len(), 400, "{case}");
+        let mut compared = 0;
+        for row in &rows {
+            let at = format!("{case} {} {} {}", row[1], row[2], row[3]);
+            let mut total = 0;
+            for (column, base) in ["A", "C", "G", "T"].into_iter().enumerate() {
+                let reference_base: u64 = ["A", "C", "G", "T"]
+                    .into_iter()
+                    .map(|read| pair(row, base, read))
+                    .sum();
+                assert_eq!(reference_base, java_count(&row[4 + column]), "{at} {base}");
+                total += reference_base;
+            }
+            assert_eq!(total, java_count(&row[8]), "{at} Total");
+            for (column, substitution) in SUBSTITUTIONS.into_iter().enumerate() {
+                let (reference, read) = substitution.split_once('>').expect("X>Y");
+                // D-02: in three blocks the Java tool leaves out the tab after
+                // the last substitution, so its count runs into the next field.
+                let field = &row[9 + column];
+                let field = match field.find('.') {
+                    Some(dot) => &field[..dot + 2],
+                    None => field,
+                };
+                assert_eq!(
+                    pair(row, reference, read),
+                    java_count(field),
+                    "{at} {substitution}"
+                );
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 4800, "{case}");
+        // The fixtures have no insertions or deletions, and neither do the counts.
+        assert_eq!(
+            run.count(|row| row["reference"] == "-" || row["read"] == "-"),
+            0,
+            "{case}"
+        );
+    }
+}
+
+/// `frequencies.tsv` against the Java tool's `5pCtoT_freq.txt` and
+/// `3pGtoA_freq.txt`. Both tools divide the same two integers, so the numbers
+/// have to be equal as doubles.
+#[test]
+fn damage_frequencies_are_the_java_tools_where_the_conventions_agree() {
+    for (case, input, reference) in AGREEING {
+        let run = agreeing("frequencies", case, input, reference);
+        let ours = run.table("frequencies.tsv");
+        assert_eq!(ours.len(), 200, "{case}");
+        for (file, end, column) in [
+            ("5pCtoT_freq.txt", "5p", "C>T"),
+            ("3pGtoA_freq.txt", "3p", "G>A"),
+        ] {
+            let theirs = java(case, file);
+            assert_eq!(theirs.len(), 25, "{case} {file}");
+            for row in theirs {
+                let mine = ours
+                    .iter()
+                    .find(|r| r["end"] == end && r["position"] == row[0])
+                    .unwrap_or_else(|| panic!("{case} {file}: no position {}", row[0]));
+                let java: f64 = row[1].parse().expect("a Java double");
+                // The Java tool writes 0.0 where nothing can be divided.
+                let native: f64 = match mine[column].as_str() {
+                    "NA" => 0.0,
+                    text => text.parse().expect("a frequency"),
+                };
+                assert_eq!(native.to_bits(), java.to_bits(), "{case} {file} {}", row[0]);
+            }
+        }
+        // The same numbers are in the summary file.
+        let json = run.json();
+        for end in ["5p", "3p"] {
+            for column in ["C>T", "G>A"] {
+                let curve = json["strata"][0]["damage"][end][column]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{case}: no curve {end} {column}"));
+                assert_eq!(curve.len(), 100, "{case} {end} {column}");
+                let rows = ours.iter().filter(|r| r["end"] == end);
+                for (value, row) in curve.iter().zip(rows) {
+                    match row[column].as_str() {
+                        "NA" => assert!(value.is_null(), "{case} {end} {column}"),
+                        text => {
+                            assert_eq!(value.as_f64(), text.parse().ok(), "{case} {end} {column}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `lengths.tsv` against `lgdistribution.txt` and `composition.tsv` against
+/// `DNA_composition_sample.txt`.
+#[test]
+fn lengths_and_composition_are_the_java_tools_where_the_conventions_agree() {
+    for (case, input, reference) in AGREEING {
+        let run = agreeing("lengths", case, input, reference);
+
+        let mut ours: Vec<Vec<String>> = run
+            .table("lengths.tsv")
+            .iter()
+            .map(|row| {
+                vec![
+                    row["strand"].clone(),
+                    row["length"].clone(),
+                    row["count"].clone(),
+                ]
+            })
+            .collect();
+        let mut theirs = java(case, "lgdistribution.txt");
+        ours.sort();
+        theirs.sort();
+        assert!(!ours.is_empty(), "{case}");
+        assert_eq!(ours, theirs, "{case} lengths");
+
+        let ours: BTreeMap<(String, String, String), Vec<String>> = run
+            .table("composition.tsv")
+            .iter()
+            .map(|row| {
+                let key = (
+                    row["end"].clone(),
+                    row["strand"].clone(),
+                    row["position"].clone(),
+                );
+                let bases = ["A", "C", "G", "T"].map(|base| row[base].clone()).to_vec();
+                (key, bases)
+            })
+            .collect();
+        let theirs = java(case, "DNA_composition_sample.txt");
+        assert_eq!(theirs.len(), 400, "{case}");
+        for row in theirs {
+            let key = (row[1].clone(), row[2].clone(), row[3].clone());
+            assert_eq!(ours[&key], row[4..8], "{case} composition {key:?}");
+        }
+    }
+}
+
+/// D-01. The Java tool writes 0 for every edit distance. The fixtures carry an
+/// `NM` tag that the generator computed, and the native table has to agree
+/// with it.
+#[test]
+fn edit_distances_are_those_of_the_nm_tags() {
+    for input in ["basic.sam", "two_refs.sam", "indels.sam"] {
+        let mut expected: BTreeMap<u32, u64> = BTreeMap::new();
+        let text = fs::read_to_string(fixture(input)).expect("fixture");
+        for line in text.lines().filter(|line| !line.starts_with('@')) {
+            let nm = line
+                .split('\t')
+                .find_map(|field| field.strip_prefix("NM:i:"))
+                .unwrap_or_else(|| panic!("{input}: a read without NM"));
+            *expected.entry(nm.parse().expect("a number")).or_default() += 1;
+        }
+        let run = profile(&format!("nm-{input}"), input, &[]);
+        assert!(run.output.status.success(), "{input}: {}", run.stderr());
+        let ours: BTreeMap<u32, u64> = run
+            .table("edit_distance.tsv")
+            .iter()
+            .map(|row| {
+                (
+                    row["edit_distance"].parse().expect("a distance"),
+                    row["count"].parse().expect("a count"),
+                )
+            })
+            .collect();
+        assert_eq!(ours, expected, "{input}");
+    }
+    // The Java tool's table for the first of them has only zeros.
+    assert!(
+        java("basic", "editDistance.txt")
+            .iter()
+            .all(|row| row[1] == "0")
+    );
+}
+
+/// D-08. Of the eight reads of the fixture, one each is unmapped, secondary,
+/// supplementary, QC-fail and duplicate. The Java tool leaves out only the
+/// unmapped one.
+#[test]
+fn filtered_flags() {
+    let run = profile("flags", "flags.sam", &[]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let reads = &run.json()["reads"];
+    assert_eq!(reads["records"], 8);
+    assert_eq!(reads["used"], 3);
+    for flag in [
+        "unmapped",
+        "secondary",
+        "supplementary",
+        "qc_fail",
+        "duplicate",
+    ] {
+        assert_eq!(reads["filtered"][flag], 1, "{flag}");
+    }
+    // The three that are left are 40, 46 and 47 bases long.
+    let lengths: Vec<String> = run
+        .table("lengths.tsv")
+        .iter()
+        .map(|row| row["length"].clone())
+        .collect();
+    assert_eq!(lengths, ["40", "46", "47"]);
+    assert_eq!(java("flags", "lgdistribution.txt").len(), 7);
+    assert!(run.stderr().contains("1 left out: duplicate"));
+}
+
+/// D-07. Four reads of 40 aligned and 5 clipped bases, without mismatches.
+/// Clipped bases shift the positions and are not counted; the Java tool counts
+/// them as bases of the read and as mismatches.
+#[test]
+fn soft_clips() {
+    let run = profile("softclip", "softclip.sam", &[]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let rows = run.table("edit_distance.tsv");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0]["edit_distance"].as_str(), rows[0]["count"].as_str()),
+        ("0", "4")
+    );
+    assert!(
+        run.table("lengths.tsv")
+            .iter()
+            .all(|row| row["length"] == "45")
+    );
+
+    // Forward strand, 5' end: one read is clipped there and one is not, so
+    // positions 1 to 5 hold one base and position 6 two. The same on the
+    // reverse strand, where the 5' end is the right end of the alignment.
+    let composition = run.table("composition.tsv");
+    let bases = |end: &str, strand: &str, position: &str| -> u64 {
+        let row = composition
+            .iter()
+            .find(|r| r["end"] == end && r["strand"] == strand && r["position"] == position)
+            .expect("a row");
+        ["A", "C", "G", "T", "N"]
+            .iter()
+            .map(|base| row[*base].parse::<u64>().expect("count"))
+            .sum()
+    };
+    for strand in ["+", "-"] {
+        for end in ["5p", "3p"] {
+            for position in ["1", "5"] {
+                assert_eq!(bases(end, strand, position), 1, "{end} {strand} {position}");
+            }
+            assert_eq!(bases(end, strand, "6"), 2, "{end} {strand} 6");
+        }
+    }
+    // Nothing but matches was counted.
+    assert_eq!(run.count(|row| row["reference"] != row["read"]), 0);
+    // The Java tool has every clipped base as a mismatch: distance 5 for each read.
+    assert_eq!(java("softclip", "editDistance.txt"), [["5.0", "0"]]);
+}
+
+/// D-05 and D-06. Eight reads with one inserted base each, every base on both
+/// strands, and three reads with deletions of 2, 2 and 1 bases. All are ten
+/// bases into the stored read. The Java tool counts no deletion and no
+/// inserted `T`.
+#[test]
+fn insertions_and_deletions() {
+    // The reads are 40 and 41 bases long; a window of 50 sees each event from both ends.
+    let run = profile("indels", "indels.sam", &["--window", "50"]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let at = |end: &'static str, strand: &'static str, position: &'static str| {
+        move |row: &BTreeMap<String, String>| {
+            row["end"] == end && row["strand"] == strand && row["position"] == position
+        }
+    };
+    // Forward strand: the inserted base is the eleventh from the 5' end.
+    for base in ["A", "C", "G", "T"] {
+        let inserted = run.count(|row| {
+            at("5p", "+", "11")(row) && row["reference"] == "-" && row["read"] == base
+        });
+        assert_eq!(inserted, 1, "inserted {base}, forward");
+    }
+    // Reverse strand: stored base 11 of 41 is the eleventh from the 3' end of
+    // the molecule, and is seen as its complement.
+    for base in ["A", "C", "G", "T"] {
+        let inserted = run.count(|row| {
+            at("3p", "-", "11")(row) && row["reference"] == "-" && row["read"] == base
+        });
+        assert_eq!(inserted, 1, "inserted {base}, reverse");
+    }
+    assert_eq!(
+        run.count(|row| row["reference"] == "-"),
+        16,
+        "eight bases, seen from both ends"
+    );
+
+    // Deletions lie between the tenth and the eleventh base: 2 + 1 deleted
+    // bases on the forward strand, 2 on the reverse strand.
+    assert_eq!(
+        run.count(|row| at("5p", "+", "11")(row) && row["read"] == "-"),
+        3
+    );
+    assert_eq!(
+        run.count(|row| at("3p", "-", "11")(row) && row["read"] == "-"),
+        2
+    );
+    assert_eq!(
+        run.count(|row| row["read"] == "-"),
+        10,
+        "five bases, seen from both ends"
+    );
+
+    // A deleted base is not a base of the read: it is in no composition and in
+    // no denominator of a frequency. At position 11 of the 5' end, two A and
+    // one C of the reference are deleted on the forward strand.
+    assert!(
+        run.table("composition.tsv")
+            .iter()
+            .all(|row| row["N"] == "0")
+    );
+    let frequencies = run.table("frequencies.tsv");
+    for row in &frequencies {
+        for base in ["A", "C", "G", "T"] {
+            let covered = run.count(|r| {
+                r["end"] == row["end"]
+                    && r["position"] == row["position"]
+                    && r["reference"] == base
+                    && ["A", "C", "G", "T"].contains(&r["read"].as_str())
+            });
+            assert_eq!(
+                row[base].parse::<u64>().ok(),
+                Some(covered),
+                "{row:?} {base}"
+            );
+        }
+    }
+    let deleted_a =
+        run.count(|row| at("5p", "+", "11")(row) && row["reference"] == "A" && row["read"] == "-");
+    assert_eq!(deleted_a, 2);
+}
+
+/// Without `MD` tags the reference is needed, and with it the tables are those
+/// of the same reads with tags.
+#[test]
+fn reads_without_md_tags() {
+    let without = profile("no-md-no-reference", "basic_chrT_no_md.sam", &[]);
+    assert_eq!(
+        without.output.status.code(),
+        Some(2),
+        "{}",
+        without.stderr()
+    );
+    assert!(
+        without
+            .stderr()
+            .contains("has no MD tag; give the reference"),
+        "{}",
+        without.stderr()
+    );
+    assert!(!without.directory.exists(), "files were written");
+
+    let reference = with_reference("chrT.fa");
+    let reference: Vec<&str> = reference.iter().map(String::as_str).collect();
+    let from_reference = profile("no-md-reference", "basic_chrT_no_md.sam", &reference);
+    assert!(
+        from_reference.output.status.success(),
+        "{}",
+        from_reference.stderr()
+    );
+    let from_md = profile("md", "basic_chrT.sam", &[]);
+    for file in [
+        "frequencies.tsv",
+        "lengths.tsv",
+        "edit_distance.tsv",
+        "composition.tsv",
+    ] {
+        assert_eq!(from_reference.text(file), from_md.text(file), "{file}");
+    }
+    assert_eq!(from_reference.json()["strata"], from_md.json()["strata"]);
+
+    // The counts are the same once the context is left aside. The context is
+    // not: an MD tag says nothing about the bases next to the alignment, so a
+    // C or G at its edge is of unknown context there and of known context here.
+    let without_context = |run: &Run| -> BTreeMap<Vec<String>, u64> {
+        let mut counts = BTreeMap::new();
+        for row in run.table("counts.tsv") {
+            let key = ["end", "strand", "position", "reference", "read"]
+                .map(|column| row[column].clone())
+                .to_vec();
+            *counts.entry(key).or_default() += row["count"].parse::<u64>().expect("a count");
+        }
+        counts
+    };
+    assert_eq!(without_context(&from_reference), without_context(&from_md));
+    let unknown = |run: &Run| run.count(|row| row["context"] == "unknown");
+    assert_eq!(unknown(&from_reference), 0);
+    assert!(unknown(&from_md) > 0);
+}
+
+/// D-17. Six of the eight reads have an `MD` tag that does not fit them.
+/// Without a reference they are skipped and named; with one, their bases come
+/// from it and every read is counted once.
+#[test]
+fn md_tags_that_do_not_fit() {
+    let without = profile("md-malformed", "md_malformed.sam", &[]);
+    assert!(without.output.status.success(), "{}", without.stderr());
+    let reads = &without.json()["reads"];
+    let skipped = reads["skipped"]["md_unusable"].as_u64().expect("a count");
+    assert_eq!(reads["records"], 8);
+    assert_eq!(reads["used"].as_u64().expect("a count") + skipped, 8);
+    assert!(skipped >= 4, "{skipped} skipped");
+    assert!(
+        without.stderr().contains("md_too_short: "),
+        "{}",
+        without.stderr()
+    );
+    // The two good reads are counted in any case.
+    let lengths: Vec<String> = without
+        .table("lengths.tsv")
+        .iter()
+        .map(|row| row["length"].clone())
+        .collect();
+    assert!(
+        lengths.contains(&"30".to_owned()) && lengths.contains(&"36".to_owned()),
+        "{lengths:?}"
+    );
+
+    let reference = with_reference("masked.fa");
+    let reference: Vec<&str> = reference.iter().map(String::as_str).collect();
+    let with = profile("md-malformed-reference", "md_malformed.sam", &reference);
+    assert!(with.output.status.success(), "{}", with.stderr());
+    let reads = &with.json()["reads"];
+    assert_eq!(reads["used"], 8);
+    assert_eq!(reads["md_replaced_by_reference"].as_u64(), Some(skipped));
+    assert_eq!(reads["skipped"]["md_unusable"], 0);
+
+    // The arrangement in which the Java tool counts a read's length twice.
+    let twice = profile(
+        "md-run-over-deletion",
+        "md_run_over_deletion_clipped.sam",
+        &reference,
+    );
+    assert!(twice.output.status.success(), "{}", twice.stderr());
+    let lengths: Vec<(String, String)> = twice
+        .table("lengths.tsv")
+        .iter()
+        .map(|row| (row["length"].clone(), row["count"].clone()))
+        .collect();
+    assert_eq!(
+        lengths,
+        [
+            ("22".to_owned(), "1".to_owned()),
+            ("30".to_owned(), "1".to_owned())
+        ]
+    );
+    let java_reads: u64 = java("md-run-over-deletion-clipped", "lgdistribution.txt")
+        .iter()
+        .map(|row| row[2].parse::<u64>().expect("a count"))
+        .sum();
+    assert_eq!(
+        java_reads, 3,
+        "the Java tool has three lengths for two reads"
+    );
+}
+
+/// D-18. Reads without `MD` tag on a reference with lowercase letters,
+/// ambiguity codes and a run of `N`. The Java tool leaves a mismatch on a
+/// lowercase base out of its counts and skips four of the reads.
+#[test]
+fn reference_letters_other_than_uppercase_acgt() {
+    let reference = with_reference("masked.fa");
+    let reference: Vec<&str> = reference.iter().map(String::as_str).collect();
+    let run = profile("masked", "no_md_masked.sam", &reference);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let reads = &run.json()["reads"];
+    assert_eq!(reads["records"], 15);
+    // Only the read that runs past the end of its sequence is skipped.
+    assert_eq!(reads["used"], 14);
+    assert_eq!(reads["skipped"]["past_reference_end"], 1);
+    assert!(run.stderr().contains("past_the_end: "), "{}", run.stderr());
+
+    // No lowercase letter reaches a table.
+    let counts = run.table("counts.tsv");
+    assert!(counts.iter().all(|row| {
+        ["A", "C", "G", "T", "N", "-"].contains(&row["reference"].as_str())
+            && ["A", "C", "G", "T", "N", "-"].contains(&row["read"].as_str())
+    }));
+    // masked_mismatch_fwd: read base 11 is G on a lowercase t of the reference.
+    assert_eq!(
+        run.count(|row| {
+            row["end"] == "5p"
+                && row["strand"] == "+"
+                && row["position"] == "11"
+                && row["reference"] == "T"
+                && row["read"] == "G"
+        }),
+        1
+    );
+    // Ambiguity codes and N of the reference are counted as N.
+    assert!(run.count(|row| row["reference"] == "N") > 0);
+    // n_reference_read_n has N at its bases 16 to 19, and iupac_read_r an R,
+    // which is not one of the four bases either, at its base 16.
+    let n: Vec<(String, String)> = run
+        .table("composition.tsv")
+        .iter()
+        .filter(|row| row["end"] == "5p" && row["N"] != "0")
+        .map(|row| (row["position"].clone(), row["N"].clone()))
+        .collect();
+    let expected: Vec<(String, String)> = (16..=19)
+        .map(|p| (p.to_string(), if p == 16 { "2" } else { "1" }.to_owned()))
+        .collect();
+    assert_eq!(n, expected);
+}
+
+/// The same reads as SAM and as BAM give the same files.
+#[test]
+fn sam_and_bam_agree() {
+    for name in ["flags", "indels", "softclip", "two_refs", "md_shapes"] {
+        let sam = profile(&format!("sam-{name}"), &format!("{name}.sam"), &[]);
+        let bam = profile(&format!("bam-{name}"), &format!("bam/{name}.bam"), &[]);
+        assert!(sam.output.status.success(), "{name}: {}", sam.stderr());
+        assert!(bam.output.status.success(), "{name}: {}", bam.stderr());
+        for file in [
+            "counts.tsv",
+            "frequencies.tsv",
+            "lengths.tsv",
+            "edit_distance.tsv",
+            "composition.tsv",
+        ] {
+            assert_eq!(sam.text(file), bam.text(file), "{name} {file}");
+        }
+        assert_eq!(sam.json()["reads"], bam.json()["reads"], "{name}");
+        assert_eq!(sam.json()["strata"], bam.json()["strata"], "{name}");
+    }
+}
+
+/// The summary file says what ran and with which settings.
+#[test]
+fn summary_file() {
+    let run = profile("summary", "basic.sam", &["--window", "7"]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let json = run.json();
+    assert_eq!(json["tool_name"], "damageprofiler-rs");
+    assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(json["format_version"], "0.1");
+    assert!(
+        json["input"]
+            .as_str()
+            .is_some_and(|input| input.ends_with("basic.sam"))
+    );
+    assert!(json["reference"].is_null());
+    assert_eq!(json["settings"]["window"], 7);
+    assert_eq!(json["settings"]["positions"], "native");
+    let stratum = &json["strata"][0];
+    assert_eq!(stratum["name"], "all");
+    assert_eq!(stratum["reads"], 60);
+    // 31 forward and 29 reverse reads, as in the Java tool's tables.
+    assert_eq!(stratum["reads_forward"], 31);
+    assert_eq!(stratum["reads_reverse"], 29);
+    assert_eq!(
+        stratum["damage"]["3p"]["G>A"].as_array().map(Vec::len),
+        Some(7)
+    );
+    assert_eq!(run.table("frequencies.tsv").len(), 14);
+    assert_eq!(run.table("composition.tsv").len(), 28);
+    assert!(run.count(|row| row["position"].parse::<u32>().expect("a position") > 7) == 0);
+
+    // Mean, median and standard deviation of the lengths in lengths.tsv.
+    let mut lengths: Vec<f64> = Vec::new();
+    for row in run.table("lengths.tsv") {
+        let count: usize = row["count"].parse().expect("a count");
+        lengths.extend(std::iter::repeat_n(
+            row["length"].parse::<f64>().expect("a length"),
+            count,
+        ));
+    }
+    lengths.sort_by(f64::total_cmp);
+    let n = lengths.len() as f64;
+    let mean = lengths.iter().sum::<f64>() / n;
+    let variance = lengths.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    let median = f64::midpoint(lengths[29], lengths[30]);
+    let length = &stratum["length"];
+    let close = |value: &Value, expected: f64| {
+        let value = value.as_f64().expect("a number");
+        assert!((value - expected).abs() < 1e-9, "{value} is not {expected}");
+    };
+    close(&length["mean"], mean);
+    close(&length["std_dev"], variance.sqrt());
+    close(&length["median"], median);
+    close(&length["min"], lengths[0]);
+    close(&length["max"], lengths[59]);
+}
+
+/// A file with a header and no reads gives tables without rows and exit code 0.
+#[test]
+fn no_reads() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("profile")
+        .join("_header-only");
+    fs::create_dir_all(&directory).expect("directory");
+    let input = directory.join("header_only.sam");
+    fs::write(&input, "@HD\tVN:1.6\tSO:unsorted\n@SQ\tSN:ref1\tLN:400\n").expect("input");
+    let out = directory.join("out");
+    let output = Command::cargo_bin("damageprofiler-rs")
+        .expect("binary built")
+        .args(["profile", "-i"])
+        .arg(&input)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .expect("the command runs");
+    let run = Run {
+        output,
+        directory: out,
+    };
+    assert!(run.output.status.success(), "{}", run.stderr());
+    assert!(run.stderr().contains("no reads to count"));
+    let json = run.json();
+    assert_eq!(json["reads"]["records"], 0);
+    assert!(json["strata"][0]["length"].is_null());
+    assert!(json["strata"][0]["damage"]["5p"]["C>T"][0].is_null());
+    assert!(run.table("counts.tsv").is_empty());
+    assert!(run.table("lengths.tsv").is_empty());
+    let frequencies = run.table("frequencies.tsv");
+    assert_eq!(frequencies.len(), 50);
+    assert!(
+        frequencies
+            .iter()
+            .all(|row| row["C>T"] == "NA" && row["C"] == "0")
+    );
+}
+
+/// Errors on the command line are exit code 1, errors in the input exit code 2.
+#[test]
+fn errors() {
+    let run = |arguments: &[&str]| -> Output {
+        Command::cargo_bin("damageprofiler-rs")
+            .expect("binary built")
+            .arg("profile")
+            .args(arguments)
+            .current_dir(env!("CARGO_TARGET_TMPDIR"))
+            .output()
+            .expect("the command runs")
+    };
+    let basic = fixture("basic.sam");
+    let basic = basic.to_str().expect("a path in UTF-8");
+    for arguments in [
+        vec!["-o", "profile/_errors"],
+        vec!["-i", basic],
+        vec!["-i", basic, "-o", "profile/_errors", "--window", "0"],
+        vec!["-i", basic, "-o", "profile/_errors", "--min-mapq", "30"],
+    ] {
+        let output = run(&arguments);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+    }
+    for arguments in [
+        vec!["-i", "no_such_file.bam", "-o", "profile/_errors"],
+        vec![
+            "-i",
+            basic,
+            "-o",
+            "profile/_errors",
+            "-r",
+            "no_such_file.fa",
+        ],
+    ] {
+        let output = run(&arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("error: "));
+    }
+    assert!(
+        !Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("profile/_errors")
+            .exists()
+    );
+}

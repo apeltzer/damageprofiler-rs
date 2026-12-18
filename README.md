@@ -2,7 +2,7 @@
 
 Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler).
 
-> **Status: early development, no release.** One command works: `legacy` takes the command line of DamageProfiler 1.1 and writes its nine text files and `dmgprof.json`, without plots or log. It has been compared with the Java tool on small test files only, not yet on real data. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
+> **Status: early development, no release.** Two commands work. `legacy` takes the command line of DamageProfiler 1.1 and writes its nine text files and `dmgprof.json`, without plots or log. `profile` counts with this tool's own rules and writes its own tables. Both have been compared with the Java tool on small test files only, not yet on real data. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
 
 ## What it will be
 
@@ -21,14 +21,24 @@ cargo build --release
 
 Rust 1.91 or later is required.
 
-## Trying the legacy command
+## Trying it
+
+As a replacement for DamageProfiler 1.1:
 
 ```sh
 damageprofiler-rs legacy -i sample.bam -o results/ -t 25
 damageprofiler-rs legacy -h
 ```
 
-The options are those of DamageProfiler 1.1. A copy or link of the binary named `damageprofiler` behaves as `damageprofiler-rs legacy`. Input is SAM or BAM; `-r` takes a FASTA for reads without an `MD` tag. The files reproduce the Java tool's known defects on purpose, which are listed as D-01 to D-10 in [PLAN.md](PLAN.md).
+The options are those of DamageProfiler 1.1. A copy or link of the binary named `damageprofiler` behaves as `damageprofiler-rs legacy`. Input is SAM or BAM; `-r` takes a FASTA for reads without an `MD` tag. The files reproduce the Java tool's known defects on purpose. `--compat fixed` corrects three of them in the same file layout: the edit distance counts, a missing tab, and mean, median and standard deviation of the read lengths.
+
+With this tool's own counting and tables:
+
+```sh
+damageprofiler-rs profile -i sample.bam -o results/ --window 25
+```
+
+It leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
 
 ## Validation status
 
@@ -38,7 +48,9 @@ No performance figure has been measured, and nothing has been compared on real d
 | --- | --- | --- | --- | --- |
 | `legacy`: the nine text files and `dmgprof.json` | DamageProfiler 1.1 with OpenJDK 11, Bioconda build `1.1-2`, from the container pinned in `reference-tools/manifest.toml` | 25 runs on the synthetic SAM files in `tests/fixtures` (2 to 60 reads each), with the arguments in `tests/golden/damageprofiler/*/case.toml` | Identical bytes in 288 of 290 files. The two that differ are `lgdistribution.txt` and `dmgprof.json` of one run in which the Java tool counts a read's length twice (D-17) | 2026-12-18 |
 
-The comparison runs with `cargo test -p damageprofiler-rs --test legacy`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces.
+| `profile`: counts, substitution frequencies, lengths, base composition | The same | The 5 of those runs whose reads have no clipped bases, insertions, deletions or filtered flags, where both tools should count alike | The same numbers as in `misincorporation.txt`, `5pCtoT_freq.txt`, `3pGtoA_freq.txt`, `lgdistribution.txt` and `DNA_composition_sample.txt`. Edit distances equal the `NM` tags of the test files | 2026-12-18 |
+
+The comparisons run with `cargo test -p damageprofiler-rs`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces.
 
 ## Credits and citation
 

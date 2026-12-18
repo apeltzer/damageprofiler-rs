@@ -12,6 +12,8 @@
 //!    [`histogram`]s, all integers, which merge by addition.
 //! 5. [`statistics`] summarises the histograms.
 //!
+//! 6. [`profile`] is the `profile` command's own counting and its files.
+//!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
 //! Java hash map hands out its keys, and [`legacy`] writes the files of the
@@ -23,6 +25,7 @@ pub mod java_format;
 pub mod java_hash;
 pub mod legacy;
 pub mod md;
+pub mod profile;
 pub mod record;
 pub mod reference;
 pub mod resolve;

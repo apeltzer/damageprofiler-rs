@@ -36,10 +36,19 @@ fn usage_error_exits_one_not_two() {
 
 #[test]
 fn unimplemented_command_fails_loudly() {
-    bin()
-        .arg("profile")
-        .assert()
-        .code(3)
-        .stderr(predicate::str::contains("not implemented yet"))
-        .stderr(predicate::str::contains("DamageProfiler 1.1"));
+    // Each names the original tool that does the job today.
+    for (command, original) in [
+        ("report", "DamageProfiler 1.1"),
+        ("fit", "mapDamage 2.2.3"),
+        ("score", "PMDtools 0.60"),
+        ("rescale", "mapDamage 2.2.3"),
+        ("trim", "bamUtil"),
+    ] {
+        bin()
+            .arg(command)
+            .assert()
+            .code(3)
+            .stderr(predicate::str::contains("not implemented yet"))
+            .stderr(predicate::str::contains(original));
+    }
 }
