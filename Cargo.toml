@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/damageprofiler-core", "crates/damageprofiler-rs", "xtask"]
+default-members = ["crates/damageprofiler-core", "crates/damageprofiler-rs"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/apeltzer/damageprofiler-rs"
+authors = ["Alexander Peltzer"]
+keywords = ["bioinformatics", "ancient-dna", "damage", "bam"]
+categories = ["science", "command-line-utilities"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.bench]
+debug = true
+strip = false

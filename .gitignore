@@ -1,0 +1,5 @@
+/target
+# Reference-tool outputs and downloaded data are regenerated, never committed
+/data/cache
+/benchmarks/work
+.DS_Store

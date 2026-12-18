@@ -1,0 +1,353 @@
+//! Golden files: run a pinned original tool on a small input and record what it wrote.
+//!
+//! A case is a directory `tests/golden/<tool>/<case>/` holding `case.toml` and its
+//! input files. Running the case puts the tool's output into `expected/` and a
+//! `provenance.json` next to it. Expected output is only ever produced this way:
+//! by the original tool, from a container pinned by digest in
+//! `reference-tools/manifest.toml`.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// `reference-tools/manifest.toml`.
+#[derive(Deserialize)]
+struct Manifest {
+    tools: BTreeMap<String, Tool>,
+}
+
+/// One pinned original tool.
+#[derive(Deserialize, Serialize, Clone)]
+struct Tool {
+    /// Version of the tool as its authors name it.
+    version: String,
+    /// Container repository, without tag or digest.
+    image: String,
+    /// Human-readable tag the digest was resolved from.
+    tag: String,
+    /// Manifest digest; this is what is actually run.
+    digest: String,
+    /// Platform of the image.
+    platform: String,
+    /// Program and fixed leading arguments inside the container.
+    command: Vec<String>,
+    /// Interpreter or runtime the tool runs on, recorded because output can depend on it.
+    runtime: Option<String>,
+    /// File-name suffixes that are never stored: logs, plots and other files
+    /// that contain timestamps or are outside the equivalence rules.
+    #[serde(default)]
+    ignore: Vec<String>,
+}
+
+/// `case.toml`.
+#[derive(Deserialize)]
+struct Case {
+    /// Key into the manifest.
+    tool: String,
+    /// What behaviour the case demonstrates.
+    description: String,
+    /// Arguments after the tool's command.
+    args: Vec<String>,
+    /// Input files, relative to the case directory; copied into the working directory by name.
+    #[serde(default)]
+    inputs: Vec<String>,
+    /// Input file fed to standard input.
+    stdin: Option<String>,
+    /// Directory, relative to the working directory, whose files are the result.
+    output_dir: Option<String>,
+    /// Store standard output under this name.
+    stdout_file: Option<String>,
+    /// Store standard output and standard error as `_stdout.txt` and `_stderr.txt`.
+    #[serde(default)]
+    keep_streams: bool,
+}
+
+/// What is written to `provenance.json`.
+#[derive(Serialize)]
+struct Provenance<'a> {
+    description: &'a str,
+    tool: &'a str,
+    tool_version: &'a str,
+    image: String,
+    platform: &'a str,
+    runtime: Option<&'a str>,
+    command: Vec<String>,
+    inputs_sha256: BTreeMap<String, String>,
+    exit_code: Option<i32>,
+    files_written: Vec<String>,
+    files_stored: Vec<String>,
+    generated_utc: String,
+}
+
+/// Files a case produced, by path relative to `expected/`.
+type Outputs = BTreeMap<String, Vec<u8>>;
+
+/// Runs every case whose path contains `filter`. With `check`, compares against
+/// the stored files instead of replacing them.
+pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
+    let root = repo_root()?;
+    let manifest: Manifest = toml::from_str(
+        &fs::read_to_string(root.join("reference-tools/manifest.toml"))
+            .context("reading reference-tools/manifest.toml")?,
+    )
+    .context("parsing reference-tools/manifest.toml")?;
+
+    let mut cases = Vec::new();
+    find_cases(&root.join("tests/golden"), &mut cases)?;
+    cases.sort();
+
+    let mut ran = 0;
+    let mut drifted = Vec::new();
+    for dir in cases {
+        let name = dir
+            .strip_prefix(root.join("tests/golden"))?
+            .to_string_lossy()
+            .into_owned();
+        if filter.is_some_and(|f| !name.contains(f)) {
+            continue;
+        }
+        ran += 1;
+        let case: Case = toml::from_str(&fs::read_to_string(dir.join("case.toml"))?)
+            .with_context(|| format!("parsing {name}/case.toml"))?;
+        let tool = manifest
+            .tools
+            .get(&case.tool)
+            .with_context(|| format!("{name}: tool `{}` is not in the manifest", case.tool))?;
+
+        let result = run_case(&root, &dir, &name, &case, tool)
+            .with_context(|| format!("running case {name}"))?;
+
+        if check {
+            let stored = read_tree(&dir.join("expected"))?;
+            if stored == result.outputs {
+                println!("ok       {name}");
+            } else {
+                println!("DRIFT    {name}");
+                drifted.push(name);
+            }
+        } else {
+            store(&dir, &case, tool, &result)?;
+            println!(
+                "wrote    {name}  (exit {}, {} files)",
+                result
+                    .exit_code
+                    .map_or("signal".to_string(), |c| c.to_string()),
+                result.outputs.len()
+            );
+        }
+    }
+
+    ensure!(ran > 0, "no golden case matched");
+    if !drifted.is_empty() {
+        bail!(
+            "{} case(s) differ from the stored output: {}",
+            drifted.len(),
+            drifted.join(", ")
+        );
+    }
+    Ok(())
+}
+
+struct CaseResult {
+    command: Vec<String>,
+    inputs_sha256: BTreeMap<String, String>,
+    exit_code: Option<i32>,
+    files_written: Vec<String>,
+    outputs: Outputs,
+}
+
+fn run_case(root: &Path, dir: &Path, name: &str, case: &Case, tool: &Tool) -> Result<CaseResult> {
+    // The working directory lives under the repository so Docker can mount it on every host.
+    let work = root
+        .join("target/golden-work")
+        .join(name.replace(['/', '\\'], "__"));
+    if work.exists() {
+        fs::remove_dir_all(&work)?;
+    }
+    fs::create_dir_all(&work)?;
+
+    let mut inputs_sha256 = BTreeMap::new();
+    for input in case.inputs.iter().chain(case.stdin.iter()) {
+        let source = dir.join(input);
+        let file_name = source
+            .file_name()
+            .with_context(|| format!("input `{input}` has no file name"))?
+            .to_string_lossy()
+            .into_owned();
+        let bytes = fs::read(&source).with_context(|| format!("reading input {input}"))?;
+        inputs_sha256.insert(file_name.clone(), hex(&Sha256::digest(&bytes)));
+        fs::write(work.join(&file_name), bytes)?;
+    }
+
+    let image = format!("{}@{}", tool.image, tool.digest);
+    let mut docker = Command::new("docker");
+    docker
+        .args(["run", "--rm", "--interactive", "--network", "none"])
+        .args(["--platform", &tool.platform])
+        .arg("--volume")
+        .arg(format!("{}:/work", work.display()))
+        .args(["--workdir", "/work"]);
+    if let Some(user) = host_user() {
+        docker.args(["--user", &user]);
+    }
+    let command: Vec<String> = tool.command.iter().chain(&case.args).cloned().collect();
+    docker.arg(&image).args(&command);
+
+    match &case.stdin {
+        Some(input) => {
+            let file_name = Path::new(input).file_name().expect("checked above");
+            docker.stdin(fs::File::open(work.join(file_name))?);
+        }
+        None => {
+            docker.stdin(Stdio::null());
+        }
+    }
+    let output = docker.output().context("starting docker")?;
+    // Docker itself reports its own failures with 125 to 127.
+    if matches!(output.status.code(), Some(125..=127)) {
+        bail!(
+            "docker could not run the container: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let mut outputs = Outputs::new();
+    let mut files_written = Vec::new();
+    if let Some(output_dir) = &case.output_dir {
+        let base = work.join(output_dir);
+        if base.is_dir() {
+            for (path, bytes) in read_tree(&base)? {
+                files_written.push(path.clone());
+                if !tool.ignore.iter().any(|suffix| path.ends_with(suffix)) {
+                    outputs.insert(path, bytes);
+                }
+            }
+        }
+    }
+    if let Some(stdout_file) = &case.stdout_file {
+        outputs.insert(stdout_file.clone(), output.stdout.clone());
+    }
+    if case.keep_streams {
+        outputs.insert("_stdout.txt".into(), output.stdout);
+        outputs.insert("_stderr.txt".into(), output.stderr);
+    }
+
+    Ok(CaseResult {
+        command,
+        inputs_sha256,
+        exit_code: output.status.code(),
+        files_written,
+        outputs,
+    })
+}
+
+fn store(dir: &Path, case: &Case, tool: &Tool, result: &CaseResult) -> Result<()> {
+    let expected = dir.join("expected");
+    if expected.exists() {
+        fs::remove_dir_all(&expected)?;
+    }
+    for (path, bytes) in &result.outputs {
+        let target = expected.join(path);
+        fs::create_dir_all(target.parent().expect("inside expected/"))?;
+        fs::write(target, bytes)?;
+    }
+    // A case that writes nothing still gets its directory, so "no output" is recorded.
+    fs::create_dir_all(&expected)?;
+
+    let provenance = Provenance {
+        description: &case.description,
+        tool: &case.tool,
+        tool_version: &tool.version,
+        image: format!("{}@{} ({})", tool.image, tool.digest, tool.tag),
+        platform: &tool.platform,
+        runtime: tool.runtime.as_deref(),
+        command: result.command.clone(),
+        inputs_sha256: result.inputs_sha256.clone(),
+        exit_code: result.exit_code,
+        files_written: result.files_written.clone(),
+        files_stored: result.outputs.keys().cloned().collect(),
+        generated_utc: utc_now()?,
+    };
+    let mut json = serde_json::to_string_pretty(&provenance)?;
+    json.push('\n');
+    fs::write(dir.join("provenance.json"), json)?;
+    Ok(())
+}
+
+/// All files below `dir`, by forward-slash relative path. Empty if `dir` is missing.
+fn read_tree(dir: &Path) -> Result<Outputs> {
+    fn walk(base: &Path, dir: &Path, out: &mut Outputs) -> Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(base, &path, out)?;
+            } else {
+                let rel = path
+                    .strip_prefix(base)?
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                out.insert(rel, fs::read(&path)?);
+            }
+        }
+        Ok(())
+    }
+    let mut out = Outputs::new();
+    if dir.is_dir() {
+        walk(dir, dir, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn find_cases(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    if dir.join("case.toml").is_file() {
+        out.push(dir.to_path_buf());
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            find_cases(&path, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn repo_root() -> Result<PathBuf> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .context("xtask has no parent directory")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `uid:gid` of the caller, so files written through the mount are not owned by root on Linux.
+fn host_user() -> Option<String> {
+    let id = |flag| {
+        let out = Command::new("id").arg(flag).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    Some(format!("{}:{}", id("-u")?, id("-g")?))
+}
+
+fn utc_now() -> Result<String> {
+    let out = Command::new("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .context("running `date`")?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
