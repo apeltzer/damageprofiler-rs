@@ -1,0 +1,5 @@
+tool = "java11"
+description = "The rows of editDistance.txt as the code of DamageProfiler 1.1 produces them: the order of a HashMap with Double keys filled from a HashSet of the distances, and the occurrences it finds."
+inputs = ["../../../fixtures/java/EditDistances.java", "../../../fixtures/java/edit_distances.txt"]
+args = ["EditDistances.java", "edit_distances.txt"]
+stdout_file = "rows.tsv"

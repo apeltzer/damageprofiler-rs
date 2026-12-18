@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Every read is mapped but none gives a usable reference: no MD tags, and the reference has an ambiguity code or ends under each read."
+inputs = ["../../../fixtures/no_md_all_skipped.sam", "../../../fixtures/masked.fa", "../../../fixtures/masked.fa.fai"]
+args = ["-i", "no_md_all_skipped.sam", "-o", "out", "-r", "masked.fa"]
+output_dir = "out"
+keep_streams = true

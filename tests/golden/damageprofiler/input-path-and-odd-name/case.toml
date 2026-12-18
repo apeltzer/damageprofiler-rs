@@ -1,0 +1,8 @@
+tool = "damageprofiler"
+description = "Input given with a directory, and a file name with characters that Gson escapes in dmgprof.json: the headers carry the path as given, the sample name is the last component."
+args = ["-i", "data/run 1/it's=a&b.sam", "-o", "out"]
+output_dir = "out"
+
+[[renamed_inputs]]
+file = "../../../fixtures/two_refs.sam"
+name = "data/run 1/it's=a&b.sam"

@@ -25,7 +25,7 @@ Developer tasks live in the `xtask` crate and run as `cargo xtask <task>`.
 
 ## Golden files
 
-Expected output of the original tools lives under `tests/golden/<tool>/<case>/`. A case is a `case.toml` plus its inputs; `expected/` and `provenance.json` are written by the harness, never by hand.
+Expected output of the original tools lives under `tests/golden/<tool>/<case>/`. A case is a `case.toml` plus its inputs; `expected/` and `provenance.json` are written by the harness, never by hand. An input that the tool should see under another name or in a subdirectory is listed under `[[renamed_inputs]]` with `file` and `name`.
 
 ```sh
 cargo xtask golden                 # run every case and store the output (needs Docker)

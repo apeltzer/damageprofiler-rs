@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Ten positions in the frequency tables and in the JSON arrays (-t 10)."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-t", "10"]
+output_dir = "out"
