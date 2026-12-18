@@ -136,6 +136,9 @@ pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
                 println!("ok       {name}");
             } else {
                 println!("DRIFT    {name}");
+                for line in differences(&stored, &result.outputs) {
+                    println!("           {line}");
+                }
                 drifted.push(name);
             }
         } else {
@@ -185,6 +188,55 @@ pub(crate) fn docker(tool: &Tool) -> Command {
 /// The image of a tool, as given to Docker.
 pub(crate) fn image(tool: &Tool) -> String {
     format!("{}@{}", tool.image, tool.digest)
+}
+
+/// How the files a tool wrote now differ from the stored ones, one line per file.
+fn differences(stored: &Outputs, now: &Outputs) -> Vec<String> {
+    let clip = |line: &[u8]| -> String {
+        let text = String::from_utf8_lossy(line);
+        let mut shown: String = text.chars().take(160).collect();
+        if shown.len() < text.len() {
+            shown.push('…');
+        }
+        shown
+    };
+    let mut lines = Vec::new();
+    for (name, old) in stored {
+        match now.get(name) {
+            None => lines.push(format!("{name}: stored, but not written now")),
+            Some(new) if new != old => {
+                let mut old_lines = old.split(|byte| *byte == b'\n');
+                let mut new_lines = new.split(|byte| *byte == b'\n');
+                let mut number = 0;
+                loop {
+                    number += 1;
+                    match (old_lines.next(), new_lines.next()) {
+                        (Some(a), Some(b)) if a == b => {}
+                        (a, b) => {
+                            let show = |line: Option<&[u8]>| {
+                                line.map_or("(the file ends)".to_string(), |l| {
+                                    format!("`{}`", clip(l))
+                                })
+                            };
+                            lines.push(format!(
+                                "{name}: line {number} was {} and is {}",
+                                show(a),
+                                show(b)
+                            ));
+                            break;
+                        }
+                    }
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    for name in now.keys() {
+        if !stored.contains_key(name) {
+            lines.push(format!("{name}: written now, but not stored"));
+        }
+    }
+    lines
 }
 
 struct CaseResult {
@@ -393,4 +445,53 @@ pub(crate) fn utc_now() -> Result<String> {
         .output()
         .context("running `date`")?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drift_names_the_file_and_the_first_line_that_changed() {
+        let tree = |files: &[(&str, &str)]| -> Outputs {
+            files
+                .iter()
+                .map(|(name, text)| ((*name).to_string(), text.as_bytes().to_vec()))
+                .collect()
+        };
+        let stored = tree(&[
+            ("a.txt", "x\ny\nz\n"),
+            ("b.txt", "1\n"),
+            ("c.txt", "same\n"),
+        ]);
+        assert!(differences(&stored, &stored).is_empty());
+        let now = tree(&[
+            ("a.txt", "x\nY\nz\n"),
+            ("c.txt", "same\n"),
+            ("d.txt", "new\n"),
+        ]);
+        assert_eq!(
+            differences(&stored, &now),
+            [
+                "a.txt: line 2 was `y` and is `Y`",
+                "b.txt: stored, but not written now",
+                "d.txt: written now, but not stored",
+            ]
+        );
+        // One file is the beginning of the other.
+        let longer = tree(&[
+            ("a.txt", "x\ny\nz\nmore"),
+            ("b.txt", "1\n"),
+            ("c.txt", "same\n"),
+        ]);
+        assert_eq!(
+            differences(&stored, &longer),
+            ["a.txt: line 4 was `` and is `more`"]
+        );
+        let shorter = tree(&[("a.txt", "x\ny"), ("b.txt", "1\n"), ("c.txt", "same\n")]);
+        assert_eq!(
+            differences(&stored, &shorter),
+            ["a.txt: line 3 was `z` and is (the file ends)"]
+        );
+    }
 }
