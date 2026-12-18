@@ -277,7 +277,7 @@ trait AlignmentView {
 }
 
 /// Integer counters that merge by addition, so results do not depend on thread count.
-trait Accumulator: Send { fn merge(&mut self, other: Self); }
+trait Accumulator: Send { fn merge(&mut self, other: &Self); }
 
 /// Maps a record to its stratum: reference, sample, library, read group.
 trait Stratifier { fn key(&self, rec: &Record) -> StratumKey; }
@@ -289,7 +289,7 @@ A view does not look up the reference itself. The engine resolves the bases unde
 
 **Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool; for CRAM it hands over whole containers, which the workers decode themselves. Each worker walks its records through an `AlignmentView` into thread-local accumulators. The spike in M0-08 measured why the pool is needed: with record handling on one thread, extra decompression threads stop helping after two. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers.
 
-**Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
+**Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. A tensor takes 60 counters of 64 bits per end, strand and position (36 symbol pairs, and 24 more for reference C and G in CpG and non-CpG context), which is 192 kB for a window of 100. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
 
 **Memory.** Counters are fixed-size per stratum. Lengths and edit distances are histograms, not lists, and summary statistics are computed from the histograms exactly. Strata are allocated on first use and stored sparsely, so a reference with a million contigs costs memory only for contigs that have reads. mapDamage 2.2.3 allocates densely for every contig in the header, which is why its maintainers removed per-reference output.
 
@@ -461,7 +461,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 - [x] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
 - [x] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
-- [ ] M1-03 Count tensor and histograms with integer counters
+- [x] M1-03 Count tensor and histograms with integer counters
 - [ ] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
 - [ ] M1-06 Writers for the nine text files and `dmgprof.json`
