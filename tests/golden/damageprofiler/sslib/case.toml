@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Option -sslib on the basic fixture; expected to change no number."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-sslib"]
+output_dir = "out"

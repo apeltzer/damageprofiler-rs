@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Option -l 50 with reads up to 70 bases long."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-l", "50"]
+output_dir = "out"

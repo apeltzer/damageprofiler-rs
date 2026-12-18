@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Option -only_merged when no read name starts with M_, so zero reads are used."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-only_merged"]
+output_dir = "out"
+keep_streams = true

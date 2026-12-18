@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Version output of -v."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-v"]
+output_dir = "out"
+keep_streams = true
