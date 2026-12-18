@@ -4,9 +4,9 @@
 //! produced by running the Java tool from its pinned container. This test sends
 //! the same input through the engine as far as it exists: [`AlignmentFile`] reads
 //! the records, [`ReferenceResolver::htsjdk`] finds the reference under each of
-//! them from the `MD` tag or the FASTA, and [`Dp11View`] turns both into
-//! columns. The columns are tallied the way the Java code tallies characters and
-//! compared with three of its tables:
+//! them from the `MD` tag or the FASTA, [`Dp11View`] turns both into columns and
+//! a [`Tally`] counts them. The counters are compared with three of the Java
+//! tables:
 //!
 //! * `misincorporation.txt`: reference composition and every substitution and
 //!   indel column, per end, strand and position
@@ -19,90 +19,25 @@
 //! Where the Java tool reports that it recomputed a read's `MD` tag or skipped a
 //! read, the same reads must take the same route here; where it gives up with
 //! exit code 1, the resolver must fail at the same read.
+//!
+//! Every input is also counted a second time with its reads dealt to three
+//! tallies that are merged at the end, which must give the same counters.
 
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
+use damageprofiler_core::counts::{End, Symbol};
 use damageprofiler_core::md::MdError;
 use damageprofiler_core::record::{Record, Strand};
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::resolve::{Origin, ReferenceResolver, ResolveError};
 use damageprofiler_core::source::{AlignmentFile, RecordSource};
-use damageprofiler_core::view::{AlignmentView, Column, Dp11View, EventSink, ReadSummary};
-
-/// DamageProfiler counts the first 100 positions from each end.
-const WINDOW: u32 = 100;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum End {
-    Five,
-    Three,
-}
-
-#[derive(Default)]
-struct Tally {
-    strand: Option<Strand>,
-    /// (end, strand, position, reference byte, read byte) to count.
-    pairs: HashMap<(End, Strand, u32, u8, u8), u64>,
-    lengths: BTreeMap<(char, u32), u64>,
-    edit_distances: BTreeSet<u32>,
-}
-
-impl Tally {
-    fn pair(&self, end: End, strand: Strand, position: u32, reference: u8, read: u8) -> u64 {
-        self.pairs
-            .get(&(end, strand, position, reference, read))
-            .copied()
-            .unwrap_or(0)
-    }
-
-    /// Columns whose reference byte is `base`, whatever the read has.
-    fn reference(&self, end: End, strand: Strand, position: u32, base: u8) -> u64 {
-        self.pairs
-            .iter()
-            .filter(|((e, s, p, r, _), _)| (*e, *s, *p, *r) == (end, strand, position, base))
-            .map(|(_, n)| n)
-            .sum()
-    }
-
-    /// Columns whose read byte is `base`, whatever the reference has.
-    fn read(&self, end: End, strand: Strand, position: u32, base: u8) -> u64 {
-        self.pairs
-            .iter()
-            .filter(|((e, s, p, _, r), _)| (*e, *s, *p, *r) == (end, strand, position, base))
-            .map(|(_, n)| n)
-            .sum()
-    }
-}
-
-impl EventSink for Tally {
-    fn column(&mut self, column: &Column) {
-        let strand = self.strand.expect("strand is set before the walk");
-        for (end, position) in [(End::Five, column.pos5), (End::Three, column.pos3)] {
-            if position < WINDOW {
-                *self
-                    .pairs
-                    .entry((end, strand, position, column.reference, column.read))
-                    .or_default() += 1;
-            }
-        }
-    }
-
-    fn read(&mut self, summary: &ReadSummary) {
-        let strand = if summary.strand == Strand::Forward {
-            '+'
-        } else {
-            '-'
-        };
-        *self.lengths.entry((strand, summary.length)).or_default() += 1;
-        self.edit_distances.insert(summary.edit_distance);
-    }
-}
+use damageprofiler_core::tally::{Accumulator, Tally};
+use damageprofiler_core::view::{AlignmentView, Dp11View};
 
 /// What happened to the reads of one input.
-#[derive(Default)]
 struct Run {
     tally: Tally,
     /// Reads whose reference had to be computed after their own `MD` tag failed,
@@ -133,7 +68,14 @@ fn run(
     let fasta = fasta.map(|name| IndexedFasta::open(fixtures.join(name)).expect("reference opens"));
     let provider = fasta.as_ref().map(|f| f as &dyn ReferenceProvider);
     let mut resolver = ReferenceResolver::new(&header, provider);
-    let mut run = Run::default();
+    let mut run = Run {
+        tally: Tally::dp11(),
+        recomputed: Vec::new(),
+        skipped: Vec::new(),
+    };
+    // The same reads again, dealt to three tallies as three threads would get them.
+    let mut parts = [Tally::dp11(), Tally::dp11(), Tally::dp11()];
+    let mut used = 0usize;
     let mut record = Record::default();
     while file.read_record(&mut record).expect("fixture record") {
         if !keep(&record) {
@@ -145,10 +87,13 @@ fn run(
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
                     run.recomputed.push(name);
                 }
-                run.tally.strand = Some(record.strand());
                 Dp11View
                     .walk(&record, &reference, &mut run.tally)
                     .expect("fixture record");
+                Dp11View
+                    .walk(&record, &reference, &mut parts[used % 3])
+                    .expect("fixture record");
+                used += 1;
             }
             Err(ResolveError::Unusable { .. }) => {
                 run.recomputed.push(name.clone());
@@ -157,6 +102,15 @@ fn run(
             Err(error) => return Err((name, error)),
         }
     }
+    assert_eq!(run.tally.reads, used as u64);
+    let mut merged = run.tally.fresh();
+    for part in parts.iter().rev() {
+        merged.merge(part);
+    }
+    assert_eq!(
+        merged, run.tally,
+        "{input}: merged tallies differ from one tally"
+    );
     Ok(run)
 }
 
@@ -200,21 +154,26 @@ fn block(row: &[String]) -> (End, Strand, u32) {
 
 fn check_misincorporation(case: &str, tally: &Tally) {
     let rows = table(case, "misincorporation.txt");
-    assert_eq!(rows.len(), 4 * WINDOW as usize, "{case}: rows");
+    assert_eq!(
+        rows.len(),
+        4 * tally.counts.window() as usize,
+        "{case}: rows"
+    );
     // Reference base, read base, in the column order of the file.
-    const SUBSTITUTIONS: [(u8, u8); 12] = [
-        (b'G', b'A'),
-        (b'C', b'T'),
-        (b'A', b'G'),
-        (b'T', b'C'),
-        (b'A', b'C'),
-        (b'A', b'T'),
-        (b'C', b'G'),
-        (b'C', b'A'),
-        (b'T', b'G'),
-        (b'T', b'A'),
-        (b'G', b'C'),
-        (b'G', b'T'),
+    use Symbol::{A, C, G, Gap, T};
+    const SUBSTITUTIONS: [(Symbol, Symbol); 12] = [
+        (G, A),
+        (C, T),
+        (A, G),
+        (T, C),
+        (A, C),
+        (A, T),
+        (C, G),
+        (C, A),
+        (T, G),
+        (T, A),
+        (G, C),
+        (G, T),
     ];
     for mut row in rows {
         if row.len() == 29 {
@@ -229,10 +188,8 @@ fn check_misincorporation(case: &str, tally: &Tally) {
         let (end, strand, position) = block(&row);
         let at = format!("{case} {end:?} {strand:?} position {}", position + 1);
 
-        let composition: Vec<u64> = b"ACGT"
-            .iter()
-            .map(|&b| tally.reference(end, strand, position, b))
-            .collect();
+        let composition =
+            Symbol::BASES.map(|base| tally.counts.reference_total(end, strand, position, base));
         for (i, base) in "ACGT".chars().enumerate() {
             assert_eq!(composition[i], count(&row[4 + i]), "{at}: reference {base}");
         }
@@ -243,26 +200,26 @@ fn check_misincorporation(case: &str, tally: &Tally) {
         );
         for (i, (reference, read)) in SUBSTITUTIONS.into_iter().enumerate() {
             assert_eq!(
-                tally.pair(end, strand, position, reference, read),
+                tally.counts.get(end, strand, position, reference, read),
                 count(&row[9 + i]),
                 "{at}: {}>{}",
-                reference as char,
-                read as char
+                reference.to_char(),
+                read.to_char()
             );
         }
         // A>- T>- C>- G>-: a reference base facing a gap, which this view never reports.
-        for (i, reference) in b"ATCG".iter().enumerate() {
+        for (i, reference) in [A, T, C, G].into_iter().enumerate() {
             assert_eq!(
-                tally.pair(end, strand, position, *reference, b'-'),
+                tally.counts.get(end, strand, position, reference, Gap),
                 count(&row[21 + i]),
                 "{at}: deletion"
             );
         }
         // ->A ->T ->C ->G. The Java code files a gap facing a gap under ->T and never
         // counts an inserted T, so that column is compared with a count that is always 0.
-        for (i, read) in b"A-CG".iter().copied().enumerate() {
+        for (i, read) in [A, Gap, C, G].into_iter().enumerate() {
             assert_eq!(
-                tally.pair(end, strand, position, b'-', read),
+                tally.counts.get(end, strand, position, Gap, read),
                 count(&row[25 + i]),
                 "{at}: insertion"
             );
@@ -273,13 +230,16 @@ fn check_misincorporation(case: &str, tally: &Tally) {
 
 fn check_sample_composition(case: &str, tally: &Tally) {
     let rows = table(case, "DNA_composition_sample.txt");
-    assert_eq!(rows.len(), 4 * WINDOW as usize, "{case}: rows");
+    assert_eq!(
+        rows.len(),
+        4 * tally.counts.window() as usize,
+        "{case}: rows"
+    );
     for row in rows {
         let (end, strand, position) = block(&row);
-        let composition: Vec<u64> = b"ACGT"
-            .iter()
-            .map(|&b| tally.read(end, strand, position, b))
-            .collect();
+        let composition = Symbol::BASES
+            .map(|base| tally.counts.read_total(end, strand, position, base))
+            .to_vec();
         let expected: Vec<u64> = row[4..8]
             .iter()
             .map(|n| n.parse().expect("count"))
@@ -295,6 +255,18 @@ fn check_sample_composition(case: &str, tally: &Tally) {
             row[8].parse::<u64>().expect("total")
         );
     }
+}
+
+fn lengths(tally: &Tally) -> BTreeMap<(char, u32), u64> {
+    let of = |sign, strand| {
+        tally
+            .lengths(strand)
+            .iter()
+            .map(move |(length, n)| ((sign, length), n))
+    };
+    of('+', Strand::Forward)
+        .chain(of('-', Strand::Reverse))
+        .collect()
 }
 
 fn java_lengths(case: &str) -> BTreeMap<(char, u32), u64> {
@@ -314,7 +286,17 @@ fn check_edit_distances(case: &str, tally: &Tally) {
         .into_iter()
         .map(|row| count(&row[0]) as u32)
         .collect();
-    assert_eq!(tally.edit_distances, expected, "{case}: edit distances");
+    let counted: BTreeSet<u32> = tally
+        .edit_distances
+        .iter()
+        .map(|(distance, _)| distance)
+        .collect();
+    assert_eq!(counted, expected, "{case}: edit distances");
+    assert_eq!(
+        tally.edit_distances.total(),
+        tally.reads,
+        "{case}: one distance per read"
+    );
 }
 
 /// The reads the Java tool reported on its error stream: those whose tag it
@@ -348,7 +330,7 @@ fn check_counts(
 ) -> Run {
     let run =
         run(input, fasta, keep).unwrap_or_else(|(read, error)| panic!("{case}: {read}: {error}"));
-    assert!(!run.tally.lengths.is_empty(), "{case}: no reads");
+    assert!(run.tally.reads > 0, "{case}: no reads");
     check_misincorporation(case, &run.tally);
     check_sample_composition(case, &run.tally);
     check_edit_distances(case, &run.tally);
@@ -363,7 +345,7 @@ fn check_counts(
 
 fn check(case: &str, input: &str, fasta: Option<&str>, keep: impl Fn(&Record) -> bool) {
     let run = check_counts(case, input, fasta, keep);
-    assert_eq!(run.tally.lengths, java_lengths(case), "{case}: lengths");
+    assert_eq!(lengths(&run.tally), java_lengths(case), "{case}: lengths");
 }
 
 /// A case in which the Java tool wrote no table and left with exit code 1.
@@ -492,7 +474,7 @@ fn a_read_the_java_tool_counts_twice_is_counted_once() {
         BTreeMap::from([(('+', 22), 2), (('+', 30), 1)])
     );
     assert_eq!(
-        run.tally.lengths,
+        lengths(&run.tally),
         BTreeMap::from([(('+', 22), 1), (('+', 30), 1)])
     );
 }

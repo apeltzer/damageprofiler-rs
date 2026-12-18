@@ -61,6 +61,7 @@ impl AlignmentView for Dp11View {
         let shape = Shape::check(record, reference)?;
         let last = record.sequence.len().saturating_sub(1) as u32;
         let reverse = record.flags.is_reverse();
+        let strand = record.strand();
         let (mut read_index, mut reference_index) = (0usize, 0usize);
         let mut differing = 0u32;
 
@@ -92,6 +93,7 @@ impl AlignmentView for Dp11View {
                     (index, last - index)
                 };
                 sink.column(&Column {
+                    strand,
                     kind,
                     pos5,
                     pos3,

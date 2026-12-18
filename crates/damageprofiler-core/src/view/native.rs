@@ -98,6 +98,7 @@ impl AlignmentView for NativeView {
         let molecule =
             (shape.read_bases() + shape.hard_clipped_left + shape.hard_clipped_right) as u32;
         let reverse = record.flags.is_reverse();
+        let strand = record.strand();
         let orient = |base: u8| if reverse { complement(base) } else { base };
         // `before` is the number of molecule bases left of a position, in stored orientation.
         let base_positions = |before: u32| {
@@ -134,6 +135,7 @@ impl AlignmentView for NativeView {
                                 (before, molecule - before)
                             };
                             sink.column(&Column {
+                                strand,
                                 kind: ColumnKind::Deletion,
                                 pos5,
                                 pos3,
@@ -147,6 +149,7 @@ impl AlignmentView for NativeView {
                             mismatches += u32::from(!(is_acgt(read) && read == reference_base));
                             let (pos5, pos3) = base_positions(before);
                             sink.column(&Column {
+                                strand,
                                 kind: ColumnKind::Aligned,
                                 pos5,
                                 pos3,
@@ -170,6 +173,7 @@ impl AlignmentView for NativeView {
                     for _ in 0..op.len {
                         let (pos5, pos3) = base_positions(before);
                         sink.column(&Column {
+                            strand,
                             kind,
                             pos5,
                             pos3,
