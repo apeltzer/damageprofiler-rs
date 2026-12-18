@@ -11,6 +11,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Reference-tool harness: `cargo xtask golden` runs the original tools from containers pinned by digest and stores their output with a provenance record. 37 cases cover DamageProfiler 1.1, mapDamage 2.2.3 and PMDtools 0.60.
 - Decision record for the HTS library: noodles, after a spike that compared it with rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness. The spike and its results are in `spikes/io-library`.
 - Test-data manifest `data/datasets.toml` with 19 datasets, among them the five samples of the DamageProfiler paper's benchmark, and `cargo xtask data` to list, validate, download and verify them.
+- Record model and alignment walker in `damageprofiler-core`: a format-independent `Record`, and two position conventions behind the `AlignmentView` trait. `Dp11View` reproduces how DamageProfiler 1.1 pairs read and reference characters and is tested against the Java tool's stored output; `NativeView` counts positions from the molecule ends, reports soft clips and deletions as columns of their own and marks CpG context.
 - Command-line skeleton: `profile`, `legacy`, `report`, `fit`, `score`, `rescale` and `trim` are declared and exit with code 3 until they are implemented.
 
 ### Changed

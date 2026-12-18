@@ -12,3 +12,6 @@ categories.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+thiserror = "2.0.21"

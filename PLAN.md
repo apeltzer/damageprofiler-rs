@@ -251,10 +251,20 @@ trait RecordSource { fn next_batch(&mut self, out: &mut Vec<Record>) -> Result<b
 /// Reference bases for MD-less reads, CRAM decoding and flanks.
 trait ReferenceProvider { fn fetch(&self, tid: usize, start: u64, end: u64) -> Result<Cow<[u8]>>; }
 
-/// Turns one record into aligned (position, ref base, read base, quality) events
-/// in molecule orientation. One implementation per position convention:
-/// native, dp-1.1, mapdamage-2.2.3, pmdtools-0.60.
-trait AlignmentView { fn walk(&self, rec: &Record, reference: &dyn ReferenceProvider, sink: &mut dyn EventSink); }
+/// The reference bases under one alignment, from the MD tag or the FASTA,
+/// with one flanking base on each side where known.
+struct AlignedReference<'a> { bases: &'a [u8], before: Option<u8>, after: Option<u8> }
+
+/// Receives one call per alignment column and one per read.
+trait EventSink { fn column(&mut self, column: &Column); fn read(&mut self, summary: &ReadSummary); }
+
+/// Turns one record into columns (position from each end, ref base, read base,
+/// quality, CpG context) in molecule orientation. One implementation per position
+/// convention: native, dp-1.1, mapdamage-2.2.3, pmdtools-0.60.
+trait AlignmentView {
+    fn walk<S: EventSink>(&self, rec: &Record, reference: &AlignedReference, sink: &mut S)
+        -> Result<(), WalkError>;
+}
 
 /// Integer counters that merge by addition, so results do not depend on thread count.
 trait Accumulator: Send { fn merge(&mut self, other: Self); }
@@ -262,6 +272,8 @@ trait Accumulator: Send { fn merge(&mut self, other: Self); }
 /// Maps a record to its stratum: reference, sample, library, read group.
 trait Stratifier { fn key(&self, rec: &Record) -> StratumKey; }
 ```
+
+A view does not look up the reference itself. The engine resolves the bases under each alignment first, from the MD tag or through a `ReferenceProvider`, and hands them to the view as an `AlignedReference`; a view therefore has no I/O and no failure mode other than a record that contradicts itself. The sink is a type parameter, not a trait object, because `column` is called once per base and must inline.
 
 ## 8. Architecture
 
@@ -437,8 +449,8 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M1: core engine and DamageProfiler 1.1 parity
 
-- [ ] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
-- [ ] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache
+- [x] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
+- [ ] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
 - [ ] M1-03 Count tensor and histograms with integer counters
 - [ ] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
