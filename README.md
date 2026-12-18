@@ -2,7 +2,7 @@
 
 Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler).
 
-> **Status: planning complete, nothing usable yet.** The binary builds, lists its commands and exits with an error for each of them. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
+> **Status: early development, no release.** One command works: `legacy` takes the command line of DamageProfiler 1.1 and writes its nine text files and `dmgprof.json`, without plots or log. It has been compared with the Java tool on small test files only, not yet on real data. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
 
 ## What it will be
 
@@ -21,9 +21,24 @@ cargo build --release
 
 Rust 1.91 or later is required.
 
+## Trying the legacy command
+
+```sh
+damageprofiler-rs legacy -i sample.bam -o results/ -t 25
+damageprofiler-rs legacy -h
+```
+
+The options are those of DamageProfiler 1.1. A copy or link of the binary named `damageprofiler` behaves as `damageprofiler-rs legacy`. Input is SAM or BAM; `-r` takes a FASTA for reads without an `MD` tag. The files reproduce the Java tool's known defects on purpose, which are listed as D-01 to D-10 in [PLAN.md](PLAN.md).
+
 ## Validation status
 
-No equivalence with any original tool has been shown yet, and no performance figure has been measured. This section will list, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+No performance figure has been measured, and nothing has been compared on real data yet. This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+
+| Feature | Compared with | Data | Result | Date |
+| --- | --- | --- | --- | --- |
+| `legacy`: the nine text files and `dmgprof.json` | DamageProfiler 1.1 with OpenJDK 11, Bioconda build `1.1-2`, from the container pinned in `reference-tools/manifest.toml` | 25 runs on the synthetic SAM files in `tests/fixtures` (2 to 60 reads each), with the arguments in `tests/golden/damageprofiler/*/case.toml` | Identical bytes in 288 of 290 files. The two that differ are `lgdistribution.txt` and `dmgprof.json` of one run in which the Java tool counts a read's length twice (D-17) | 2026-12-18 |
+
+The comparison runs with `cargo test -p damageprofiler-rs --test legacy`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces.
 
 ## Credits and citation
 

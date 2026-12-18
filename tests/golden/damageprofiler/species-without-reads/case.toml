@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Option -s with a name that no reference has, between two that exist: nothing is written for it."
+inputs = ["../../../fixtures/prefix_refs.sam"]
+args = ["-i", "prefix_refs.sam", "-o", "out", "-s", "ref10,absent,ref1"]
+output_dir = "out"
+keep_streams = true

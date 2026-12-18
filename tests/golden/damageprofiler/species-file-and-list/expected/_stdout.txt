@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:prefix_refs.sam
+	Output folder:out

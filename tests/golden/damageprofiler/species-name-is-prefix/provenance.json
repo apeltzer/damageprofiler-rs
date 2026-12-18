@@ -1,0 +1,57 @@
+{
+  "description": "Option -s with ref1 where the input also has ref10: a species is the reference with exactly that name.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "prefix_refs.sam",
+    "-o",
+    "out",
+    "-s",
+    "ref1"
+  ],
+  "inputs_sha256": {
+    "prefix_refs.sam": "2554e5837a6c24c76e67301cdf62f6bff7a8ea5337294cd695f97fa38124a0f1"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "DamageProfiler.log",
+    "ref1/3pGtoA_freq.txt",
+    "ref1/3p_freq_misincorporations.txt",
+    "ref1/5pCtoT_freq.txt",
+    "ref1/5p_freq_misincorporations.txt",
+    "ref1/DNA_comp_genome.txt",
+    "ref1/DNA_composition_sample.txt",
+    "ref1/DamagePlot.pdf",
+    "ref1/DamagePlot_five_prime.svg",
+    "ref1/DamagePlot_three_prime.svg",
+    "ref1/Length_plot.pdf",
+    "ref1/Length_plot_combined_data.svg",
+    "ref1/Length_plot_forward_reverse_separated.svg",
+    "ref1/dmgprof.json",
+    "ref1/editDistance.txt",
+    "ref1/edit_distance.pdf",
+    "ref1/edit_distance.svg",
+    "ref1/lgdistribution.txt",
+    "ref1/misincorporation.txt"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "ref1/3pGtoA_freq.txt",
+    "ref1/3p_freq_misincorporations.txt",
+    "ref1/5pCtoT_freq.txt",
+    "ref1/5p_freq_misincorporations.txt",
+    "ref1/DNA_comp_genome.txt",
+    "ref1/DNA_composition_sample.txt",
+    "ref1/dmgprof.json",
+    "ref1/editDistance.txt",
+    "ref1/lgdistribution.txt",
+    "ref1/misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T22:04:10Z"
+}

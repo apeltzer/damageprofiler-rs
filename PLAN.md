@@ -167,7 +167,7 @@ Every place where native behaviour differs from an original is recorded in `docs
 | D-08 | Only unmapped reads filtered | OP-08 | Yes |
 | D-09 | `DNA_comp_genome.txt` is computed from read windows, not from the genome | Real genome composition in a separate file | Yes |
 | D-10 | `-sslib` cosmetic | Library type changes the counting | Yes |
-| D-11 | Crash or no output on zero reads; exit 0 on missing input. When every read is skipped for want of a usable reference, eight files are written, `dmgprof.json` and `editDistance.txt` are missing, and the exit code is 1 | Zero-filled output; non-zero exit on real errors | No, never reproduced |
+| D-11 | Crash or no output on zero reads; exit 0 on missing input. When every read is skipped for want of a usable reference, eight files are written, `dmgprof.json` and `editDistance.txt` are missing, and the exit code is 1. With `-s` or `-sf`, a name without reads gets no folder and the run goes on, with a message that gives the first name of the list whichever name it was | Zero-filled output; non-zero exit on real errors | No, never reproduced |
 | D-12 | Input type by file extension; no stdin | Content detection; stdin | No, never reproduced |
 | D-13 | Mirrored indel curves on the 3' plot | Correct orientation | No, never reproduced |
 | D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
@@ -210,7 +210,17 @@ Options specific to `profile`:
 | Counting | `--window` (positions per end), `--around` (flanking reference bases), `--by reference,sample,library,read-group`, `--min-reads-per-stratum` |
 | Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--plot-positions`, `--ymax`, `--title` |
 
-`legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` translates the argument list before parsing. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
+`legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` reads its arguments itself. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
+
+As built in M1-07:
+
+- `-t` takes 1 to 100 and `-l` only 100, the values with which the Java tool finishes (D-04).
+- `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist (M3).
+- `-sf` wins over `-s`; the lines of the file are trimmed and empty lines left out; a name is matched against the whole reference name; each name gets `<o>/<name>/`. A name must be a plain relative path, since it becomes a directory.
+- `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
+- Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
+- Every run prints one line on standard error that names the mode and the reproduced deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
+- `--compat fixed` of OP-02 is not built. What corrected files in the Java layout hold is decided with `profile --emit dp-1.1` in M1-08, so that there is one definition of it.
 
 ### Exit codes
 
@@ -466,7 +476,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [x] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
 - [x] M1-06 Writers for the nine text files and `dmgprof.json`
-- [ ] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
+- [x] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
 - [ ] M1-08 `profile` command with native behaviour; `docs/deviations.md`
 - [ ] M1-09 Zero-read, header-only and single-read inputs give valid output
 - [ ] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors

@@ -158,6 +158,13 @@ def main(outdir: Path) -> None:
         p = 15 + 40 * i
         two_ref_reads.append((f"r2_{i}", 16, REF2_NAME, p, [("M", 44), ("X", other(ref2[p + 44]))]))
     sam(outdir / "two_refs.sam", two, two_ref_reads)
+    # The same reads with the second reference called ref10: one name is the start of the
+    # other, which shows whether a species is matched by the whole name.
+    (outdir / "prefix_refs.sam").write_text((outdir / "two_refs.sam").read_text().replace(REF2_NAME, "ref10"))
+    (outdir / "species_ref10.txt").write_text("ref10\n")
+    # Spaces and a tab around the names, and an empty line between them.
+    (outdir / "species_spaces.txt").write_text("  ref10 \t\nref1  \n")
+    (outdir / "species_empty_line.txt").write_text("ref10\n\nref1\n")
     # Reference names. DamageProfiler mangles names that contain the substring "ref", so
     # behaviour with a FASTA has to be tested on a name without it. chrT is ref1 renamed.
     basic = (outdir / "basic.sam").read_text().replace("SN:ref1", "SN:chrT").replace("\tref1\t", "\tchrT\t")

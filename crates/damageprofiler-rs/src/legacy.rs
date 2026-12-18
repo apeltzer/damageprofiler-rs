@@ -1,0 +1,413 @@
+//! The `legacy` command: the command line of the Java DamageProfiler 1.1.
+//!
+//! The Java tool takes single-dash options with long names (`-only_merged`),
+//! which clap does not parse, so the arguments are read here by hand. The
+//! output is the text files and `dmgprof.json` of DamageProfiler 1.1, byte for
+//! byte, in the same places: in `-o`, or in `-o/<name>/` for each reference
+//! name given with `-s` or `-sf`.
+//!
+//! Where the Java tool crashes or exits with 0 after an error, this command
+//! does not follow it; see the deviations register in `PLAN.md`.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::process::ExitCode;
+
+use damageprofiler_core::legacy::{self, LegacyCounts};
+use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
+use damageprofiler_core::source::AlignmentFile;
+
+use crate::exit;
+
+/// The version of the Java tool whose output is written.
+const JAVA_VERSION: &str = "1.1";
+
+/// Positions counted from each end. The Java tool has `-l` for it, but resets
+/// the value to 100 after the first read and fails for any other (D-04).
+const LENGTH: u32 = 100;
+
+const HELP: &str = "\
+Run with the command line of the Java DamageProfiler 1.1 and write its output files.
+
+Usage: damageprofiler-rs legacy -i <INPUT> -o <OUTPUT> [OPTIONS]
+
+Options:
+  -i <INPUT>          REQUIRED. The input SAM or BAM file.
+  -o <OUTPUT>         REQUIRED. The output folder. It is created if it does not exist.
+  -r <REFERENCE>      The reference (FASTA). Needed for reads without an MD tag.
+  -t <THRESHOLD>      Number of positions in the frequency tables and in dmgprof.json,
+                      1 to 100. Default: 25
+  -s <SPECIES>        Reference sequence names, separated by commas. One set of files
+                      per name is written to <OUTPUT>/<name>/, from the reads on it.
+  -sf <SPECIES FILE>  File with one reference sequence name per line. Wins over -s.
+  -l <LENGTH>         Number of positions counted from each end. Only 100 is accepted:
+                      DamageProfiler 1.1 fails for any other value.
+  -only_merged        Use only reads whose name starts with 'M_'.
+  -sslib              Single-stranded library. Accepted; it changes plots only.
+  -title <TITLE>, -yaxis_dp_max <MAX_VALUE>, -color_c_t <COLOR>, -color_g_a <COLOR>,
+  -color_insertions <COLOR>, -color_deletions <COLOR>, -color_other <COLOR>
+                      Plot settings. Accepted; plots are not written by this version.
+  -h, --help          Show this help.
+  -v, --version       Show the version.
+
+Written are the nine text files and dmgprof.json of DamageProfiler 1.1, identical to the
+Java tool's, including its known defects. Not written: plots, PDF files and the log.
+";
+
+/// Options that take a value and only concern plots.
+const PLOT_OPTIONS: [&str; 7] = [
+    "-title",
+    "-yaxis_dp_max",
+    "-color_c_t",
+    "-color_g_a",
+    "-color_insertions",
+    "-color_deletions",
+    "-color_other",
+];
+
+/// A wrong command line.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UsageError(String);
+
+/// What the arguments ask for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    /// `-h`
+    Help,
+    /// `-v`
+    Version,
+    /// A run.
+    Run(Options),
+}
+
+/// The options of a run.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `-i` as given: it goes into the file headers.
+    pub input: String,
+    /// `-o`
+    pub output: PathBuf,
+    /// `-r`
+    pub reference: Option<PathBuf>,
+    /// `-t`
+    pub threshold: u32,
+    /// `-s`
+    pub species: Option<String>,
+    /// `-sf`
+    pub species_file: Option<PathBuf>,
+    /// `-only_merged`
+    pub only_merged: bool,
+    /// Options that were given and have no effect, as written.
+    pub without_effect: Vec<String>,
+}
+
+/// Reads the Java command line. An option and its value are two arguments, or
+/// one joined by `=`.
+pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
+    if arguments.is_empty() {
+        return Err(UsageError(
+            "no arguments. Without arguments the Java DamageProfiler starts its graphical \
+             interface, which this tool does not have; use DamageProfiler 1.1 for that."
+                .into(),
+        ));
+    }
+    let mut options = Options {
+        threshold: 25,
+        ..Options::default()
+    };
+    let (mut input, mut output) = (None, None);
+    let mut rest = arguments.iter();
+    while let Some(argument) = rest.next() {
+        let (name, joined) = match argument.split_once('=') {
+            Some((name, value)) if name.starts_with('-') => (name, Some(value.to_owned())),
+            _ => (argument.as_str(), None),
+        };
+        let mut value = || -> Result<String, UsageError> {
+            joined
+                .clone()
+                .or_else(|| rest.next().cloned())
+                .ok_or_else(|| UsageError(format!("option {name} needs a value")))
+        };
+        let number = |text: String| -> Result<u32, UsageError> {
+            text.parse()
+                .map_err(|_| UsageError(format!("option {name}: `{text}` is not a whole number")))
+        };
+        match name {
+            "-h" | "--help" => return Ok(Request::Help),
+            "-v" | "--version" => return Ok(Request::Version),
+            "-i" => input = Some(value()?),
+            "-o" => output = Some(value()?),
+            "-r" => options.reference = Some(value()?.into()),
+            "-t" => {
+                options.threshold = number(value()?)?;
+                if !(1..=LENGTH).contains(&options.threshold) {
+                    return Err(UsageError(format!(
+                        "option -t: {} is not between 1 and {LENGTH}. DamageProfiler 1.1 counts \
+                         {LENGTH} positions and fails for a larger -t.",
+                        options.threshold
+                    )));
+                }
+            }
+            "-l" => {
+                let length = number(value()?)?;
+                if length != LENGTH {
+                    return Err(UsageError(format!(
+                        "option -l: only {LENGTH} is accepted. DamageProfiler 1.1 resets -l to \
+                         {LENGTH} after the first read and fails for any other value; the \
+                         `profile` command counts as many positions as asked for."
+                    )));
+                }
+            }
+            "-s" => options.species = Some(value()?),
+            "-sf" => options.species_file = Some(value()?.into()),
+            "-only_merged" => options.only_merged = true,
+            "-sslib" => options.without_effect.push(name.to_owned()),
+            _ if PLOT_OPTIONS.contains(&name) => {
+                value()?;
+                options.without_effect.push(name.to_owned());
+            }
+            _ => return Err(UsageError(format!("unrecognized option: {argument}"))),
+        }
+    }
+    options.input = input.ok_or_else(|| UsageError("option -i (input file) is required".into()))?;
+    options.output = output
+        .ok_or_else(|| UsageError("option -o (output folder) is required".into()))?
+        .into();
+    Ok(Request::Run(options))
+}
+
+/// The reference names to restrict the reads to: the lines of the `-sf` file,
+/// or else the comma-separated names of `-s`.
+fn species(options: &Options) -> Result<Option<Vec<String>>, String> {
+    let names: Vec<String> = if let Some(path) = &options.species_file {
+        let text = fs::read_to_string(path)
+            .map_err(|error| format!("cannot read the species file {}: {error}", path.display()))?;
+        text.lines()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    } else if let Some(list) = &options.species {
+        list.split(',').map(str::to_owned).collect()
+    } else {
+        return Ok(None);
+    };
+    if names.is_empty() {
+        return Err("the species list is empty".into());
+    }
+    for name in &names {
+        // The name becomes a directory under the output folder.
+        let inside = Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+        if name.is_empty() || !inside {
+            return Err(format!(
+                "reference name `{name}` cannot be used as a directory under the output folder"
+            ));
+        }
+    }
+    Ok(Some(names))
+}
+
+/// Counts and writes. An error is a message for the user.
+fn run(options: &Options) -> Result<(), String> {
+    let species = species(options)?;
+    let reference = options
+        .reference
+        .as_ref()
+        .map(IndexedFasta::open)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let provider = reference
+        .as_ref()
+        .map(|fasta| fasta as &dyn ReferenceProvider);
+    let mut input = AlignmentFile::open(&options.input).map_err(|error| error.to_string())?;
+    let groups = legacy::count(
+        &mut input,
+        provider,
+        options.only_merged,
+        species.as_deref(),
+    )
+    .map_err(|error| format!("{}: {error}", options.input))?;
+
+    for group in &groups {
+        let directory = match &group.species {
+            Some(name) => options.output.join(name),
+            None => options.output.clone(),
+        };
+        fs::create_dir_all(&directory)
+            .and_then(|()| {
+                group
+                    .report(&options.input, options.threshold, JAVA_VERSION)
+                    .write_to(&directory)
+            })
+            .map_err(|error| format!("cannot write to {}: {error}", directory.display()))?;
+        report(group, &directory);
+    }
+    Ok(())
+}
+
+/// Says on standard error what was done with the reads.
+fn report(group: &LegacyCounts, directory: &Path) {
+    let of = group
+        .species
+        .as_ref()
+        .map(|name| format!(" on {name}"))
+        .unwrap_or_default();
+    eprintln!(
+        "{} reads{of} counted, files written to {}",
+        group.tally.reads,
+        directory.display()
+    );
+    let recomputed = group.recomputed.len() - group.skipped.len();
+    if recomputed > 0 {
+        eprintln!(
+            "  {recomputed} with an MD tag that does not fit the read; the reference was used instead"
+        );
+    }
+    for read in &group.skipped {
+        eprintln!("  skipped, no usable reference bases: {read}");
+    }
+    if group.tally.reads == 0 {
+        // With a list of names the Java tool leaves out a name without reads
+        // and goes on; in every other case it stops with an error (D-11).
+        let java = if group.species.is_some() && group.used_reads == 0 {
+            "writes nothing for this name"
+        } else {
+            "fails here"
+        };
+        eprintln!("  warning: no reads to count. DamageProfiler 1.1 {java}; the files hold zeros.");
+    }
+}
+
+/// Runs the command and gives its exit code.
+pub fn main(arguments: &[String]) -> ExitCode {
+    let options = match parse(arguments) {
+        Ok(Request::Help) => {
+            print!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Request::Version) => {
+            println!(
+                "damageprofiler-rs {} (legacy mode: command line and output of DamageProfiler v{JAVA_VERSION})",
+                damageprofiler_core::VERSION
+            );
+            return ExitCode::SUCCESS;
+        }
+        Ok(Request::Run(options)) => options,
+        Err(UsageError(message)) => {
+            eprintln!("error: {message}\n\nFor the options, run: damageprofiler-rs legacy -h");
+            return ExitCode::from(exit::USAGE);
+        }
+    };
+    eprintln!(
+        "damageprofiler-rs {}, legacy mode: output as DamageProfiler {JAVA_VERSION} writes it, \
+         with its known defects (deviations D-01 to D-10 in PLAN.md)",
+        damageprofiler_core::VERSION
+    );
+    if !options.without_effect.is_empty() {
+        eprintln!(
+            "note: no effect, because plots are not written by this version: {}",
+            options.without_effect.join(" ")
+        );
+    }
+    match run(&options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::from(exit::INPUT)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arguments(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    fn run_options(text: &str) -> Options {
+        match parse(&arguments(text)) {
+            Ok(Request::Run(options)) => options,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_java_options_are_understood() {
+        let options = run_options(
+            "-i in.bam -o out -r ref.fa -t 10 -s chr1,chr2 -sf names.txt -l 100 -only_merged \
+             -sslib -title T -yaxis_dp_max 0.3 -color_c_t #ff0000",
+        );
+        assert_eq!(options.input, "in.bam");
+        assert_eq!(options.output, PathBuf::from("out"));
+        assert_eq!(options.reference, Some(PathBuf::from("ref.fa")));
+        assert_eq!(options.threshold, 10);
+        assert_eq!(options.species.as_deref(), Some("chr1,chr2"));
+        assert_eq!(options.species_file, Some(PathBuf::from("names.txt")));
+        assert!(options.only_merged);
+        assert_eq!(
+            options.without_effect,
+            ["-sslib", "-title", "-yaxis_dp_max", "-color_c_t"]
+        );
+    }
+
+    #[test]
+    fn defaults_and_joined_values() {
+        let options = run_options("-i=a=b.sam -o=out");
+        assert_eq!(options.input, "a=b.sam");
+        assert_eq!(options.threshold, 25);
+        assert!(!options.only_merged);
+        // A value that contains `=` is not taken apart.
+        assert_eq!(run_options("-i a=b.sam -o out").input, "a=b.sam");
+    }
+
+    #[test]
+    fn help_and_version_win() {
+        assert_eq!(parse(&arguments("-i x -h")), Ok(Request::Help));
+        assert_eq!(parse(&arguments("--help")), Ok(Request::Help));
+        assert_eq!(parse(&arguments("-v")), Ok(Request::Version));
+        assert_eq!(parse(&arguments("--version")), Ok(Request::Version));
+    }
+
+    #[test]
+    fn wrong_command_lines_are_refused() {
+        for text in [
+            "",
+            "-i in.bam",
+            "-o out",
+            "-i in.bam -o",
+            "-i in.bam -o out -bogus",
+            "-i in.bam -o out -t many",
+            "-i in.bam -o out -t 0",
+            "-i in.bam -o out -t 101",
+            "-i in.bam -o out -l 50",
+            "-i in.bam -o out -l 200",
+            "-i in.bam -o out extra",
+        ] {
+            assert!(parse(&arguments(text)).is_err(), "`{text}` was accepted");
+        }
+    }
+
+    #[test]
+    fn species_names_must_stay_inside_the_output_folder() {
+        let with = |species: &str| Options {
+            species: Some(species.to_owned()),
+            ..Options::default()
+        };
+        assert_eq!(
+            species(&with("chr1,chr2")),
+            Ok(Some(vec!["chr1".into(), "chr2".into()]))
+        );
+        assert_eq!(
+            species(&with("gi|15826865|ref|NC_002677.1|")),
+            Ok(Some(vec!["gi|15826865|ref|NC_002677.1|".into()]))
+        );
+        assert!(species(&with("../elsewhere")).is_err());
+        assert!(species(&with("/etc")).is_err());
+        assert!(species(&with("chr1,,chr2")).is_err());
+        assert_eq!(species(&Options::default()), Ok(None));
+    }
+}
