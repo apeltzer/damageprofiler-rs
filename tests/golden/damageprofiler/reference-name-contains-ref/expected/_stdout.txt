@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:basic.sam
+	Output folder:out

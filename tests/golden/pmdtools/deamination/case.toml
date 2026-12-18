@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination table on the basic fixture."
+inputs = []
+args = ["--deamination"]
+stdin = "../../../fixtures/basic.sam"
+stdout_file = "deamination.txt"

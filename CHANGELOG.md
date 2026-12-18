@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## Unreleased
+
+### Added
+
+- Project plan, research notes on the original tools, credits and contribution guide.
+- Cargo workspace with the `damageprofiler-core` library, the `damageprofiler-rs` binary and the `xtask` developer tool.
+- Reference-tool harness: `cargo xtask golden` runs the original tools from containers pinned by digest and stores their output with a provenance record. 37 cases cover DamageProfiler 1.1, mapDamage 2.2.3 and PMDtools 0.60.
+- Command-line skeleton: `profile`, `legacy`, `report`, `fit`, `score`, `rescale` and `trim` are declared and exit with code 3 until they are implemented.
+
+### Changed
+
+- Licence changed from MIT to GPL-3.0-or-later before any code was written, because the project reimplements GPL-3.0 tools in detail.

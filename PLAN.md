@@ -1,0 +1,564 @@
+# damageprofiler-rs: project plan
+
+Status: **approved 2026-12-18**. Milestone M0 is in progress.
+
+This is the single plan for the project. Section 13 holds the milestones and issues as checkboxes, section 14 the open points that need a decision before implementation starts. The facts about the reference tools that this plan relies on are recorded in [docs/research/reference-tools.md](docs/research/reference-tools.md).
+
+## 1. Goal
+
+A Rust tool that
+
+1. replaces the unmaintained Java [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler) (latest release 1.1, 2020) as a drop-in: same command line, same output files, same numbers, existing MultiQC module and nf-core module work unchanged;
+2. is much faster and uses bounded memory, whatever the size of the BAM or the reference;
+3. also covers what mapDamage2 and PMDtools offer and DamageProfiler lacks: flanking base composition, damage model estimation, base-quality rescaling, PMD scores and filtering, CpG and UDG-aware counting, real single-stranded library support;
+4. closes the damage-related requests in nf-core/eager (section 4);
+5. is validated against every tool it claims to replace, and benchmarked against all of them, with the evidence in this repository.
+
+### Non-goals
+
+- Taxonomic assignment or LCA (ngsLCA, metaDMG `lca`, MaltExtract), read mapping, read simulation.
+- Methylation inference, genotyping, mitochondrial consensus calling.
+- The full AuthentiCT HMM, reference-free clustering, source tracking.
+- A desktop GUI. The Java GUI is replaced by a self-contained HTML report (open point OP-12).
+- Pixel-identical plots. Plot files keep their names and content, not their rendering.
+
+## 2. Principles
+
+The plan follows [rewrites.bio](https://rewrites.bio/). How each principle is applied here:
+
+| Principle | Applied as |
+| --- | --- |
+| Credit the original authors | `CREDITS.md` and README cite DamageProfiler, mapDamage2, PMDtools and every tool whose method is reimplemented, with DOIs and versions. `CITATION.cff` asks users to cite the originals too. |
+| Emulate exactly | A compatibility mode per reference tool. Deterministic text outputs are byte-identical; floating-point and stochastic outputs meet tolerances defined in section 6 and approved by you (OP-11). |
+| Be transparent about AI | README states which AI tools were used and for what, how correctness was verified, and where validation is thin. |
+| Think big | One pass over the alignment file feeds one count structure from which every output is derived; profile, score, rescale and trim can share that pass. aarch64 is a first-class target. |
+| Work small | Every issue is validated against the original before the next one starts. Milestone 1 is drop-in parity only. |
+| Test and benchmark with real data | Section 10 and 11. Synthetic data is used for iteration and for ground truth, never as the only validation. |
+| Build only what you need | Features ship in tiers. Anything not implemented fails with a clear error that names the original tool. No flag is silently ignored. |
+| Pin versions and document | Each equivalence claim names the exact version, container digest, command line, dataset and date, in the repository. |
+| Maintain and govern | `CONTRIBUTING.md`, `CHANGELOG.md`, tagged releases, a written policy for upstream version changes. |
+| Preserve compatibility | Same file names, headers, column order and summary statistics in compatibility mode. |
+| Contribute upstream responsibly | Suspected upstream bugs are reproduced by hand with the original tool on clean data before anyone files them. Nothing is filed automatically. |
+
+There is a tension between "build only what you need" and the request for a superset of three tools. The plan resolves it by staging: each tier ships only when it has been validated against its reference tool, and features without a reference tool to validate against are labelled experimental.
+
+## 3. What the scouting found
+
+Details and sources are in [docs/research/reference-tools.md](docs/research/reference-tools.md). The findings that shape the plan:
+
+### DamageProfiler 1.1 (Java)
+
+- It is single-threaded, keeps one value per read in memory (the cause of the heap crashes), loads the whole FASTA whenever `-r` is given, and re-reads the BAM once per species in `-s`/`-sf` mode.
+- The released 1.1 jar contains bugs that change output: `editDistance.txt` counts are always 0, `misincorporation.txt` lacks a tab in three of four blocks, the summary statistics that MultiQC shows are off by one count per length, `-l` is reset to 100 after the first read, `->T` insertions are never counted, deletions are never counted.
+- It only filters unmapped reads. Duplicates, secondary and supplementary alignments are counted.
+- Positions are read coordinates including soft-clipped bases, which differs from mapDamage.
+- `-sslib` changes only the line width in a plot.
+- These findings come from reading the source and from two real output directories. Nothing was run, so each one is re-verified at runtime in M0 before the plan treats it as fact.
+
+### mapDamage2
+
+- Two diverging lines exist: release 2.2.3 (per-reference tables, `5pCtoT_freq.txt`) and unreleased master (per-library tables, no freq files, no tests).
+- The Bayesian model is small (24 data rows, about 30 lines of likelihood). Its MCMC is unseeded, so mapDamage does not reproduce its own output; bit-identity is not a meaningful target there.
+- Rescaling is a simple, fully specified per-base formula on top of the fitted correction table.
+
+### PMDtools 0.60
+
+- The score is a closed-form log-likelihood ratio; no fitting is involved.
+- Several options are broken upstream (`--adjustbaseq`, `--maskterminaldeaminations`, `--first` in the tagged release, `--noCpG`).
+- A Rust reimplementation already exists: `pmdshodh` (MIT, alpha, nf-core module, eager PR #1233). See OP-06.
+
+### nf-core/eager
+
+- The complaints are about speed, memory and robustness of DamageProfiler, not about missing metagenomic features.
+- The drop-in contract is small: a binary accepting `-i -o -r -sf`, the known output directory, and `dmgprof.json` with seven keys.
+- Open requests a damage tool could close: #989 (PMD-style estimation tables), #1101 (edit distance), #181 (CRAM), #371 (deamination-based contamination, partly), #1087 (masking).
+- eager 2.x pins DamageProfiler 0.4.9, which has a different command line and output layout from 1.1.
+
+### Other tools
+
+- No Rust rewrite of DamageProfiler or mapDamage exists.
+- `bam2prof` (C++) is the fastest existing profiler and belongs in the benchmark.
+- PyDamage, metaDMG and ngsBriggs contribute the model-fitting features worth absorbing; gargammel provides simulated data with known damage.
+
+## 4. Scope
+
+Tier decides the order, not whether a feature is wanted. "Reference" is the tool the feature is validated against.
+
+### Tier 1: drop-in replacement (milestones M1 to M3)
+
+| Feature | Reference | eager issue |
+| --- | --- | --- |
+| DamageProfiler 1.1 command line and all text outputs, including `dmgprof.json` | DamageProfiler 1.1 | |
+| SAM, BAM, CRAM 3.0/3.1 input, stdin, format detected by content | | #181 |
+| Reference from MD tags, FASTA only where needed, never loaded whole | DamageProfiler 1.1 | #173 |
+| Memory independent of read count | | #545, #942 |
+| Multithreaded decoding, identical output for any thread count | | |
+| Read cap and seeded subsampling | mapDamage `-n` | #1020 |
+| Valid zero-filled output on empty input, honest exit codes | | #171, #434, #543 |
+| Header and FASTA consistency checks with clear errors | | #1125, #1127 |
+| All references in one pass (`-s`, `-sf`), per-reference and per-library strata | DamageProfiler 1.1 | #468 |
+| Damage, length and edit-distance plots with fixed-axis options; HTML report | DamageProfiler 1.1 | #336, #1147 |
+
+### Tier 2: mapDamage2 and PMDtools counting features (M4)
+
+| Feature | Reference | eager issue |
+| --- | --- | --- |
+| Read filters: flags, MAPQ, base quality, length | mapDamage, PMDtools | |
+| `misincorporation.txt`, `dnacomp.txt` with reference flanks, `lgdistribution.txt`, freq files in mapDamage format | mapDamage 2.2.3 | |
+| Library type and UDG treatment that change the numbers, not the plot | PMDtools, mapDamage | #512, #805 |
+| CpG and non-CpG tables (`--deamination`, `--platypus`, `--first`) | PMDtools 0.60 | #349, #989 |
+| Edit distance and percent identity per stratum | | #1101 |
+| Unmerged paired-end reads: fragment ends and insert sizes | mapDamage master | #1279 |
+| Positions masked from a BED file | bedtools + PMDtools | #844, #1029 |
+| Check of observed pattern against declared library type | pmdshodh | |
+
+### Tier 3: models and read-level operations (M5, M6)
+
+| Feature | Reference | eager issue |
+| --- | --- | --- |
+| Briggs model fit, deterministic, plus seeded MCMC with mapDamage-style output | mapDamage 2.2.3, ngsBriggs | |
+| Exponential-decay fit per stratum with likelihood-ratio test and q-values | PyDamage, metaDMG `dfit` | |
+| Base-quality rescaling | mapDamage 2.2.3 | #583, #933 |
+| PMD score as tag, table or filter, without `samtools calmd` | PMDtools 0.60, pmdshodh | #36, #324, #567 |
+| End trimming, soft-clipping and masking, including frequency-threshold masking | bamUtil trimBam, pmd-mask | #27, #612, #805 |
+
+### Backlog (after 1.0)
+
+Per-taxon aggregation from an accession-to-taxid map or an existing `.lca` file (metaDMG, bamdam); per-read ancient posterior using damage and length (ngsBriggs); damage at one end conditional on the other, and a quick terminal C>T contamination estimate (schmutzi, AuthentiCT `-t`); mismatch rate by read length (AMBER); SNP-catalogue-aware masking (bamRefine, #1087); sequence complexity per reference (bamdam); matrix export for clustering (AdDeam).
+
+## 5. Compatibility targets
+
+| Target | Version | Mode name | Notes |
+| --- | --- | --- | --- |
+| DamageProfiler | 1.1 jar, sha256 `009a5d6a…`, on OpenJDK 11.0.9.1 as shipped in `quay.io/biocontainers/damageprofiler:1.1--hdfd78af_2` | `dp-1.1` | The git tag `v1.1` does not point at the 1.1 code; the jar is the target. Java number formatting changed in JDK 19; the target is the older algorithm, which does not always print the shortest round-trip digits and has to be emulated as such. |
+| mapDamage | 2.2.3 | `mapdamage-2.2.3` | Master's per-library split is offered as a native feature, not as a compatibility target (OP-05). |
+| PMDtools | 0.60 | `pmdtools-0.60` | Tag and master differ in whitespace and in one crash; one of them has to be chosen (OP-06). |
+
+DamageProfiler 0.4.9 is a benchmark competitor only, not a compatibility target (OP-03).
+
+## 6. What "equivalent" means
+
+| Output class | Requirement in compatibility mode |
+| --- | --- |
+| Integer count tables | Byte-identical |
+| Frequency tables and JSON numbers | Byte-identical, which requires reproducing Java's `Double.toString`, `%.6f` rounding and `BigDecimal.toPlainString`. Any value that cannot be matched is listed in the validation report and must be within one unit in the last printed digit. |
+| `dmgprof.json` | Same keys and values. Byte-identity is the aim; Java's hash-map key order for the length tables may limit it to semantic equality. |
+| Log file, plots, PDFs | Excluded. Same file names; content checked by a smoke test only. |
+| PMD scores | Equal at the three decimals written to the `DS` tag. Rounding ties caused by `pow` and `ln` differences are counted and reported. |
+| Rescaled BAM | Identical sequence, quality strings and `MR` tags given the same correction table. |
+| MCMC posterior summaries | Posterior means within Monte Carlo error of the mean over repeated mapDamage runs. mapDamage is unseeded, so a single run is not a fixed reference. |
+| Model fits | Parameter recovery on simulated data with known parameters, plus agreement with the reference tool within stated tolerances. |
+
+The tolerances for the last three rows are proposals until you approve them (OP-11).
+
+### Deviations register
+
+Every place where native behaviour differs from an original is recorded in `docs/deviations.md` with an identifier, a minimal reproducing input, and the mode that restores the original behaviour. The initial entries, all for DamageProfiler 1.1:
+
+| ID | Original behaviour | Native behaviour | Reproduced in `dp-1.1` mode |
+| --- | --- | --- | --- |
+| D-01 | `editDistance.txt` counts all 0, rows in hash order | Correct counts, sorted | OP-02 |
+| D-02 | Missing tab in three blocks of `misincorporation.txt` | Well-formed table | OP-02 |
+| D-03 | Mean, median and standard deviation computed with one extra count per length and strand | Exact statistics | OP-02 |
+| D-04 | `-l` reset to 100 after the first read; `-l 50` and `-l 200` both exit 1 without complete output | `-l` honoured | Only `-l 100` accepted |
+| D-05 | `->T` insertions never counted; reverse-strand C/G/T insertions dropped at 5' | Counted | Yes |
+| D-06 | Deletions never counted | Counted | Yes |
+| D-07 | Positions include soft-clipped bases; clipped bases count as mismatches in edit distance | OP-08 | Yes |
+| D-08 | Only unmapped reads filtered | OP-08 | Yes |
+| D-09 | `DNA_comp_genome.txt` is computed from read windows, not from the genome | Real genome composition in a separate file | Yes |
+| D-10 | `-sslib` cosmetic | Library type changes the counting | Yes |
+| D-11 | Crash or no output on zero reads; exit 0 on missing input | Zero-filled output; non-zero exit on real errors | No, never reproduced |
+| D-12 | Input type by file extension; no stdin | Content detection; stdin | No, never reproduced |
+| D-13 | Mirrored indel curves on the 3' plot | Correct orientation | No, never reproduced |
+| D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
+| D-15 | With `-r`, a reference name containing `ref` crashes (`ref1`) or, for `gi\|…\|ref\|…\|` names without MD tags, ends in a NullPointerException | Names are used as written | No, never reproduced |
+| D-16 | `-r` fails without a `.fai` file next to the FASTA, even when every read has an MD tag | The index is used when present and built in memory otherwise | No, never reproduced |
+
+## 7. Interfaces
+
+### Command line
+
+Proposed commands. Flag names are settled in issue M1-07 and M1-08; the Java flags are fixed by compatibility.
+
+| Command | Purpose | Tier |
+| --- | --- | --- |
+| `damageprofiler-rs profile` | One pass: substitution counts, lengths, edit distance, composition, per stratum; tables, JSON, plots, report | 1, 2 |
+| `damageprofiler-rs legacy` | The Java 1.1 command line, flag for flag. Also selected automatically when the binary is invoked as `damageprofiler` | 1 |
+| `damageprofiler-rs report` | Re-render plots and HTML from a results JSON | 1 |
+| `damageprofiler-rs fit` | Estimate damage model parameters from a results JSON, mapDamage tables, or an alignment file | 3 |
+| `damageprofiler-rs score` | PMD score per read: table, `DS` tag, or threshold filter | 3 |
+| `damageprofiler-rs rescale` | Rescale base qualities from a fitted correction table | 3 |
+| `damageprofiler-rs trim` | Trim, soft-clip or mask read ends | 3 |
+
+Options shared by all commands that read alignments:
+
+| Group | Options |
+| --- | --- |
+| Input | `-i/--input <FILE or ->`, `-r/--reference <FASTA>`, `--format auto,sam,bam,cram`, `-@/--threads` |
+| Selection | `--regions <BED>`, `--references <NAME,...>`, `--references-file <FILE>`, `--mask-bed <BED>` |
+| Read filters | `--min-mapq`, `--min-baseq`, `--min-length`, `--max-length`, `--exclude-flags`, `--require-flags`, `--only-merged` |
+| Sampling | `--max-reads`, `--subsample <FRACTION>`, `--seed` |
+| Library | `--library ds,ss`, `--treatment none,half,full` |
+
+Options specific to `profile`:
+
+| Group | Options |
+| --- | --- |
+| Counting | `--window` (positions per end), `--around` (flanking reference bases), `--by reference,sample,library,read-group`, `--min-reads-per-stratum` |
+| Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--plot-positions`, `--ymax`, `--title` |
+
+`legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` translates the argument list before parsing. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success, including valid input with zero usable reads |
+| 1 | Usage error |
+| 2 | Input error: missing or unreadable file, malformed record, reference mismatch |
+| 3 | Unsupported feature requested |
+
+### Output layout
+
+Native mode, `profile -o out/`:
+
+```
+out/
+  damageprofiler-rs.json     versioned summary, all strata; tool_name "damageprofiler-rs"
+  counts.tsv                 long format: stratum, end, strand, position, ref, read, context, count
+  frequencies.tsv            per-position substitution frequencies
+  lengths.tsv                length histogram per stratum and strand
+  edit_distance.tsv          edit distance and identity histograms
+  composition.tsv            base composition per position, with reference flanks when -r is given
+  report.html                self-contained report
+  plots/*.svg
+  compat/mapdamage/results_<name>/...    only with --emit mapdamage-2.2.3
+  compat/pmdtools/...                    only with --emit pmdtools-0.60
+```
+
+Legacy mode writes the 19 files of DamageProfiler 1.1 directly into `-o`, or into `-o/<species>/`, exactly as the Java tool does.
+
+mapDamage-format files are opt-in and live in a subdirectory because MultiQC's mapdamage module matches `5p*_freq.txt` and `lgdistribution.txt` anywhere, which caused nf-core/eager #1179. In legacy mode the files stay where Java puts them.
+
+### Library interface
+
+The command-line tool is a thin layer over a library crate, so the counting engine can be tested without files and reused.
+
+```rust
+/// Where reads come from: SAM, BAM, CRAM or a test vector.
+trait RecordSource { fn next_batch(&mut self, out: &mut Vec<Record>) -> Result<bool>; }
+
+/// Reference bases for MD-less reads, CRAM decoding and flanks.
+trait ReferenceProvider { fn fetch(&self, tid: usize, start: u64, end: u64) -> Result<Cow<[u8]>>; }
+
+/// Turns one record into aligned (position, ref base, read base, quality) events
+/// in molecule orientation. One implementation per position convention:
+/// native, dp-1.1, mapdamage-2.2.3, pmdtools-0.60.
+trait AlignmentView { fn walk(&self, rec: &Record, reference: &dyn ReferenceProvider, sink: &mut dyn EventSink); }
+
+/// Integer counters that merge by addition, so results do not depend on thread count.
+trait Accumulator: Send { fn merge(&mut self, other: Self); }
+
+/// Maps a record to its stratum: reference, sample, library, read group.
+trait Stratifier { fn key(&self, rec: &Record) -> StratumKey; }
+```
+
+## 8. Architecture
+
+**Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool. Each worker walks its records through an `AlignmentView` into thread-local accumulators. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers.
+
+**Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
+
+**Memory.** Counters are fixed-size per stratum. Lengths and edit distances are histograms, not lists, and summary statistics are computed from the histograms exactly. Strata are allocated on first use and stored sparsely, so a reference with a million contigs costs memory only for contigs that have reads. mapDamage 2.2.3 allocates densely for every contig in the header, which is why its maintainers removed per-reference output.
+
+**Reference access.** MD tags are used when present. Without MD, or for CRAM and flanks, bases come from an indexed FASTA: for coordinate-sorted input one contig is cached at a time, otherwise bases are fetched by region. The FASTA is never loaded whole. Lowercase bases are folded to uppercase. Sequence lengths are checked against the header.
+
+**Position conventions.** DamageProfiler counts read positions including soft clips, mapDamage counts alignment columns of the aligned part, PMDtools counts read indices including clips and insertions. Each is a separate `AlignmentView`, selected by compatibility mode, so one engine serves all three and a comparison with any tool uses that tool's convention.
+
+**Workspace.** The code is split into three crates.
+
+| Crate | Content |
+| --- | --- |
+| `damageprofiler-core` | Records, alignment views, accumulators, stratification, writers, Java number formatting, models |
+| `damageprofiler-rs` | Command-line binary |
+| `xtask` | Golden-file generation, benchmark harness, documentation generation |
+
+**Performance targets.** These are goals to be measured in M7, not claims: at least ten times the throughput of DamageProfiler 1.1 on one thread; peak memory below 1 GB excluding the cached contig, for any number of reads; near-linear scaling of decoding up to eight threads.
+
+## 9. Libraries and tooling
+
+Rust is not installed on this machine yet (OP-18). Versions are pinned in `Cargo.lock`; the list below names the choice and the reason.
+
+| Purpose | Choice | Reason, alternative |
+| --- | --- | --- |
+| SAM, BAM, CRAM, FASTA, BGZF | `noodles` | Pure Rust, MIT, static binaries, already used by pmdshodh. Alternative `rust-htslib` binds the C library and has the most proven CRAM 3.1 support. The spike in M0-08 measures both and decides (OP-07). I/O sits behind `RecordSource`, so the choice is reversible. |
+| Decompression | `libdeflater` | Fastest DEFLATE implementation available to noodles |
+| Command line | `clap` 4 (derive) | Help, completions, markdown reference generation |
+| Threads | `rayon` or `crossbeam-channel` | Decided in M2-01 by measurement |
+| JSON, tables | `serde`, `serde_json`, `itoa`, `ryu`, own code for Java formatting | `ryu` gives shortest round-trip digits for native output. `dp-1.1` mode needs its own port of the pre-JDK-19 `Double.toString`, because the target runs on Java 11 |
+| Hash maps | `rustc-hash` | Fast, deterministic iteration is not relied on; output is always sorted |
+| Errors, logging | `thiserror`, `anyhow`, `log` | |
+| Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
+| Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC and subsampling |
+| Plots | Own SVG writer or `plotters`; `svg2pdf` for PDF | Pure Rust, no R or Java. Decided in M3-02 |
+| Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
+| Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
+| Supply chain | `cargo-deny` | Licence and advisory checks |
+| Release | `cargo-dist`, Bioconda, BioContainers | Static Linux x86_64 and aarch64 binaries, macOS arm64 and x86_64 |
+| Documentation | mdBook or MkDocs Material on GitHub Pages | OP-16 |
+
+Reference tools run only in containers pinned by digest; none of them is a build or runtime dependency.
+
+## 10. Test strategy
+
+### Layers
+
+| Layer | What it covers |
+| --- | --- |
+| Unit | MD parser, CIGAR walk, reverse complement, each position convention, Java number formatting, statistics from histograms, PMD likelihood, HKY85 matrix |
+| Property | Random reads with CIGAR and MD against truth derived from a FASTA; MD path equals FASTA path; accumulator merge is order-independent; counts are conserved |
+| Golden, small | Hand-written SAM files, one per behaviour and per deviation in section 6, with expected output generated by the original tool and stored with provenance |
+| Differential, real data | Original and rewrite run on the data matrix below; outputs compared by the rules of section 6 |
+| Ground truth | gargammel simulations with known Briggs parameters and known deaminated bases, for counting correctness and parameter recovery |
+| Downstream | MultiQC run on both outputs must give identical parsed data; the nf-core `damageprofiler` module runs with the binary swapped; pmd-mask and gargammel's `mapDamage2prof` read the mapDamage-format output |
+| Fuzz | SAM, MD, CIGAR and legacy argument parsing |
+| Determinism | Same output for 1, 2 and 16 threads and across x86_64 and aarch64 |
+
+### Golden files and provenance
+
+`xtask golden` runs each original tool in its pinned container and writes the output next to a manifest: tool version, container digest, exact command line, dataset checksum, date. Small goldens are committed. A scheduled CI job regenerates them and fails on drift. AI-generated expectations are never used as goldens; expected values always come from running the original.
+
+### Real-data matrix
+
+rewrites.bio asks for several organisms, platforms and library preparations, and for empty, single-read and very large inputs. Concrete accessions are chosen in M0-07 (OP-13).
+
+| Axis | Values |
+| --- | --- |
+| Organism and reference size | Ancient human genome; bacterial pathogen (the *M. leprae* file from the Java test suite, *Y. pestis*); large plant genome (barley, the case in eager #173); mitochondrial capture; metagenome with many references; modern sample without damage |
+| Library | Double-stranded non-UDG, UDG-half, full UDG; single-stranded non-UDG and UDG |
+| Reads | Merged pairs, unmerged pairs, single-end |
+| Platform | Illumina four-colour and two-colour chemistry; one non-Illumina dataset if a suitable public one exists |
+| Mapper | bwa aln, bwa mem (soft clips), bowtie2 end-to-end and local, MALT-derived SAM (MD without `0` separators), strobealign (PMDtools #15), mapAD, circularmapper |
+| Format | SAM, BAM, CRAM 3.0, CRAM 3.1; with and without MD; `=`/`X` CIGAR operators; `N` operators; hard clips; IUPAC codes in read, MD and reference; soft-masked reference; with and without read groups |
+| Edge cases | Header only; no mapped reads; one read; reads shorter than the window; reads longer than 100 bases; more than 2^31 records (replicated real data, the case in eager #942); header sequences missing from the FASTA (#1127); reference length mismatch (DamageProfiler #62); reference names with commas (#39) or containing `ref`; truncated file; unsorted input; a million contigs |
+
+### How the originals were tested
+
+- DamageProfiler ships a 13-read BAM without indels, clips or unmapped reads, and unit tests for Hamming distance and species-list parsing only. The paper reports a simulated dataset that reproduced the expected pattern, tests across common mappers, and a metagenomic use case. The supplement with the details could not be retrieved (M0-09).
+- mapDamage 2.2.3 ships a 9-record BAM and two tests: `dnacomp.txt` content and a byte comparison of rescaled reads. Both fixtures are reused here.
+- PMDtools ships no tests.
+
+The differential suite therefore goes well beyond what any of the originals tested, and section 6 defines what agreement means where the originals have no tests.
+
+### Continuous integration
+
+Every pull request: format, clippy with warnings as errors, nextest on Linux x86_64, Linux aarch64 and macOS arm64, small goldens, `cargo-deny`, coverage. Nightly: differential tests on medium data and a small benchmark with a regression threshold. Large data and the full benchmark run on demand.
+
+## 11. Benchmark strategy
+
+Benchmarking is its own work package (M7). A small benchmark against DamageProfiler 1.1 starts in M1 so regressions are visible from the first working version.
+
+### Tools and tasks
+
+Tools do different things, so they are compared per task, each against the tools that perform that task.
+
+| Task | Tools |
+| --- | --- |
+| T1 Damage profile, tables only | damageprofiler-rs, DamageProfiler 1.1 and 0.4.9, mapDamage 2.2.3 `--no-stats --no-plot`, PMDtools `--deamination`, bam2prof, pmdshodh `damage`, metaDMG `getdamage` |
+| T2 Default run as users invoke it, with plots | damageprofiler-rs, DamageProfiler 1.1, mapDamage 2.2.3 `--no-stats` |
+| T3 Per-reference profiles on a metagenome | damageprofiler-rs, DamageProfiler `-sf`, mapDamage 2.2.3, bam2prof `-meta`, metaDMG local mode, PyDamage `analyze` |
+| T4 Model estimation | damageprofiler-rs `fit`, mapDamage 2.2.3 with statistics, ngsBriggs, metaDMG `dfit`, PyDamage |
+| T5 Rescaling | damageprofiler-rs `rescale`, mapDamage 2.2.3 `--rescale` |
+| T6 PMD scoring and filtering | damageprofiler-rs `score`, PMDtools 0.60 in the eager pipe (`samtools calmd`, PMDtools, `samtools view`), pmdshodh `filter`, metaDMG `pmd` |
+| T7 Trimming and masking | damageprofiler-rs `trim`, bamUtil trimBam, pmd-mask |
+
+### Fairness rules
+
+- Every tool runs from a container pinned by digest, on the same machine and storage, with the same input file.
+- The headline comparison is single-threaded, because every original is single-threaded. Multithreaded results are a separate series.
+- Settings are matched as closely as each tool allows: same window, same read filters, no downsampling. Where settings cannot be matched, the difference is stated next to the result.
+- Preprocessing a tool needs is counted: `samtools calmd` and the SAM pipes for PMDtools, index creation where required. Results are given with and without it.
+- The JVM gets enough heap to finish, and its start-up time is included. Runs that fail with the Bioconda default heap of 1 GB are reported as such.
+- The paper timed only substitution counting and output generation, on five files of different sizes and references, with a 48 hour limit. T1 reproduces that design; T2 adds the run users actually perform.
+- Every benchmark run also compares outputs, so no speed figure is reported for a run whose result differs.
+
+### Measurements
+
+| Item | Method |
+| --- | --- |
+| Wall time, CPU time | `hyperfine`, one warm-up, at least five runs; three for runs over 30 minutes; one for runs that reach the time limit |
+| Peak memory | GNU `time -v`, maximum resident set size |
+| Size scaling | Subsamples of one dataset: 1, 10 and 100 million reads, and the full file |
+| Thread scaling | 1, 2, 4, 8, 16 threads |
+| Data-type variation | Small bacterial reference, human genome, large plant genome, metagenome with many references; BAM and CRAM |
+| Cache state | Warm page cache for the headline; one cold run reported separately |
+| Architecture | Linux x86_64 as primary, Linux aarch64 and macOS arm64 as secondary |
+
+### Reporting
+
+`docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. Canonical numbers come from one named Linux machine (OP-14); the development machine here is an Apple M3 Max with 16 cores and 64 GB, suitable for development runs only.
+
+## 12. Documentation
+
+| Document | Content |
+| --- | --- |
+| README | What it is, install, quick start, credits and citations, AI disclosure, validation status with links to the evidence |
+| Installation | Bioconda, container, release binary, cargo |
+| Tutorials | One per use case: single genome, metagenome with many references, UDG and single-stranded libraries, rescaling, PMD filtering |
+| Command reference | Generated from the `--help` text so it cannot drift, with rendered help screenshots |
+| Output reference | Every file and column, the JSON schema |
+| Migration guides | From DamageProfiler, mapDamage2 and PMDtools: flag-by-flag mapping tables |
+| Methods | Counting conventions, the models, the formulas |
+| Compatibility | Targets, equivalence rules, deviations register, upstream-version policy |
+| Validation report | Datasets, commands, versions, dates, results, known gaps |
+| Benchmarks | As in section 11 |
+| nf-core usage | Using the tool in eager, MultiQC integration |
+| Project files | `CONTRIBUTING.md`, `CHANGELOG.md`, `CREDITS.md`, `CITATION.cff` |
+
+Screenshots are generated by a script from real example outputs: the SVG plots, the HTML report, the MultiQC sections and the terminal help. They are regenerated on release so they match the released version.
+
+## 13. Milestones and issues
+
+Each issue is done when its tests pass and, where a reference tool exists, the differential test against it passes. Proposed versions: 0.1 after M1, 0.2 after M3, 0.3 after M4, 0.4 after M5, 0.5 after M6, 1.0 after M7 and M8 (OP-15).
+
+### M0: decisions and foundations
+
+- [ ] M0-01 Decide the open points in section 14 and record the decisions here
+- [x] M0-02 Licence, `CREDITS.md`, `CITATION.cff`, AI disclosure in the README
+- [x] M0-03 Install the Rust toolchain; workspace scaffold; rustfmt, clippy and `cargo-deny` configuration
+- [x] M0-04 CI for format, lint and tests on Linux x86_64, Linux aarch64, macOS arm64
+- [x] M0-05 Reference-tool harness: containers pinned by digest, `xtask golden`, provenance manifest
+- [ ] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
+- [ ] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets
+- [ ] M0-08 I/O spike: noodles against rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness; decision record
+- [ ] M0-09 Obtain the DamageProfiler paper supplement (datasets, hardware, per-file runtimes)
+- [x] M0-10 `CONTRIBUTING.md`, `CHANGELOG.md`, issue templates, upstream-version policy
+
+### M1: core engine and DamageProfiler 1.1 parity
+
+- [ ] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
+- [ ] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache
+- [ ] M1-03 Count tensor and histograms with integer counters
+- [ ] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
+- [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
+- [ ] M1-06 Writers for the nine text files and `dmgprof.json`
+- [ ] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
+- [ ] M1-08 `profile` command with native behaviour; `docs/deviations.md`
+- [ ] M1-09 Zero-read, header-only and single-read inputs give valid output
+- [ ] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
+- [ ] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
+- [ ] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on
+
+### M2: scale and speed
+
+- [ ] M2-01 Multithreaded decoding and worker pool; thread-count invariance test
+- [ ] M2-02 Bounded memory, tested above 2^31 records
+- [ ] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
+- [ ] M2-04 `--max-reads`, `--subsample`, `--seed`
+- [ ] M2-05 CRAM 3.0 and 3.1 input
+- [ ] M2-06 Region and reference restriction, using the index when present
+- [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks
+- [ ] M2-08 aarch64 build and determinism test across architectures
+
+### M3: plots, report, JSON
+
+- [ ] M3-01 Versioned native JSON with a published JSON Schema
+- [ ] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
+- [ ] M3-03 Legacy plot files under the Java file names, including PDF
+- [ ] M3-04 Self-contained HTML report with a stratum browser
+- [ ] M3-05 `report` command
+- [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
+- [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
+
+### M4: mapDamage2 and PMDtools counting features
+
+- [ ] M4-01 Read filters: flags, MAPQ, base-quality masking, length
+- [ ] M4-02 mapDamage position convention; `misincorporation.txt`, `lgdistribution.txt` and the two freq files in 2.2.3 format; differential tests
+- [ ] M4-03 `dnacomp.txt` with reference flanks; genome composition
+- [ ] M4-04 Library type and UDG treatment that change the counting
+- [ ] M4-05 CpG stratification; PMDtools `--deamination`, `--platypus`, `--first` tables; differential tests
+- [ ] M4-06 Edit distance and percent identity per stratum
+- [ ] M4-07 Unmerged paired-end reads: fragment ends and insert sizes
+- [ ] M4-08 `--mask-bed`
+- [ ] M4-09 Library-type check against the observed pattern
+- [ ] M4-10 Downstream consumers: pmd-mask, gargammel `mapDamage2prof`, MultiQC mapdamage module
+
+### M5: damage models
+
+- [ ] M5-01 Briggs-model likelihood in mapDamage's formulation, HKY85 and Jukes-Cantor
+- [ ] M5-02 Deterministic maximum-likelihood fit with intervals
+- [ ] M5-03 Seeded MCMC with mapDamage-style output files and options
+- [ ] M5-04 Correction-probability table from joint posterior draws
+- [ ] M5-05 Exponential-decay fit per stratum, likelihood-ratio test, q-values across strata
+- [ ] M5-06 Validation: parameter recovery on gargammel simulations; agreement with mapDamage, ngsBriggs, PyDamage, metaDMG
+- [ ] M5-07 Defined behaviour and output when data are insufficient
+
+### M6: read-level operations
+
+- [ ] M6-01 SAM, BAM and CRAM writing with header and `@PG` handling
+- [ ] M6-02 `score`: PMD score, `DS` tag, table, filter; library and CpG modes; `pmdtools-0.60` mode
+- [ ] M6-03 `rescale`: mapDamage algorithm and `MR` tag; byte comparison on mapDamage's fixture and on real data
+- [ ] M6-04 `trim`: mask or soft-clip per end with library presets; frequency-threshold masking
+- [ ] M6-05 Profile, score and write in one pass
+- [ ] M6-06 Differential tests against PMDtools, pmdshodh, bamUtil trimBam, pmd-mask
+
+### M7: benchmark
+
+- [ ] M7-01 Benchmark manifest: datasets, tool versions, container digests, commands per task
+- [ ] M7-02 Harness: hyperfine, GNU time, hardware capture, machine-readable results
+- [ ] M7-03 Dataset preparation: downloads, subsample series, MD tags, CRAM conversion, replicated large file
+- [ ] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
+- [ ] M7-05 Thread, size and architecture scaling
+- [ ] M7-06 Report with charts and raw data in `docs/benchmarks.md`
+- [ ] M7-07 Benchmark regression job in CI
+
+### M8: documentation, packaging, release
+
+- [ ] M8-01 Documentation site with tutorials
+- [ ] M8-02 Generated command reference and help screenshots
+- [ ] M8-03 Output and JSON reference
+- [ ] M8-04 Migration guides for DamageProfiler, mapDamage2, PMDtools
+- [ ] M8-05 Validation report, deviations register, upstream-version policy
+- [ ] M8-06 Screenshot generation for plots, report and MultiQC
+- [ ] M8-07 Release automation: binaries, checksums, crates.io
+- [ ] M8-08 Bioconda recipe and container
+- [ ] M8-09 nf-core module and nf-core/eager integration
+- [ ] M8-10 Release 1.0.0
+
+## 14. Open points
+
+The plan was approved on 2026-12-18 with every recommendation below adopted as the decision. Three points still need input and stay open: **OP-13** (datasets and the paper supplement), **OP-14** (benchmark machine) and **OP-19** (maintainers and outreach). A decision can be reopened by editing its row and noting the date.
+
+| ID | Question | Decision | Blocks |
+| --- | --- | --- | --- |
+| OP-01 | **Licence.** The repository started as MIT. DamageProfiler is GPL-3.0, and this plan reads its source and reproduces its behaviour in detail. rewrites.bio advises caution about whether such a rewrite is a derived work. | **GPL-3.0-or-later**, confirmed 2026-12-18, as dedup-rs does. Checked the same day: DamageProfiler and PMDtools are GPL-3.0, mapDamage is MIT. | M0-02 |
+| OP-02 | **How far does `dp-1.1` mode reproduce bugs?** D-01 (edit distance all zero), D-02 (missing tab) and D-03 (off-by-one statistics shown by MultiQC) are the hard cases. | Reproduce all three, so that `diff -r` against the Java output is empty and adoption is a one-line change that anyone can verify. The `legacy` command defaults to this mode and prints one line naming the active bug reproductions; `--compat fixed` gives corrected files. `profile` is always correct. | M1-05, M1-06 |
+| OP-03 | **Is DamageProfiler 0.4.9 a compatibility target?** eager 2.x pins it; its flags and layout differ from 1.1. | No. Target 1.1 only; benchmark 0.4.9. | M1-07 |
+| OP-04 | **Binary name.** A drop-in needs to answer to `damageprofiler`, which collides with the Java package in Bioconda. | Ship `damageprofiler-rs`; behave as `legacy` when invoked under the name `damageprofiler`; let the nf-core module call `damageprofiler-rs legacy`. No `damageprofiler` file in the Bioconda package. | M1-07, M8-08 |
+| OP-05 | **mapDamage target.** Release 2.2.3 or unreleased master. | 2.2.3. Master's per-library split is available natively through `--by library`. | M4-02 |
+| OP-06 | **PMD scoring and pmdshodh.** Reimplement, depend on it, or leave scoring to it. Also: PMDtools tag 0.60 or master as the byte-level target. | Contact the pmdshodh author first. Implement scoring in the shared engine, since the formula is small and it lets profile and score share one pass, and validate against both PMDtools and pmdshodh. Target the 0.60 tag, which is what Bioconda ships. | M6-02 |
+| OP-07 | **HTS library.** noodles or rust-htslib. | noodles, confirmed or overturned by the spike. | M0-08 |
+| OP-08 | **Native defaults that differ between tools.** Soft clips: do clipped bases shift positions? Read filters: which flags are excluded by default? | Positions count from the molecule end, so clipped bases shift positions but are not themselves counted as matches, mismatches or composition. Exclude unmapped, secondary, supplementary, QC-fail and duplicate reads by default, as mapDamage does. | M1-01, M4-01 |
+| OP-09 | **Unmerged pairs.** Treat the 5' end of each mate as one end of the fragment and take length from the template length? | Yes, in native mode, in M4. Until then, paired reads are handled as DamageProfiler handles them. | M4-07 |
+| OP-10 | **Which models belong in 1.0?** | Both the Briggs fit (needed for rescaling) and the per-stratum exponential fit with a significance test. PyDamage's predicted-accuracy classifier stays out: its coefficients are GPL-3.0 and it needs separate validation. | M5 |
+| OP-11 | **Numeric tolerances** for PMD scores, MCMC summaries and model fits (section 6). | PMD score equal at three decimals. Posterior means within the larger of three Monte Carlo standard errors and 0.005 of the mean over 20 mapDamage runs. Fits within 0.01 absolute of the simulated truth at 100,000 reads. To be revised once real numbers exist. | M5-06, M6-06 |
+| OP-12 | **Plots and GUI.** Same file names and content without pixel identity; no GUI. | Yes to both. The HTML report takes the GUI's role. | M3 |
+| OP-13 | **Datasets.** Which public datasets fill the matrix in section 10, where large files are stored, and whether you can supply the paper's supplement with the five benchmark files. | **Open.** Proposal: reuse the paper's five files so the old and new benchmarks are comparable, add one dataset per library type, and use nf-core/test-datasets for CI-sized files. | M0-07, M0-09 |
+| OP-14 | **Benchmark machine and orchestration.** | **Open** for the machine. Proposal: one named cloud instance type for x86_64 and one for aarch64. Decided: a manifest-driven script, not a workflow manager, so the commands in the report are the commands that ran. | M7 |
+| OP-15 | **Release cadence.** Is 0.1 the drop-in, with 1.0 only after the benchmark? | Yes, as listed in section 13. | all |
+| OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. | M3-07, M8-01 |
+| OP-17 | **Tracking.** Keep the checkboxes here, or mirror milestones and issues to GitHub. | Mirror to GitHub after approval; this file stays the source for scope and decisions. | M0-01 |
+| OP-18 | **Toolchain on this machine.** Rust is not installed; reference tools need Docker images. | Install Rust with rustup; pull the pinned images when M0-05 starts. | M0-03 |
+| OP-19 | **Governance and outreach.** Who is named as maintainer, and whether to inform the DamageProfiler, mapDamage and pmdshodh authors before the first release. | **Open.** Until decided, the repository owner is the only named maintainer and nobody is contacted. | M0-02 |
+
+## 15. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Java number formatting cannot be reproduced in every case | Differential tests over millions of values early in M1; the fallback rule in section 6 |
+| Source-derived findings about the originals are wrong | M0-06 verifies each at runtime before any code depends on it |
+| CRAM 3.1 support in the chosen library is incomplete | M0-08 spike; I/O behind a trait |
+| Scope of three tools plus models delays the drop-in | Tiers; 0.1 contains only M1 |
+| Model fits disagree with mapDamage for reasons in mapDamage (open issues #64, #65) | Compare on simulated truth as well; document each disagreement; report upstream only after manual reproduction |
+| Duplicated effort with pmdshodh | OP-06: contact first |
+| Benchmark seen as unfair | Section 11 rules; commands, containers and raw data published |

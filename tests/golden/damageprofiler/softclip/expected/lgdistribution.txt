@@ -1,0 +1,7 @@
+# table produced by DamageProfiler
+# using mapped file softclip.sam
+# Sample ID: softclip.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	45	2
+-	45	2

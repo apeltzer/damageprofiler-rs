@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file flags.sam
+# Sample ID: flags.sam
+DNA base frequencies Sample
+A	C	G	T
+0.3201320132013201	0.2079207920792079	0.24092409240924093	0.23102310231023102
+
+DNA base frequencies Reference
+A	C	G	T
+0.3201320132013201	0.2079207920792079	0.24092409240924093	0.23102310231023102

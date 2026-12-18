@@ -1,0 +1,5 @@
+tool = "pmdtools"
+description = "PMDtools --version."
+inputs = []
+args = ["--version"]
+keep_streams = true

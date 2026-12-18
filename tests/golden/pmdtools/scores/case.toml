@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMD scores written to the DS tag for every read of the basic fixture, with header. Reads are only printed when a threshold is set, so a threshold far below any score is given."
+inputs = []
+args = ["--header", "--writesamfield", "--threshold=-1000"]
+stdin = "../../../fixtures/basic.sam"
+stdout_file = "scored.sam"

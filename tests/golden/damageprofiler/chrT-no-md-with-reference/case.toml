@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "The same reads without MD and NM tags, indexed reference given with -r."
+inputs = ["../../../fixtures/basic_chrT_no_md.sam", "../../../fixtures/chrT.fa", "../../../fixtures/chrT.fa.fai"]
+args = ["-i", "basic_chrT_no_md.sam", "-o", "out", "-r", "chrT.fa"]
+output_dir = "out"

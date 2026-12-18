@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:gi_no_md.sam
+	Output folder:out

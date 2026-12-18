@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Option -s with the one reference present; shows the output layout in species mode."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-s", "ref1"]
+output_dir = "out"

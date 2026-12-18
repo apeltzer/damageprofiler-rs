@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMD scores for the soft-clip fixture."
+inputs = []
+args = ["--header", "--writesamfield", "--threshold=-1000"]
+stdin = "../../../fixtures/softclip.sam"
+stdout_file = "scored.sam"

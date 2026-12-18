@@ -1,0 +1,2 @@
+SAM/BAM file not found. Please check your file path.
+Input: /work/nope.sam

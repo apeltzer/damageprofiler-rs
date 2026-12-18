@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Insertions of each base and deletions at read offset 10, on both strands; no other mismatch."
+inputs = ["../../../fixtures/indels.sam"]
+args = ["-i", "indels.sam", "-o", "out"]
+output_dir = "out"

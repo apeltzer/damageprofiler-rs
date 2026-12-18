@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "One read per SAM flag of interest, each with a distinct length from 40 to 47, so the length table shows which reads were used."
+inputs = ["../../../fixtures/flags.sam"]
+args = ["-i", "flags.sam", "-o", "out"]
+output_dir = "out"

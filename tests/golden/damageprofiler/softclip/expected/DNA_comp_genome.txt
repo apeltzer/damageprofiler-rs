@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file softclip.sam
+# Sample ID: softclip.sam
+DNA base frequencies Sample
+A	C	G	T
+0.34444444444444444	0.26666666666666666	0.2	0.18888888888888888
+
+DNA base frequencies Reference
+A	C	G	T
+0.325	0.2375	0.225	0.2125

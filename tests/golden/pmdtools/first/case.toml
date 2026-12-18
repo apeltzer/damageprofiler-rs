@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --first on the basic fixture; the tagged release is reported to crash here."
+inputs = []
+args = ["--first"]
+stdin = "../../../fixtures/basic.sam"
+keep_streams = true

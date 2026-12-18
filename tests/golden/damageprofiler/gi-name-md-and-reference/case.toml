@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Reads with MD tags on a reference named gi|...|ref|...|, indexed reference given."
+inputs = ["../../../fixtures/gi.sam", "../../../fixtures/gi.fa", "../../../fixtures/gi.fa.fai"]
+args = ["-i", "gi.sam", "-o", "out", "-r", "gi.fa"]
+output_dir = "out"
+keep_streams = true

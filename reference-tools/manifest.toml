@@ -1,0 +1,47 @@
+# Original tools, pinned. `cargo xtask golden` runs exactly these images.
+#
+# `digest` is what runs; `tag` records where the digest came from. To move a pin,
+# follow docs/upstream-versions.md: a changed output means a new compatibility mode.
+# `ignore` lists file-name suffixes that are not stored as expected output: logs and
+# plots, which carry timestamps and are outside the equivalence rules (PLAN.md, section 6).
+
+[tools.damageprofiler]
+version = "1.1"
+image = "quay.io/biocontainers/damageprofiler"
+tag = "1.1--hdfd78af_2"
+digest = "sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f"
+platform = "linux/amd64"
+command = ["damageprofiler"]
+# DamageProfiler-1.1-java11.jar, sha256 009a5d6a638f73ef9b7f9e3cf0182e184a176d8b9e9344d33a850f2b7945a126
+runtime = "OpenJDK 11.0.9.1"
+ignore = [".log", ".pdf", ".svg"]
+
+[tools.mapdamage]
+version = "2.2.3"
+image = "quay.io/biocontainers/mapdamage2"
+tag = "2.2.3--py312h4711d71_0"
+digest = "sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742"
+platform = "linux/amd64"
+command = ["mapDamage"]
+runtime = "Python 3.12.11, R 4.4.2"
+ignore = [".pdf", "Runtime_log.txt"]
+
+[tools.pmdtools]
+version = "0.60"
+image = "quay.io/biocontainers/pmdtools"
+tag = "0.60--hdfd78af_5"
+digest = "sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa"
+platform = "linux/amd64"
+command = ["pmdtools"]
+# pmdtools.0.60.py, sha256 415dcb39850e4e0ba225b5ce4bcc86b24506a9b3660fd7d0d098305532b0d943
+runtime = "Python 3.9.7"
+ignore = []
+
+[tools.samtools]
+version = "1.25"
+image = "quay.io/biocontainers/samtools"
+tag = "1.25--h9dcdb79_0"
+digest = "sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1"
+platform = "linux/amd64"
+command = ["samtools"]
+ignore = []

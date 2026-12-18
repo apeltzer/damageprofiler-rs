@@ -1,0 +1,37 @@
+{
+  "description": "Option -l 200.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "basic.sam",
+    "-o",
+    "out",
+    "-l",
+    "200"
+  ],
+  "inputs_sha256": {
+    "basic.sam": "b5963ed2ada58e696f10e953b2fb66d436c824c584ba94c5fc69962b48648a71"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "DNA_composition_sample.txt",
+    "DamageProfiler.log",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "DNA_composition_sample.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T18:13:31Z"
+}

@@ -1,0 +1,6 @@
+# table produced by DamageProfiler
+# using mapped file gi.sam
+# Sample ID: gi.sam
+# Std: strand of reads
+Std	Length	Occurrences
+-	45	4

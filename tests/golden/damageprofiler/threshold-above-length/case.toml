@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Option -t 120 with the default -l 100."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out", "-t", "120"]
+output_dir = "out"

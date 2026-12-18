@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Default run on 60 single-end reads without indels or clips, both strands, MD tags present, no reference."
+inputs = ["../../../fixtures/basic.sam"]
+args = ["-i", "basic.sam", "-o", "out"]
+output_dir = "out"
