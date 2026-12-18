@@ -1,0 +1,5 @@
+tool = "java11"
+description = "How the JDK of the DamageProfiler container formats doubles: Double.toString, String.format(\"%.6f\") and BigDecimal.valueOf().toPlainString()."
+inputs = ["../../../fixtures/java/Format.java", "../../../fixtures/java/doubles.txt"]
+args = ["Format.java", "doubles.txt"]
+stdout_file = "formatted.tsv"

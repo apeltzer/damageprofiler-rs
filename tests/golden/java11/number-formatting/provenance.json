@@ -1,0 +1,23 @@
+{
+  "description": "How the JDK of the DamageProfiler container formats doubles: Double.toString, String.format(\"%.6f\") and BigDecimal.valueOf().toPlainString().",
+  "tool": "java11",
+  "tool_version": "11.0.9.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "java",
+    "Format.java",
+    "doubles.txt"
+  ],
+  "inputs_sha256": {
+    "Format.java": "aa6ed878952b540b66114a363715939e9e5f6ddc3eeaa233fae42258b77722d4",
+    "doubles.txt": "70d55295f703a3a83f0a3a21bb8dffd124d4753abeae40441d26f8cde52eeee8"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "formatted.tsv"
+  ],
+  "generated_utc": "2026-12-18T21:26:48Z"
+}
