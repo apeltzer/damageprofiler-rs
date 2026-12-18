@@ -1,0 +1,3 @@
+#Edit distances for file:single_fwd.sam
+Edit distance	Occurrences
+1.0	0

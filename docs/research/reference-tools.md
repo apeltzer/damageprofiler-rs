@@ -479,6 +479,9 @@ The Java runtime is older than JDK 19, so `Double.toString` in the target is the
 | Only the unmapped flag is filtered | Confirmed: secondary, QC-fail, duplicate, supplementary and both paired reads are used; only the unmapped read is missing | `damageprofiler/flags` |
 | `-only_merged` keeps reads named `M_*` | Confirmed: lengths 40, 45, 50 are used; 55 and 60 are not | `damageprofiler/only-merged` |
 | `Chr` column is empty with more than one reference | Confirmed; with one reference it holds the name | `damageprofiler/two-refs-default`, `damageprofiler/basic` |
+| A file with a header and no reads, or with unmapped reads only | `NullPointerException` at `StartCalculations.java:208`, exit code 1, no file | `damageprofiler/header-only`, `damageprofiler/only-unmapped` |
+| One read | Works, on either strand: all ten files, standard deviation `0.0` | `damageprofiler/single-read-forward`, `damageprofiler/single-read-reverse` |
+| Reads shorter than `-t` | Works: positions that no read reaches have 0 in the count tables and `0.0` in the frequency tables and in `dmgprof.json` | `damageprofiler/short-reads` |
 | `-s` and `-sf` together | `-sf` is used, `-s` ignored | `damageprofiler/species-file-and-list` |
 | `-s a,b` | One directory per name; the order of the names changes no file | `damageprofiler/species-list` |
 | Species names are matched whole | Confirmed: with references `ref1` and `ref10`, `-s ref1` counts the six reads on `ref1` only | `damageprofiler/species-name-is-prefix` |

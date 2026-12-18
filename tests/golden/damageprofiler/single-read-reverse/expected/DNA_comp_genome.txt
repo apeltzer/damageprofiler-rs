@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file single_rev.sam
+# Sample ID: single_rev.sam
+DNA base frequencies Sample
+A	C	G	T
+0.3157894736842105	0.21052631578947367	0.18421052631578946	0.2894736842105263
+
+DNA base frequencies Reference
+A	C	G	T
+0.34210526315789475	0.18421052631578946	0.18421052631578946	0.2894736842105263

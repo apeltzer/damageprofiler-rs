@@ -90,4 +90,4 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 
 ## Exit codes
 
-0 on success, also when no read was counted; 1 for an error on the command line; 2 for an error in the input.
+0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input, which includes a file without a single byte.

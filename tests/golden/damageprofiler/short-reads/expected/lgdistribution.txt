@@ -1,0 +1,9 @@
+# table produced by DamageProfiler
+# using mapped file short_reads.sam
+# Sample ID: short_reads.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	12	1
++	15	1
++	20	1
+-	18	1

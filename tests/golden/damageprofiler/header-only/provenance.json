@@ -1,0 +1,27 @@
+{
+  "description": "A SAM file with a header and no reads.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "header_only.sam",
+    "-o",
+    "out"
+  ],
+  "inputs_sha256": {
+    "header_only.sam": "d78b2a9470b3233da750799bd65c94d0a7d3d2d61764a4202c1ec674f0848010"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "DamageProfiler.log"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-18T22:36:08Z"
+}

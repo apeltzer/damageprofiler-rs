@@ -1,0 +1,6 @@
+# table produced by DamageProfiler
+# using mapped file single_fwd.sam
+# Sample ID: single_fwd.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	42	1

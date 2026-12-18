@@ -1,0 +1,4 @@
+#Edit distances for file:short_reads.sam
+Edit distance	Occurrences
+0.0	0
+1.0	0

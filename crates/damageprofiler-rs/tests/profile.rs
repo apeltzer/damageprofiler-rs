@@ -777,43 +777,166 @@ fn summary_file() {
     close(&length["max"], lengths[59]);
 }
 
-/// A file with a header and no reads gives tables without rows and exit code 0.
+/// D-11. Nothing to count: a file with a header and no reads, as SAM and as
+/// BAM, and a file whose reads are all unmapped. The tables have their header
+/// line and no counts, the summary file says so, and the exit code is 0.
 #[test]
 fn no_reads() {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("profile")
-        .join("_header-only");
-    fs::create_dir_all(&directory).expect("directory");
-    let input = directory.join("header_only.sam");
-    fs::write(&input, "@HD\tVN:1.6\tSO:unsorted\n@SQ\tSN:ref1\tLN:400\n").expect("input");
-    let out = directory.join("out");
-    let output = Command::cargo_bin("damageprofiler-rs")
-        .expect("binary built")
-        .args(["profile", "-i"])
-        .arg(&input)
-        .arg("-o")
-        .arg(&out)
-        .output()
-        .expect("the command runs");
-    let run = Run {
-        output,
-        directory: out,
-    };
+    for (input, records) in [
+        ("header_only.sam", 0),
+        ("bam/header_only.bam", 0),
+        ("only_unmapped.sam", 2),
+    ] {
+        let run = profile(&format!("no-reads-{}", input.replace('/', "-")), input, &[]);
+        assert!(run.output.status.success(), "{input}: {}", run.stderr());
+        assert!(run.stderr().contains("no reads to count"), "{input}");
+        let json = run.json();
+        assert_eq!(json["reads"]["records"], records, "{input}");
+        assert_eq!(json["reads"]["used"], 0, "{input}");
+        assert_eq!(json["reads"]["filtered"]["unmapped"], records, "{input}");
+        let stratum = &json["strata"][0];
+        assert_eq!(stratum["reads"], 0, "{input}");
+        assert!(stratum["length"].is_null(), "{input}");
+        for end in ["5p", "3p"] {
+            for curve in ["C>T", "G>A"] {
+                let values = stratum["damage"][end][curve].as_array().expect("a curve");
+                assert_eq!(values.len(), 25, "{input}");
+                assert!(values.iter().all(serde_json::Value::is_null), "{input}");
+            }
+        }
+        for table in ["counts.tsv", "lengths.tsv", "edit_distance.tsv"] {
+            assert!(run.table(table).is_empty(), "{input} {table}");
+        }
+        let frequencies = run.table("frequencies.tsv");
+        assert_eq!(frequencies.len(), 50, "{input}");
+        assert!(
+            frequencies
+                .iter()
+                .all(|row| row["C>T"] == "NA" && row["C"] == "0"),
+            "{input}"
+        );
+        let composition = run.table("composition.tsv");
+        assert_eq!(composition.len(), 100, "{input}");
+        assert!(
+            composition.iter().all(|row| ["A", "C", "G", "T", "N"]
+                .iter()
+                .all(|base| row[*base] == "0")),
+            "{input}"
+        );
+    }
+}
+
+/// One read. Forward: 42 bases with a C>T at its first base. Reverse: 38 bases
+/// with a mismatch at the 5' end of the molecule. The statistics of one length
+/// are that length, with a standard deviation of 0.
+#[test]
+fn a_single_read() {
+    for (input, strand, length) in [
+        ("single_fwd.sam", "+", 42.0),
+        ("single_rev.sam", "-", 38.0),
+        ("bam/single_fwd.bam", "+", 42.0),
+    ] {
+        let run = profile(
+            &format!("single-{}", input.replace('/', "-")),
+            input,
+            &["--window", "50"],
+        );
+        assert!(run.output.status.success(), "{input}: {}", run.stderr());
+        let json = run.json();
+        assert_eq!(json["reads"]["used"], 1, "{input}");
+        let statistics = &json["strata"][0]["length"];
+        for key in ["mean", "median", "min", "max"] {
+            assert_eq!(statistics[key].as_f64(), Some(length), "{input} {key}");
+        }
+        assert_eq!(statistics["std_dev"].as_f64(), Some(0.0), "{input}");
+        let lengths = run.table("lengths.tsv");
+        assert_eq!(lengths.len(), 1, "{input}");
+        assert_eq!(lengths[0]["strand"], strand, "{input}");
+        let distances = run.table("edit_distance.tsv");
+        assert_eq!(
+            (
+                distances[0]["edit_distance"].as_str(),
+                distances[0]["count"].as_str()
+            ),
+            ("1", "1"),
+            "{input}"
+        );
+
+        // Every position of the read holds one base and no position beyond it.
+        let total: u64 = run.count(|row| row["end"] == "5p");
+        assert_eq!(total as f64, length, "{input}");
+        assert_eq!(
+            run.count(|row| row["position"].parse::<f64>().expect("a position") > length),
+            0,
+            "{input}"
+        );
+        // One mismatch, at position 1 of the 5' end.
+        let mismatches = run
+            .table("counts.tsv")
+            .into_iter()
+            .filter(|row| row["reference"] != row["read"] && row["end"] == "5p")
+            .collect::<Vec<_>>();
+        assert_eq!(mismatches.len(), 1, "{input}");
+        assert_eq!(mismatches[0]["position"], "1", "{input}");
+        assert_eq!(mismatches[0]["strand"], strand, "{input}");
+    }
+    // The forward read's mismatch is the C>T that damage makes.
+    let run = profile("single-curve", "single_fwd.sam", &[]);
+    let frequencies = run.table("frequencies.tsv");
+    assert_eq!(frequencies[0]["C>T"], "1");
+    assert_eq!(
+        run.json()["strata"][0]["damage"]["5p"]["C>T"][0].as_f64(),
+        Some(1.0)
+    );
+}
+
+/// Four reads of 12, 15, 20 and 18 bases with a window of 25 positions: the
+/// positions that no read reaches are in the tables with zeros and `NA`.
+#[test]
+fn reads_shorter_than_the_window() {
+    let run = profile("short", "short_reads.sam", &[]);
     assert!(run.output.status.success(), "{}", run.stderr());
-    assert!(run.stderr().contains("no reads to count"));
-    let json = run.json();
-    assert_eq!(json["reads"]["records"], 0);
-    assert!(json["strata"][0]["length"].is_null());
-    assert!(json["strata"][0]["damage"]["5p"]["C>T"][0].is_null());
-    assert!(run.table("counts.tsv").is_empty());
-    assert!(run.table("lengths.tsv").is_empty());
+    let composition = run.table("composition.tsv");
+    let bases = |end: &str, position: u32| -> u64 {
+        composition
+            .iter()
+            .filter(|row| row["end"] == end && row["position"] == position.to_string())
+            .flat_map(|row| {
+                ["A", "C", "G", "T", "N"].map(|base| row[base].parse::<u64>().expect("a count"))
+            })
+            .sum()
+    };
+    for end in ["5p", "3p"] {
+        for (position, reads) in [
+            (1, 4),
+            (12, 4),
+            (13, 3),
+            (15, 3),
+            (16, 2),
+            (18, 2),
+            (19, 1),
+            (20, 1),
+            (21, 0),
+            (25, 0),
+        ] {
+            assert_eq!(bases(end, position), reads, "{end} {position}");
+        }
+    }
     let frequencies = run.table("frequencies.tsv");
     assert_eq!(frequencies.len(), 50);
-    assert!(
-        frequencies
-            .iter()
-            .all(|row| row["C>T"] == "NA" && row["C"] == "0")
-    );
+    for row in frequencies
+        .iter()
+        .filter(|row| row["position"].parse::<u32>().expect("a position") > 20)
+    {
+        assert!(
+            ["A", "C", "G", "T"].iter().all(|base| row[*base] == "0"),
+            "{row:?}"
+        );
+        assert_eq!(row["C>T"], "NA", "{row:?}");
+    }
+    let curve = &run.json()["strata"][0]["damage"]["5p"]["C>T"];
+    assert!(curve[24].is_null());
+    assert!(curve[0].is_number());
 }
 
 /// Errors on the command line are exit code 1, errors in the input exit code 2.

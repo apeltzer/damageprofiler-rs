@@ -7,6 +7,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p bam
-for name in flags indels softclip two_refs md_shapes; do
+for name in flags indels softclip two_refs md_shapes header_only single_fwd; do
     samtools view --no-PG -b -o "bam/${name}.bam" "${name}.sam"
 done
