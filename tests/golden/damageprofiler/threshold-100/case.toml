@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "As many positions in the frequency tables as are counted (-t 100)."
+inputs = ["../../../fixtures/indels.sam"]
+args = ["-i", "indels.sam", "-o", "out", "-t", "100"]
+output_dir = "out"

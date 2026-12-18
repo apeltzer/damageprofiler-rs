@@ -1,0 +1,7 @@
+# table produced by DamageProfiler
+# using mapped file data/run 1/it's=a&b.sam
+# Sample ID: it's=a&b.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	40	6
+-	45	4

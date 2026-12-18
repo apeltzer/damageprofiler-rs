@@ -1,0 +1,5 @@
+# table produced by DamageProfiler
+# using mapped file no_md_all_skipped.sam
+# Sample ID: no_md_all_skipped.sam
+# Std: strand of reads
+Std	Length	Occurrences

@@ -1,0 +1,55 @@
+{
+  "description": "As many positions in the frequency tables as are counted (-t 100).",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "indels.sam",
+    "-o",
+    "out",
+    "-t",
+    "100"
+  ],
+  "inputs_sha256": {
+    "indels.sam": "0dd44a95f469dd14380279e0bdbdd2d602103d11bccba528093a23a4e700fc96"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "DamagePlot.pdf",
+    "DamagePlot_five_prime.svg",
+    "DamagePlot_three_prime.svg",
+    "DamageProfiler.log",
+    "Length_plot.pdf",
+    "Length_plot_combined_data.svg",
+    "Length_plot_forward_reverse_separated.svg",
+    "dmgprof.json",
+    "editDistance.txt",
+    "edit_distance.pdf",
+    "edit_distance.svg",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "dmgprof.json",
+    "editDistance.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T21:49:24Z"
+}

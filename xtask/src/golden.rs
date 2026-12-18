@@ -56,6 +56,9 @@ struct Case {
     /// Input files, relative to the case directory; copied into the working directory by name.
     #[serde(default)]
     inputs: Vec<String>,
+    /// Input files copied under another name, which may contain directories.
+    #[serde(default)]
+    renamed_inputs: Vec<RenamedInput>,
     /// Input file fed to standard input.
     stdin: Option<String>,
     /// Directory, relative to the working directory, whose files are the result.
@@ -65,6 +68,15 @@ struct Case {
     /// Store standard output and standard error as `_stdout.txt` and `_stderr.txt`.
     #[serde(default)]
     keep_streams: bool,
+}
+
+/// An input file and the path it gets in the working directory.
+#[derive(Deserialize)]
+struct RenamedInput {
+    /// The file, relative to the case directory.
+    file: String,
+    /// Its path in the working directory.
+    name: String,
 }
 
 /// What is written to `provenance.json`.
@@ -182,6 +194,21 @@ fn run_case(root: &Path, dir: &Path, name: &str, case: &Case, tool: &Tool) -> Re
         let bytes = fs::read(&source).with_context(|| format!("reading input {input}"))?;
         inputs_sha256.insert(file_name.clone(), hex(&Sha256::digest(&bytes)));
         fs::write(work.join(&file_name), bytes)?;
+    }
+    for input in &case.renamed_inputs {
+        let bytes = fs::read(dir.join(&input.file))
+            .with_context(|| format!("reading input {}", input.file))?;
+        let target = work.join(&input.name);
+        ensure!(
+            target.starts_with(&work) && !input.name.split('/').any(|part| part == ".."),
+            "input name `{}` leaves the working directory",
+            input.name
+        );
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        inputs_sha256.insert(input.name.clone(), hex(&Sha256::digest(&bytes)));
+        fs::write(target, bytes)?;
     }
 
     let image = format!("{}@{}", tool.image, tool.digest);

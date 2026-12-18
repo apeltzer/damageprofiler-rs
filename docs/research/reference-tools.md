@@ -136,6 +136,15 @@ Header used by most files:
 | `edit_distance.pdf`, `edit_distance.svg` | |
 | `DamageProfiler.log` | Always in `<o>/`, appended across runs |
 
+What M1-06 found when writing these files from the counters and comparing them byte for byte with the Java tool's (`tests/legacy_files_against_java.rs`, 19 cases):
+
+- The `Chr` column is the reference name if all reads that passed the filters are on one reference sequence, and empty otherwise. Reads that are skipped later still count for this, and for whether `misincorporation.txt` gets rows at all.
+- `-t` sets the number of rows of the four frequency files and the length of `dmg_5p` and `dmg_3p`; the count tables always have 100 positions. `-sslib` changes none of the text files.
+- The headers carry the `-i` argument as given, with its directories. The sample name is its last component.
+- `editDistance.txt`: the distances go through a `HashSet<Integer>` sized for the number of reads into a `HashMap<Double, Integer>`, and the rows come in that map's order. `Double` keys of small whole numbers share few hash slots, so the order is neither ascending nor that of the input: `32.0, 33.0, 34.0, 38.0, 20.0, 10.0` in one recorded list (`tests/golden/java11/edit-distance-order`, 457 lists).
+- `dmgprof.json`: Gson 2.2.2 with pretty printing. Top-level keys come in the order `metadata, lendist_fw, dmg_5p, summary_stats, dmg_3p, lendist_rv`; `metadata` holds `tool_name, version, sample_name`; `summary_stats` holds `std, median, mean_readlength`. The length maps are filled in ascending order and printed in hash-map order. Gson escapes `<`, `>`, `&`, `=` and `'` in strings: the sample `it's=a&b.sam` is written `it\u0027s\u003da\u0026b.sam`. The file does not end with a line feed.
+- When every read is skipped, the base frequencies in `DNA_comp_genome.txt` are `NaN`, and Gson refuses to write `NaN` summary statistics: the run ends with exit code 1 after eight files, without `dmgprof.json` and `editDistance.txt` (`damageprofiler/all-reads-skipped`).
+
 ### What MultiQC reads
 
 Module `damageprofiler`, files matching `*dmgprof.json`. All keys are required:

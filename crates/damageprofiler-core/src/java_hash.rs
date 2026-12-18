@@ -10,7 +10,8 @@
 //! The order follows from how the map is laid out, which its documentation and
 //! behaviour show:
 //!
-//! * The table has a power-of-two number of slots, 16 at first. A key goes to
+//! * The table has a power-of-two number of slots, 16 at first unless a
+//!   capacity was asked for. A key goes to
 //!   the slot given by the low bits of `h ^ (h >>> 16)`, `h` being its
 //!   `hashCode()`.
 //! * Keys that share a slot are kept in the order in which they were inserted.
@@ -39,6 +40,24 @@ pub fn integer_hash_code(value: i32) -> i32 {
     value
 }
 
+/// `Double.hashCode()`: the two halves of the bit pattern, combined by exclusive or.
+pub fn double_hash_code(value: f64) -> i32 {
+    // Java takes the bits of one canonical NaN for every NaN.
+    let bits = if value.is_nan() {
+        0x7ff8_0000_0000_0000
+    } else {
+        value.to_bits()
+    };
+    (bits ^ (bits >> 32)) as u32 as i32
+}
+
+/// `String.hashCode()`: `s[0]·31^(n-1) + … + s[n-1]` over the UTF-16 code units.
+pub fn string_hash_code(value: &str) -> i32 {
+    value.encode_utf16().fold(0i32, |hash, unit| {
+        hash.wrapping_mul(31).wrapping_add(i32::from(unit))
+    })
+}
+
 /// The keys of a `java.util.HashMap`, laid out as Java lays them out.
 ///
 /// Only the keys are kept: values do not influence the order.
@@ -47,6 +66,8 @@ pub struct JavaHashMap<K> {
     /// The slots, each with its keys and their spread hashes in insertion order.
     /// Empty until the first key arrives.
     slots: Vec<Vec<(u32, K)>>,
+    /// Slots the table gets when the first key arrives.
+    first_slots: usize,
     len: usize,
     tree: bool,
 }
@@ -55,6 +76,7 @@ impl<K> Default for JavaHashMap<K> {
     fn default() -> Self {
         Self {
             slots: Vec::new(),
+            first_slots: INITIAL_SLOTS,
             len: 0,
             tree: false,
         }
@@ -65,6 +87,24 @@ impl<K: PartialEq> JavaHashMap<K> {
     /// An empty map, as `new HashMap<>()` makes it.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty map, as `new HashMap<>(initial_capacity)` makes it: the table
+    /// starts with the next power of two of slots.
+    pub fn with_capacity(initial_capacity: usize) -> Self {
+        Self {
+            first_slots: initial_capacity.max(1).next_power_of_two(),
+            ..Self::default()
+        }
+    }
+
+    /// An empty set, as `new HashSet<>(collection)` makes it before it adds
+    /// the `size` elements of the collection: with room for all of them, also
+    /// when many are equal.
+    pub fn for_set_of(size: usize) -> Self {
+        // Java computes this in single precision: (int) (size / .75f) + 1.
+        let room = (size as f32 / 0.75f32) as usize + 1;
+        Self::with_capacity(room.max(INITIAL_SLOTS))
     }
 
     /// Number of keys.
@@ -84,7 +124,7 @@ impl<K: PartialEq> JavaHashMap<K> {
         let hash_code = hash_code as u32;
         let hash = hash_code ^ (hash_code >> 16);
         if self.slots.is_empty() {
-            self.slots.resize_with(INITIAL_SLOTS, Vec::new);
+            self.slots.resize_with(self.first_slots, Vec::new);
         }
         let index = hash as usize & (self.slots.len() - 1);
         let slot = &mut self.slots[index];
@@ -101,7 +141,7 @@ impl<K: PartialEq> JavaHashMap<K> {
             }
         }
         self.len += 1;
-        if self.len > self.slots.len() / 4 * 3 {
+        if self.len > self.slots.len() * 3 / 4 {
             self.double();
         }
         true

@@ -1,0 +1,23 @@
+{
+  "description": "The rows of editDistance.txt as the code of DamageProfiler 1.1 produces them: the order of a HashMap with Double keys filled from a HashSet of the distances, and the occurrences it finds.",
+  "tool": "java11",
+  "tool_version": "11.0.9.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "java",
+    "EditDistances.java",
+    "edit_distances.txt"
+  ],
+  "inputs_sha256": {
+    "EditDistances.java": "1e5aba8ecc2d674d95175dc3b5e369c9e0aa199d18261af003e37781cc6e2961",
+    "edit_distances.txt": "53687f6d41484e64270331f8b693cf80d1d8b676cd9afd856ac7e592bcb006c0"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "rows.tsv"
+  ],
+  "generated_utc": "2026-12-18T21:46:12Z"
+}

@@ -1,0 +1,3 @@
+#Edit distances for file:data/run 1/it's=a&b.sam
+Edit distance	Occurrences
+1.0	0

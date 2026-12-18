@@ -167,7 +167,7 @@ Every place where native behaviour differs from an original is recorded in `docs
 | D-08 | Only unmapped reads filtered | OP-08 | Yes |
 | D-09 | `DNA_comp_genome.txt` is computed from read windows, not from the genome | Real genome composition in a separate file | Yes |
 | D-10 | `-sslib` cosmetic | Library type changes the counting | Yes |
-| D-11 | Crash or no output on zero reads; exit 0 on missing input | Zero-filled output; non-zero exit on real errors | No, never reproduced |
+| D-11 | Crash or no output on zero reads; exit 0 on missing input. When every read is skipped for want of a usable reference, eight files are written, `dmgprof.json` and `editDistance.txt` are missing, and the exit code is 1 | Zero-filled output; non-zero exit on real errors | No, never reproduced |
 | D-12 | Input type by file extension; no stdin | Content detection; stdin | No, never reproduced |
 | D-13 | Mirrored indel curves on the 3' plot | Correct orientation | No, never reproduced |
 | D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
@@ -465,7 +465,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-03 Count tensor and histograms with integer counters
 - [x] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [x] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
-- [ ] M1-06 Writers for the nine text files and `dmgprof.json`
+- [x] M1-06 Writers for the nine text files and `dmgprof.json`
 - [ ] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
 - [ ] M1-08 `profile` command with native behaviour; `docs/deviations.md`
 - [ ] M1-09 Zero-read, header-only and single-read inputs give valid output
