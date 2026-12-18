@@ -30,6 +30,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 | --- | --- | --- |
 | [noodles](https://github.com/zaeleus/noodles) by Michael Macias and contributors | Reads SAM, BAM, BGZF and indexed FASTA | MIT |
 | [htsjdk](https://github.com/samtools/htsjdk) by the Broad Institute and contributors | Not a dependency. DamageProfiler 1.1 takes its reference bases from htsjdk 2.22.0, so the rules of `SequenceUtil.makeReferenceFromAlignment` and `SequenceUtil.calculateMdAndNmTags` are reimplemented in `crates/damageprofiler-core/src/md.rs` to give the same numbers | MIT |
+| [Apache Commons Math](https://commons.apache.org/proper/commons-math/) by the Apache Software Foundation | Not a dependency. DamageProfiler 1.1 computes its summary statistics with commons-math3 3.5, so the formulas of its `Mean`, `Variance` and `Percentile` classes are reimplemented in `crates/damageprofiler-core/src/statistics.rs` to give the same numbers | Apache-2.0 |
 
 ## Tools used for testing and benchmarking
 

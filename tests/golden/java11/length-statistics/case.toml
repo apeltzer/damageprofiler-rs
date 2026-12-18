@@ -1,0 +1,5 @@
+tool = "java11"
+description = "Mean, standard deviation and median of read lengths as the code of DamageProfiler 1.1 computes them with commons-math3 3.5, and the iteration order of its HashMap of lengths."
+inputs = ["../../../fixtures/java/LengthStatistics.java", "../../../fixtures/java/lengths.txt"]
+args = ["-cp", "/usr/local/share/damageprofiler-1.1-2/DamageProfiler-1.1-java11.jar", "LengthStatistics.java", "lengths.txt"]
+stdout_file = "statistics.tsv"

@@ -29,17 +29,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use damageprofiler_core::counts::{End, Symbol};
+use damageprofiler_core::histogram::Histogram;
+use damageprofiler_core::java_format::double_to_string;
 use damageprofiler_core::md::MdError;
 use damageprofiler_core::record::{Record, Strand};
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::resolve::{Origin, ReferenceResolver, ResolveError};
 use damageprofiler_core::source::{AlignmentFile, RecordSource};
+use damageprofiler_core::statistics::{FirstSeen, Summary, dp11_summary};
 use damageprofiler_core::tally::{Accumulator, Tally};
 use damageprofiler_core::view::{AlignmentView, Dp11View};
 
 /// What happened to the reads of one input.
 struct Run {
     tally: Tally,
+    /// The order in which read lengths first appeared.
+    first_seen: FirstSeen,
     /// Reads whose reference had to be computed after their own `MD` tag failed,
     /// or for which the computed one failed: the Java tool announces both.
     recomputed: Vec<String>,
@@ -68,11 +73,9 @@ fn run(
     let fasta = fasta.map(|name| IndexedFasta::open(fixtures.join(name)).expect("reference opens"));
     let provider = fasta.as_ref().map(|f| f as &dyn ReferenceProvider);
     let mut resolver = ReferenceResolver::new(&header, provider);
-    let mut run = Run {
-        tally: Tally::dp11(),
-        recomputed: Vec::new(),
-        skipped: Vec::new(),
-    };
+    // Two sinks at once: the counters, and the order in which lengths first appear.
+    let mut sinks = (Tally::dp11(), FirstSeen::new());
+    let (mut recomputed, mut skipped) = (Vec::new(), Vec::new());
     // The same reads again, dealt to three tallies as three threads would get them.
     let mut parts = [Tally::dp11(), Tally::dp11(), Tally::dp11()];
     let mut used = 0usize;
@@ -85,10 +88,10 @@ fn run(
         match resolver.htsjdk(&record) {
             Ok((reference, origin)) => {
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                    run.recomputed.push(name);
+                    recomputed.push(name);
                 }
                 Dp11View
-                    .walk(&record, &reference, &mut run.tally)
+                    .walk(&record, &reference, &mut sinks)
                     .expect("fixture record");
                 Dp11View
                     .walk(&record, &reference, &mut parts[used % 3])
@@ -96,12 +99,19 @@ fn run(
                 used += 1;
             }
             Err(ResolveError::Unusable { .. }) => {
-                run.recomputed.push(name.clone());
-                run.skipped.push(name);
+                recomputed.push(name.clone());
+                skipped.push(name);
             }
             Err(error) => return Err((name, error)),
         }
     }
+    let (tally, first_seen) = sinks;
+    let run = Run {
+        tally,
+        first_seen,
+        recomputed,
+        skipped,
+    };
     assert_eq!(run.tally.reads, used as u64);
     let mut merged = run.tally.fresh();
     for part in parts.iter().rev() {
@@ -343,9 +353,40 @@ fn check_counts(
     run
 }
 
+/// `summary_stats` of `dmgprof.json` as the Java tool wrote it: mean, standard
+/// deviation, median.
+fn java_summary(case: &str) -> [String; 3] {
+    let json = fs::read_to_string(golden(case).join("dmgprof.json")).expect("dmgprof.json");
+    let start = json.find("\"summary_stats\": {").expect("summary_stats");
+    let object = &json[start..];
+    let object = &object[..object.find('}').expect("end of summary_stats")];
+    ["mean_readlength", "std", "median"].map(|key| {
+        let key = format!("\"{key}\": ");
+        let at = object
+            .find(&key)
+            .unwrap_or_else(|| panic!("{case}: no {key}"));
+        let value = &object[at + key.len()..];
+        value[..value.find([',', '\n']).unwrap_or(value.len())]
+            .trim()
+            .to_owned()
+    })
+}
+
+/// The summary statistics of the Java tool, from its own way of counting.
+fn check_summary(case: &str, lengths: &[Histogram; 2], first_seen: &FirstSeen) {
+    let summary = dp11_summary(lengths, first_seen);
+    assert!(summary.order_is_known, "{case}");
+    assert_eq!(
+        [summary.mean, summary.std_dev, summary.median].map(double_to_string),
+        java_summary(case),
+        "{case}: mean, standard deviation, median"
+    );
+}
+
 fn check(case: &str, input: &str, fasta: Option<&str>, keep: impl Fn(&Record) -> bool) {
     let run = check_counts(case, input, fasta, keep);
     assert_eq!(lengths(&run.tally), java_lengths(case), "{case}: lengths");
+    check_summary(case, &run.tally.lengths, &run.first_seen);
 }
 
 /// A case in which the Java tool wrote no table and left with exit code 1.
@@ -476,6 +517,53 @@ fn a_read_the_java_tool_counts_twice_is_counted_once() {
     assert_eq!(
         lengths(&run.tally),
         BTreeMap::from([(('+', 22), 1), (('+', 30), 1)])
+    );
+    // The Java tool's summary statistics follow from its own table.
+    let mut java = [Histogram::new(), Histogram::new()];
+    java[0].add_n(22, 2);
+    java[0].add_n(30, 1);
+    check_summary(case, &java, &run.first_seen);
+}
+
+/// Deviation D-03: the Java tool's statistics are not those of the reads. It takes
+/// every length once more than it occurred on each strand.
+#[test]
+fn exact_statistics_are_those_of_the_reads() {
+    let case = "basic";
+    let run = run("basic.sam", None, mapped).expect("every read resolves");
+    let exact = Summary::of(&run.tally.lengths).expect("reads");
+
+    // The same from the Java tool's length table, value by value.
+    let mut values: Vec<f64> = java_lengths(case)
+        .into_iter()
+        .flat_map(|((_, length), count)| std::iter::repeat_n(f64::from(length), count as usize))
+        .collect();
+    values.sort_by(f64::total_cmp);
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    let median = (values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0;
+    assert_eq!(exact.reads, values.len() as u64);
+    assert!((exact.mean - mean).abs() < 1e-12, "{} {mean}", exact.mean);
+    assert!(
+        (exact.std_dev - variance.sqrt()).abs() < 1e-12,
+        "{}",
+        exact.std_dev
+    );
+    assert_eq!(exact.median, median);
+
+    let java = java_summary(case).map(|text| text.parse::<f64>().expect("a number"));
+    assert!(
+        (exact.mean - java[0]).abs() > 0.01,
+        "mean {} {}",
+        exact.mean,
+        java[0]
+    );
+    assert!(
+        (exact.std_dev - java[1]).abs() > 0.01,
+        "std {} {}",
+        exact.std_dev,
+        java[1]
     );
 }
 

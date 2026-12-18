@@ -98,6 +98,17 @@ What that runtime prints was recorded for 1.26 million values, to find the rules
 
 JSON key order is Java hash-map order; observed top-level order: `metadata, lendist_fw, dmg_5p, summary_stats, dmg_3p, lendist_rv`.
 
+### Summary statistics
+
+`OutputGenerator.computeSummaryMetrics` fills a commons-math3 3.5 `DescriptiveStatistics` from the two hash maps of read lengths, forward then reverse, and takes mean, standard deviation and the 50th percentile from it. What M1-05 found by running that code in the container (`tests/golden/java11/length-statistics`, 621 length distributions):
+
+- The loop runs `occurrences + 1` times per length, so every length that occurs on a strand is counted once too often (bug 3 below).
+- The mean is the sum divided by the number of values, plus a correction: the sum of the deviations from that first estimate, divided by the number of values. The variance is the sum of squared deviations from the mean, less the squared sum of deviations divided by n, over n - 1. Both are running floating-point sums over the single values, so their last digits depend on the order of the values.
+- That order is the iteration order of `HashMap<Integer, Integer>`: slot by slot, and within a slot in the order of insertion, which is the order in which the lengths are first seen in the input. Two inputs with the same reads in a different order can therefore give a different last digit.
+- The table has 16 slots at first and doubles when it holds more keys than three quarters of its slots. A ninth key in one slot doubles a table of fewer than 64 slots at once; in a larger table the slot becomes a tree, and the order within it is no longer the order of insertion. `java_hash` does not reproduce the order within a tree and reports such a map as uncertain (deviation D-19). Of the 1,242 recorded maps it reports 102, and for 95 of those the order of insertion is indeed not Java's order. The other 1,140 are reproduced.
+- The median is the value at position (n + 1) / 2 of the sorted values, or half-way between the two neighbours. With no values at all, the three numbers are `NaN`.
+- `summary_stats` in `dmgprof.json` is reproduced to the last digit for the 14 golden cases that `tests/dp11_view_against_java.rs` runs through reader, resolver and view.
+
 ### Output files
 
 Header used by most files:
