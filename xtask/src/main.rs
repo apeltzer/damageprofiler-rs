@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 mod data;
+mod differential;
 mod golden;
 
 /// Developer tasks for damageprofiler-rs.
@@ -23,6 +24,14 @@ enum Task {
         #[arg(long)]
         check: bool,
         /// Only run cases whose path contains this text
+        filter: Option<String>,
+    },
+    /// Run DamageProfiler 1.1 and this tool on the real data of `tests/differential/runs.toml` and compare
+    Differential {
+        /// Write the validation record `tests/differential/record.md` when every run passes
+        #[arg(long)]
+        record: bool,
+        /// Only runs whose name contains this text
         filter: Option<String>,
     },
     /// List, validate or download the datasets named in `data/datasets.toml`
@@ -69,6 +78,9 @@ fn main() -> ExitCode {
     };
     match Cli::parse().task {
         Task::Golden { check, filter } => report(golden::run(check, filter.as_deref())),
+        Task::Differential { record, filter } => {
+            report(differential::run(filter.as_deref(), record))
+        }
         Task::Data { action } => report(data::run(match action {
             DataAction::List => data::Action::List,
             DataAction::Check => data::Action::Check,

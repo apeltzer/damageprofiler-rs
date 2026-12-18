@@ -188,6 +188,108 @@ url = "https://ftp.ensembl.org/pub/grch37/current/fasta/homo_sapiens/dna/Homo_sa
 bytes = 10716588
 sha256 = "392e9acfdeb62a72a97fead0037362646958a78c59bdacf8448ee6481d8e479a"
 
+# Modern data from other mappers. None of it shows damage; the files are here for
+# what the mappers write: reads longer than 100 bases, hard clips, secondary
+# alignments, flagged duplicates, `N` operators, and no MD tags.
+
+[[dataset]]
+id = "modern-bwa-mem"
+tier = "medium"
+state = "ready"
+description = "Modern human, bwa mem 0.7.17, paired-end: 5,644 records on the first 40,001 bases of chromosome 22, three quarters of the reads longer than 100 bases, with hard clips and secondary alignments"
+organism = "Homo sapiens"
+reference = "chr22-40kb-reference"
+layout = "paired, unmerged"
+source = "nf-core/test-datasets, branch modules"
+uses = ["differential: bwa mem, reads longer than 100 bases, hard clips, secondary alignments"]
+
+[[dataset.file]]
+name = "test.paired_end.sorted.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/homo_sapiens/illumina/bam/test.paired_end.sorted.bam"
+bytes = 179552
+sha256 = "1ab90e4d913e6078c5c5234322b3db4e0de1f5a09e923c21891b1f9e5a37cc77"
+
+[[dataset]]
+id = "modern-bwa-mem-duplicates"
+tier = "medium"
+state = "ready"
+description = "The reads of modern-bwa-mem after duplicate marking and base quality recalibration: 1,656 of 5,642 records carry the duplicate flag"
+organism = "Homo sapiens"
+reference = "chr22-40kb-reference"
+layout = "paired, unmerged"
+source = "nf-core/test-datasets, branch modules"
+uses = ["differential: flagged duplicates, which DamageProfiler 1.1 counts"]
+
+[[dataset.file]]
+name = "mitochon_standin.recalibrated.sorted.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/homo_sapiens/illumina/bam/mitochon_standin.recalibrated.sorted.bam"
+bytes = 201526
+sha256 = "faef689e81749a98cecfb639788d24448f8ab36aefb82f42b7501267449fe48c"
+
+[[dataset]]
+id = "modern-star-rna"
+tier = "medium"
+state = "ready"
+description = "Human RNA, STAR 2.7.10a, paired-end: 8,828 records without MD tags, 805 with `N` operators for introns, two thirds with soft clips, 1,786 secondary alignments"
+organism = "Homo sapiens"
+reference = "chr22-40kb-reference"
+layout = "paired, unmerged"
+source = "nf-core/test-datasets, branch modules"
+uses = ["differential: `N` operators, reads without MD tags against a FASTA file"]
+
+[[dataset.file]]
+name = "test.rna.paired_end.sorted.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/homo_sapiens/illumina/bam/test.rna.paired_end.sorted.bam"
+bytes = 379073
+sha256 = "65663815b591bf76118335606fc418a5e9434cb604ca12a6611c9b5f949d067c"
+
+[[dataset]]
+id = "chr22-40kb-reference"
+tier = "medium"
+state = "ready"
+description = "The first 40,001 bases of human chromosome 22, the reference of the three files above"
+organism = "Homo sapiens"
+source = "nf-core/test-datasets, branch modules"
+uses = ["reference"]
+
+[[dataset.file]]
+name = "genome.fasta"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/homo_sapiens/genome/genome.fasta"
+bytes = 40675
+sha256 = "48d0bbb875d37e529640d43f2751ec2a25e0ba1144f1994773e9c643d3cf9d05"
+
+[[dataset]]
+id = "sarscov2-minimap2"
+tier = "medium"
+state = "ready"
+description = "SARS-CoV-2, minimap2 2.17 with the short-read preset, paired-end: 200 records without MD tags, of which 3 are unmapped"
+organism = "Severe acute respiratory syndrome coronavirus 2"
+reference = "sarscov2-reference"
+layout = "paired, unmerged"
+source = "nf-core/test-datasets, branch modules"
+uses = ["differential: minimap2, a viral genome, reads without MD tags"]
+
+[[dataset.file]]
+name = "test.paired_end.sorted.bam"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/sarscov2/illumina/bam/test.paired_end.sorted.bam"
+bytes = 19725
+sha256 = "2bebae3cb61c7cb900ef1afa58f6260887664501bc3cf38b4d1a73a9cf60b040"
+
+[[dataset]]
+id = "sarscov2-reference"
+tier = "medium"
+state = "ready"
+description = "SARS-CoV-2 genome MT192765.1, 29,829 bases"
+organism = "Severe acute respiratory syndrome coronavirus 2"
+source = "nf-core/test-datasets, branch modules"
+uses = ["reference"]
+
+[[dataset.file]]
+name = "genome.fasta"
+url = "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/genomics/sarscov2/genome/genome.fasta"
+bytes = 30322
+sha256 = "1833c8720be7a62a4f132beefb68d2cbc32c3e20bd85a8939dba178850ba1ba4"
+
 # ---------------------------------------------------------------------------
 # Large: the five files of the DamageProfiler paper (Table S1)
 #

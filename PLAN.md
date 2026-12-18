@@ -361,6 +361,8 @@ rewrites.bio asks for several organisms, platforms and library preparations, and
 | Format | SAM, BAM, CRAM 3.0, CRAM 3.1; with and without MD; `=`/`X` CIGAR operators; `N` operators; hard clips; IUPAC codes in read, MD and reference; soft-masked reference; with and without read groups |
 | Edge cases | Header only; no mapped reads; one read; reads shorter than the window; reads longer than 100 bases; more than 2^31 records (replicated real data, the case in eager #942); header sequences missing from the FASTA (#1127); reference length mismatch (DamageProfiler #62); reference names with commas (#39) or containing `ref`; truncated file; unsorted input; a million contigs |
 
+As built with M1-11: the runs against DamageProfiler 1.1 are listed in [tests/differential/runs.toml](tests/differential/runs.toml) and carried out by `cargo xtask differential`; the result is recorded in [tests/differential/record.md](tests/differential/record.md). They use the datasets that are ready without mapping, to which four small modern files from bwa mem, minimap2 and STAR were added for what those mappers write. The rows of the matrix that need mapped files (other organisms, library types, platforms and ancient-DNA mappers) get their runs with M7-03, CRAM with M2-05; [docs/datasets.md](docs/datasets.md) lists what is and is not compared yet. MultiQC 1.35 reads the output folders of both tools in the same invocation of the harness, and its parsed data has to be equal.
+
 ### How the originals were tested
 
 - DamageProfiler ships a 13-read BAM without indels, clips or unmapped reads, and unit tests for Hamming distance and species-list parsing only. The paper's supplement adds three checks, all by eye on plots: a gargammel simulation of one million 55-base fragments whose profile matched mapDamage 2.0, one mitochondrial sample mapped with bowtie2, bwa aln, bwa mem and minimap2, and a MALT metagenome profiled per species. Details are in [the research notes](docs/research/reference-tools.md), section 9. The simulation and the mapper comparison are repeated here as tests with numeric comparison.
@@ -372,6 +374,8 @@ The differential suite therefore goes well beyond what any of the originals test
 ### Continuous integration
 
 Every pull request: format, clippy with warnings as errors, nextest on Linux x86_64, Linux aarch64 and macOS arm64, small goldens, `cargo-deny`, coverage. Nightly: differential tests on medium data and a small benchmark with a regression threshold. Large data and the full benchmark run on demand.
+
+As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the pinned tools or the datasets. The benchmark joins it with M1-12.
 
 ## 11. Benchmark strategy
 
@@ -466,7 +470,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-08 `profile` command with native behaviour; `docs/deviations.md`
 - [x] M1-09 Zero-read, header-only and single-read inputs give valid output
 - [x] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
-- [ ] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
+- [x] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
 - [ ] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on
 
 ### M2: scale and speed
@@ -526,7 +530,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 - [ ] M7-01 Benchmark manifest: datasets, tool versions, locked native environments for the original tools, commands per task
 - [ ] M7-02 Harness: hyperfine, hardware capture, machine-readable results
-- [ ] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset
+- [ ] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset; a differential run against DamageProfiler 1.1 for each prepared file (the rows of the matrix that M1-11 could not cover)
 - [ ] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
 - [ ] M7-05 Thread and size scaling
 - [ ] M7-06 Report with charts and raw data in `docs/benchmarks.md`

@@ -17,31 +17,31 @@ use sha2::{Digest, Sha256};
 
 /// `reference-tools/manifest.toml`.
 #[derive(Deserialize)]
-struct Manifest {
-    tools: BTreeMap<String, Tool>,
+pub(crate) struct Manifest {
+    pub(crate) tools: BTreeMap<String, Tool>,
 }
 
 /// One pinned original tool.
 #[derive(Deserialize, Serialize, Clone)]
-struct Tool {
+pub(crate) struct Tool {
     /// Version of the tool as its authors name it.
-    version: String,
+    pub(crate) version: String,
     /// Container repository, without tag or digest.
-    image: String,
+    pub(crate) image: String,
     /// Human-readable tag the digest was resolved from.
-    tag: String,
+    pub(crate) tag: String,
     /// Manifest digest; this is what is actually run.
-    digest: String,
+    pub(crate) digest: String,
     /// Platform of the image.
-    platform: String,
+    pub(crate) platform: String,
     /// Program and fixed leading arguments inside the container.
-    command: Vec<String>,
+    pub(crate) command: Vec<String>,
     /// Interpreter or runtime the tool runs on, recorded because output can depend on it.
-    runtime: Option<String>,
+    pub(crate) runtime: Option<String>,
     /// File-name suffixes that are never stored: logs, plots and other files
     /// that contain timestamps or are outside the equivalence rules.
     #[serde(default)]
-    ignore: Vec<String>,
+    pub(crate) ignore: Vec<String>,
 }
 
 /// `case.toml`.
@@ -97,17 +97,13 @@ struct Provenance<'a> {
 }
 
 /// Files a case produced, by path relative to `expected/`.
-type Outputs = BTreeMap<String, Vec<u8>>;
+pub(crate) type Outputs = BTreeMap<String, Vec<u8>>;
 
 /// Runs every case whose path contains `filter`. With `check`, compares against
 /// the stored files instead of replacing them.
 pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
     let root = repo_root()?;
-    let manifest: Manifest = toml::from_str(
-        &fs::read_to_string(root.join("reference-tools/manifest.toml"))
-            .context("reading reference-tools/manifest.toml")?,
-    )
-    .context("parsing reference-tools/manifest.toml")?;
+    let manifest = manifest(&root)?;
 
     let mut cases = Vec::new();
     find_cases(&root.join("tests/golden"), &mut cases)?;
@@ -165,6 +161,32 @@ pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Reads `reference-tools/manifest.toml`.
+pub(crate) fn manifest(root: &Path) -> Result<Manifest> {
+    toml::from_str(
+        &fs::read_to_string(root.join("reference-tools/manifest.toml"))
+            .context("reading reference-tools/manifest.toml")?,
+    )
+    .context("parsing reference-tools/manifest.toml")
+}
+
+/// `docker run` for a pinned tool: no network, removed afterwards, the caller's user.
+pub(crate) fn docker(tool: &Tool) -> Command {
+    let mut docker = Command::new("docker");
+    docker
+        .args(["run", "--rm", "--interactive", "--network", "none"])
+        .args(["--platform", &tool.platform]);
+    if let Some(user) = host_user() {
+        docker.args(["--user", &user]);
+    }
+    docker
+}
+
+/// The image of a tool, as given to Docker.
+pub(crate) fn image(tool: &Tool) -> String {
+    format!("{}@{}", tool.image, tool.digest)
+}
+
 struct CaseResult {
     command: Vec<String>,
     inputs_sha256: BTreeMap<String, String>,
@@ -211,19 +233,13 @@ fn run_case(root: &Path, dir: &Path, name: &str, case: &Case, tool: &Tool) -> Re
         fs::write(target, bytes)?;
     }
 
-    let image = format!("{}@{}", tool.image, tool.digest);
-    let mut docker = Command::new("docker");
+    let mut docker = docker(tool);
     docker
-        .args(["run", "--rm", "--interactive", "--network", "none"])
-        .args(["--platform", &tool.platform])
         .arg("--volume")
         .arg(format!("{}:/work", work.display()))
         .args(["--workdir", "/work"]);
-    if let Some(user) = host_user() {
-        docker.args(["--user", &user]);
-    }
     let command: Vec<String> = tool.command.iter().chain(&case.args).cloned().collect();
-    docker.arg(&image).args(&command);
+    docker.arg(image(tool)).args(&command);
 
     match &case.stdin {
         Some(input) => {
@@ -307,7 +323,7 @@ fn store(dir: &Path, case: &Case, tool: &Tool, result: &CaseResult) -> Result<()
 }
 
 /// All files below `dir`, by forward-slash relative path. Empty if `dir` is missing.
-fn read_tree(dir: &Path) -> Result<Outputs> {
+pub(crate) fn read_tree(dir: &Path) -> Result<Outputs> {
     fn walk(base: &Path, dir: &Path, out: &mut Outputs) -> Result<()> {
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
@@ -349,19 +365,19 @@ fn find_cases(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-fn repo_root() -> Result<PathBuf> {
+pub(crate) fn repo_root() -> Result<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(Path::to_path_buf)
         .context("xtask has no parent directory")
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// `uid:gid` of the caller, so files written through the mount are not owned by root on Linux.
-fn host_user() -> Option<String> {
+pub(crate) fn host_user() -> Option<String> {
     let id = |flag| {
         let out = Command::new("id").arg(flag).output().ok()?;
         out.status
@@ -371,7 +387,7 @@ fn host_user() -> Option<String> {
     Some(format!("{}:{}", id("-u")?, id("-g")?))
 }
 
-fn utc_now() -> Result<String> {
+pub(crate) fn utc_now() -> Result<String> {
     let out = Command::new("date")
         .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
         .output()

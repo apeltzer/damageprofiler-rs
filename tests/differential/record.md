@@ -1,0 +1,85 @@
+# Differential runs against DamageProfiler 1.1 on real data
+
+Written by `cargo xtask differential --record` on 2026-12-18. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
+
+Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input and the same arguments, in directories where the input has the same path, and compares every file DamageProfiler writes except its log and its plots, byte for byte. The datasets are those of [data/datasets.toml](../../data/datasets.toml).
+
+## Result
+
+- 22 runs, 260 files of DamageProfiler 1.1 compared, **260 identical**. The runs counted 9,710,267 reads together; a file that several runs use counts in each.
+- `jk2067-species-file` shows the registered deviation D-11 ([docs/deviations.md](../../docs/deviations.md)): this tool also writes 10 files in `GL000207.1/`, which DamageProfiler 1.1 does not write. The files both write are identical.
+- MultiQC read the 21 output folders without a registered deviation from both tools and reported 23 samples for each. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
+
+## Tools
+
+| Tool | Version | Container | Runtime |
+| --- | --- | --- | --- |
+| damageprofiler-rs | 0.0.0 | none: built from this repository with `cargo build --release` | |
+| DamageProfiler | 1.1 | `quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f` (1.1--hdfd78af_2) | OpenJDK 11.0.9.1 |
+| samtools, for the derived inputs | 1.25 | `quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1` (1.25--h9dcdb79_0) |  |
+| MultiQC | 1.35 | `quay.io/biocontainers/multiqc@sha256:ceace1ca5329886d92600c225d34a523020c163b1599403e44c8d895d2dfb2a2` (1.35--pyhdfd78af_2) | Python 3.14.7 |
+
+## Runs
+
+The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments below and `-o out/<run>`; the command of this tool is `damageprofiler-rs legacy` followed by the same.
+
+| Run | What it covers | Arguments | Reads counted | Files compared | Identical |
+| --- | --- | --- | ---: | ---: | ---: |
+| `jk2067` | Ancient human, shotgun, bwa aln, single-end, full UDG; reads on 86 reference sequences | `-i data/jk2067/JK2067.bam` | 125,285 | 10 | 10 |
+| `jk2067-downsampled` | The file the test profile of nf-core/eager starts from | `-i data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` | 12,473 | 10 | 10 |
+| `jk2782-mammoth-mt` | Mitochondrial capture without UDG treatment, merged pairs; seven of eight records are unmapped | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam` | 1,197 | 10 | 10 |
+| `jk2802-mammoth-mt` | Mitochondrial capture with full UDG treatment | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam` | 1,544 | 10 | 10 |
+| `jk2134-ena` | Human mitochondrial genome, merged pairs, soft clips from realignment around the origin | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` | 204,658 | 10 | 10 |
+| `hg00096-chr20` | Modern human without damage: 2.9 million reads of 100 bases, unmerged pairs, soft clips, bwa | `-i data/hg00096-chr20/HG00096.chrom20.bam` | 2,924,253 | 10 | 10 |
+| `jk2067-species-list` | -s with three reference names: one folder per name | `-i data/jk2067/JK2067.bam -s MT,21,X` | 12,339 | 30 | 30 |
+| `jk2067-species-file` | -sf with four names, one of them without reads | `-i data/jk2067/JK2067.bam -sf derived/species_jk2067.txt` | 12,339 | 30 | 30 |
+| `jk2067-threshold-30` | -t 30: the frequency tables stop at position 30 | `-i data/jk2067/JK2067.bam -t 30` | 125,285 | 10 | 10 |
+| `jk2802-only-merged` | -only_merged on a file with merged and unmerged reads | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam -only_merged` | 1,471 | 10 | 10 |
+| `jk2134-only-merged` | -only_merged on 200,000 reads | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam -only_merged` | 199,604 | 10 | 10 |
+| `jk2782-with-reference` | -r on reads that have MD tags | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
+| `jk2782-no-md` | Reads without MD tags: every reference base comes from the FASTA | `-i derived/jk2782.no_md.bam -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
+| `jk2067-chr21-no-md` | Reads without MD tags on a chromosome of 48 million bases with long runs of N | `-i derived/jk2067.chr21.no_md.bam -r derived/chr21.fa` | 1,479 | 10 | 10 |
+| `hg00096-with-reference` | -r with a FASTA that holds one of the 86 sequences of the header (nf-core/eager issue 1127) | `-i data/hg00096-chr20/HG00096.chrom20.bam -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
+| `hg00096-no-md` | 2.9 million reads without MD tags, with soft clips, insertions and deletions, against the FASTA | `-i derived/hg00096.no_md.bam -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
+| `jk2067-downsampled-sam` | SAM text instead of BAM | `-i derived/jk2067_downsampled.sam` | 12,473 | 10 | 10 |
+| `jk2134-by-name` | Another order of the reads, which changes the order of the Java tool's hash maps (D-19) | `-i derived/jk2134.by_name.bam` | 204,658 | 10 | 10 |
+| `bwa-mem` | bwa mem: three quarters of the reads longer than 100 bases, hard clips, secondary alignments | `-i data/modern-bwa-mem/test.paired_end.sorted.bam` | 5,642 | 10 | 10 |
+| `bwa-mem-duplicates` | Flagged duplicates, which DamageProfiler 1.1 counts like other reads (D-08) | `-i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam` | 5,642 | 10 | 10 |
+| `star-rna` | STAR: N operators for introns, soft clips, secondary alignments, no MD tags | `-i data/modern-star-rna/test.rna.paired_end.sorted.bam -r derived/chr22_40kb.fasta` | 8,828 | 10 | 10 |
+| `minimap2` | minimap2 with the short-read preset on a viral genome, no MD tags | `-i data/sarscov2-minimap2/test.paired_end.sorted.bam -r derived/sarscov2.fasta` | 197 | 10 | 10 |
+
+## Inputs
+
+| File | SHA-256 | Made by |
+| --- | --- | --- |
+| `data/chr22-40kb-reference/genome.fasta` | `48d0bbb875d37e529640d43f2751ec2a25e0ba1144f1994773e9c643d3cf9d05` | downloaded |
+| `data/grch37-chr20/chr20.fa.gz` | `67a8ad2e59bd707a05d5addc964acc6f6c3813a71a4dc71afaedc102a9e123c1` | downloaded |
+| `data/grch37-chr21/chr21.fa.gz` | `392e9acfdeb62a72a97fead0037362646958a78c59bdacf8448ee6481d8e479a` | downloaded |
+| `data/hg00096-chr20/HG00096.chrom20.bam` | `56b2017d3817c22f9853464a977775bf1b73fcf9dfc374148ac0913a02347327` | downloaded |
+| `data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` | `65f68bde0128bcad5fe127463a391525eb245eb13d2d6e615df9ea4248cddd4a` | downloaded |
+| `data/jk2067/JK2067.bam` | `03d25b27c269d6f86e0ce8b9866fe641cc46ce674dc0f67740af53f3a673735c` | downloaded |
+| `data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` | `b7cc09af3c14458bf51e0f3957590f0a522985b3c13716622998a728b6112a71` | downloaded |
+| `data/jk2782-mammoth-mt/JK2782.mapped.bam` | `7bf408daf1d7c438af7829078f795d3838048c600903ac8d29662558bd8bf0eb` | downloaded |
+| `data/jk2802-mammoth-mt/JK2802.mapped.bam` | `abe8b71ca9a2310807ca83ba3a50c6fd899b80a04c370ec892339b048bc67f92` | downloaded |
+| `data/mammoth-mt-reference/Mammoth_MT_Krause.fasta` | `ad3bb60b81ea101578b63f9cc438fbff8e939374142492f779d6627d16d5d75e` | downloaded |
+| `data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam` | `faef689e81749a98cecfb639788d24448f8ab36aefb82f42b7501267449fe48c` | downloaded |
+| `data/modern-bwa-mem/test.paired_end.sorted.bam` | `1ab90e4d913e6078c5c5234322b3db4e0de1f5a09e923c21891b1f9e5a37cc77` | downloaded |
+| `data/modern-star-rna/test.rna.paired_end.sorted.bam` | `65663815b591bf76118335606fc418a5e9434cb604ca12a6611c9b5f949d067c` | downloaded |
+| `data/sarscov2-minimap2/test.paired_end.sorted.bam` | `2bebae3cb61c7cb900ef1afa58f6260887664501bc3cf38b4d1a73a9cf60b040` | downloaded |
+| `data/sarscov2-reference/genome.fasta` | `1833c8720be7a62a4f132beefb68d2cbc32c3e20bd85a8939dba178850ba1ba4` | downloaded |
+| `derived/Mammoth_MT_Krause.fasta` | `ad3bb60b81ea101578b63f9cc438fbff8e939374142492f779d6627d16d5d75e` | copying `data/mammoth-mt-reference/Mammoth_MT_Krause.fasta` |
+| `derived/Mammoth_MT_Krause.fasta.fai` | `307bed380187918da3f9408dac11fb50d154f8cc18540529672ab2efd21e2fa2` | `samtools faidx derived/Mammoth_MT_Krause.fasta` |
+| `derived/chr20.fa` | `492d104238f0268eec54a043075f059036226947de59293f872a7a50274fc137` | decompressing `data/grch37-chr20/chr20.fa.gz` |
+| `derived/chr20.fa.fai` | `0675a4bea48c5ea5ced83b1a967b95b379f66047675e45c1613455e45753ab3b` | `samtools faidx derived/chr20.fa` |
+| `derived/chr21.fa` | `976a8234c307ad42db13f624b6dd5a317d2367a57ea48cfdd81e614c6eef3380` | decompressing `data/grch37-chr21/chr21.fa.gz` |
+| `derived/chr21.fa.fai` | `6a1459d36e16f87af708bb9ec3ca5f6aad33aae8c59b9f9d62e8ccf26e264871` | `samtools faidx derived/chr21.fa` |
+| `derived/chr22_40kb.fasta` | `48d0bbb875d37e529640d43f2751ec2a25e0ba1144f1994773e9c643d3cf9d05` | copying `data/chr22-40kb-reference/genome.fasta` |
+| `derived/chr22_40kb.fasta.fai` | `aa684078e5bc8ec77af619fb6c3e6e9e51e143d997d84ab213b47eff844757d1` | `samtools faidx derived/chr22_40kb.fasta` |
+| `derived/sarscov2.fasta` | `1833c8720be7a62a4f132beefb68d2cbc32c3e20bd85a8939dba178850ba1ba4` | copying `data/sarscov2-reference/genome.fasta` |
+| `derived/sarscov2.fasta.fai` | `7460341f2de1295e0b54f86ff8a39d33a4f3e11da8a2f3763194eeaad99694d4` | `samtools faidx derived/sarscov2.fasta` |
+| `derived/jk2782.no_md.bam` | `56161190cc64bd42a059ae8ee458bee8c0c43ea26a6e7e3108bbb009b8f0180e` | `samtools view -b --no-PG -x MD -o derived/jk2782.no_md.bam data/jk2782-mammoth-mt/JK2782.mapped.bam` |
+| `derived/jk2067.chr21.no_md.bam` | `cd3d0cca4e9eba76cf6f9ec28dce5c690548bc2545e035135c193217b834deab` | `samtools view -b --no-PG -x MD -e rname=="21" -o derived/jk2067.chr21.no_md.bam data/jk2067/JK2067.bam` |
+| `derived/hg00096.no_md.bam` | `c7820a63a043c0b4f67e062367019a13767899dfd5522b59e9aa10a18834e5f5` | `samtools view -b --no-PG -x MD -o derived/hg00096.no_md.bam data/hg00096-chr20/HG00096.chrom20.bam` |
+| `derived/jk2134.by_name.bam` | `fdb6b09d44a0229dc72da279166a44d9ce78f8cfa8d6553c16394afa5ce42f98` | `samtools sort -n --no-PG -o derived/jk2134.by_name.bam data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` |
+| `derived/jk2067_downsampled.sam` | `54aec32f12651f81b8f6c5a751c4ec4bade769383ddf10d19d3ccf223fc7a3bb` | `samtools view -h --no-PG -o derived/jk2067_downsampled.sam data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` |
+| `derived/species_jk2067.txt` | `08a17d79f3b134d11cf1738c9c9d62c914d948acb4d199caf3cf0bd889bc8436` | copying `tests/differential/species_jk2067.txt` |

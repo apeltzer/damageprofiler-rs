@@ -43,15 +43,16 @@ It leaves out duplicates and secondary, supplementary and QC-fail reads, does no
 
 ## Validation status
 
-No performance figure has been measured, and nothing has been compared on real data yet. This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+No performance figure has been measured yet. This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
 
 | Feature | Compared with | Data | Result | Date |
 | --- | --- | --- | --- | --- |
 | `legacy`: the nine text files and `dmgprof.json` | DamageProfiler 1.1 with OpenJDK 11, Bioconda build `1.1-2`, from the container pinned in `reference-tools/manifest.toml` | 30 runs on the synthetic SAM files in `tests/fixtures` (1 to 60 reads each), with the arguments in `tests/golden/damageprofiler/*/case.toml` | Identical bytes in 338 of 340 files. The two that differ are `lgdistribution.txt` and `dmgprof.json` of one run in which the Java tool counts a read's length twice (D-17) | 2026-12-18 |
 
+| `legacy` on real data: the same ten files, and what MultiQC reads from them | The same, and MultiQC 1.35, pinned in the same file | 22 runs on 10 public alignment files of 197 to 2.9 million reads and on 5 files derived from them: ancient human shotgun data, mammoth mitochondrial captures with and without UDG treatment, a human mitochondrial genome with soft clips, a modern genome; bwa aln, bwa mem, minimap2 and STAR; SAM and BAM; reference bases from `MD` tags and from a FASTA file. The arguments are in [tests/differential/runs.toml](tests/differential/runs.toml) | Identical bytes in 260 of 260 files. In one run this tool writes a folder that the Java tool does not, for a reference name without reads (D-11). MultiQC parses the same data from the output of both tools, for 23 samples. The record with commands and checksums is [tests/differential/record.md](tests/differential/record.md) | 2026-12-18 |
 | `profile`: counts, substitution frequencies, lengths, base composition | The same | The 5 of those runs whose reads have no clipped bases, insertions, deletions or filtered flags, where both tools should count alike | The same numbers as in `misincorporation.txt`, `5pCtoT_freq.txt`, `3pGtoA_freq.txt`, `lgdistribution.txt` and `DNA_composition_sample.txt`. Edit distances equal the `NM` tags of the test files | 2026-12-18 |
 
-The comparisons run with `cargo test -p damageprofiler-rs`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces.
+The comparisons on the synthetic files run with `cargo test -p damageprofiler-rs`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces. The runs on real data are carried out by `cargo xtask differential`, which runs the Java tool each time; a scheduled workflow does both every night. Not compared on real data yet: other organisms, library types and sequencing platforms, the mappers bowtie2, MALT, strobealign and mapAD, and CRAM. [docs/datasets.md](docs/datasets.md) says which data is planned for each.
 
 ## Credits and citation
 

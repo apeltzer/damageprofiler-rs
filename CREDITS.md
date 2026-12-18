@@ -36,7 +36,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 ## Tools used for testing and benchmarking
 
-[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks.
+[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks: it reads the output of DamageProfiler 1.1 and of this tool in `cargo xtask differential`; [samtools](https://github.com/samtools/samtools) to build test inputs from the downloaded files.
 
 ## Data
 
@@ -54,6 +54,7 @@ The tests and benchmarks use published data. Nothing is redistributed; [data/dat
 | Tumat wolf | A platform other than Illumina | ENA study PRJEB21089, Comparative performance of the BGISEQ-500 vs Illumina sequencing platforms for palaeogenomic sequencing |
 | JK2067, JK2782, JK2802 | Tests | [nf-core/test-datasets](https://github.com/nf-core/test-datasets), branch `eager`, maintained by the nf-core/eager developers |
 | HG00096 | Modern sample without damage | The 1000 Genomes Project, phase 3 |
+| Modern human reads on chromosome 22 from bwa mem and STAR, SARS-CoV-2 reads from minimap2, and their references | Tests: what other mappers write | [nf-core/test-datasets](https://github.com/nf-core/test-datasets), branch `modules`, maintained by the nf-core community |
 | GRCh37 chromosomes | Reference | Ensembl |
 
 Post6, the barley grain and the Tumat wolf are cited by the title of their archive study; the full references are added when the data is first used in a published result. The choice of datasets for library types follows the benchmark sample sheets of [nf-core/eager](https://github.com/nf-core/eager).

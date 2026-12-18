@@ -1,0 +1,60 @@
+name: Original tools
+
+# Runs the original tools from their pinned containers: once to check that the
+# recorded output under tests/golden is still what they produce, and once on
+# real data next to this tool (tests/differential/runs.toml).
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/originals.yml
+      - xtask/**
+      - tests/differential/**
+      - reference-tools/**
+      - data/datasets.toml
+
+concurrency:
+  group: originals-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  golden:
+    name: Recorded output of the originals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask golden --check
+
+  differential:
+    name: DamageProfiler 1.1 on real data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Datasets of the medium tier
+        uses: actions/cache@v4
+        with:
+          path: data/cache/datasets
+          key: datasets-${{ hashFiles('data/datasets.toml') }}
+      - run: cargo xtask data fetch
+      - run: cargo xtask differential
+      - name: Keep the logs and output folders of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: differential
+          path: |
+            target/differential/logs
+            target/differential/original
+            target/differential/ours/out
+          if-no-files-found: ignore

@@ -43,6 +43,21 @@ Real data for tests and benchmarks is named in `data/datasets.toml` and download
 cargo xtask data fetch             # download and verify the medium tier, about 365 MB
 ```
 
+## Differential runs on real data
+
+`tests/differential/runs.toml` lists runs of DamageProfiler 1.1 on the downloaded data. Each one is carried out twice, by the Java tool in its pinned container and by `damageprofiler-rs legacy`, with the same arguments and the same path to the input, and the output folders are compared file by file. Then MultiQC, pinned the same way, reads both sets of folders, and what it parsed has to be equal.
+
+```sh
+cargo xtask data fetch             # once
+cargo xtask differential           # every run, then MultiQC (needs Docker)
+cargo xtask differential hg00096   # only runs whose name contains this text
+cargo xtask differential --record  # every run, and write tests/differential/record.md
+```
+
+Nothing is stored as expected output; the Java tool runs every time. A run that shows a registered deviation says so in `runs.toml` and fails when the difference found is not the one stated. Output folders and the messages of every program are kept in `target/differential` until the next invocation. After a change to `runs.toml`, write the record again and commit it.
+
+The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the pinned tools or the datasets.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).
