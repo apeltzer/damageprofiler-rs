@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Writes BAM copies of some SAM fixtures, for the tests that read the same
+# records from both formats. Needs samtools (the stored files were written by
+# samtools 1.25). No @PG line is added, so the files do not record the command.
+#
+# Usage: tests/fixtures/make_bam.sh        (from the repository root)
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p bam
+for name in flags indels softclip two_refs md_shapes; do
+    samtools view --no-PG -b -o "bam/${name}.bam" "${name}.sam"
+done

@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file md_shapes.sam
+# Sample ID: md_shapes.sam
+DNA base frequencies Sample
+A	C	G	T
+0.2891278375149343	0.2520908004778972	0.23297491039426524	0.22580645161290322
+
+DNA base frequencies Reference
+A	C	G	T
+0.2896969696969697	0.2509090909090909	0.2290909090909091	0.23030303030303031

@@ -1,0 +1,30 @@
+md_too_short
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 20 for read md_too_short with CIGAR 31M
+Re-calculation was successful!
+
+md_iupac
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 10R21 for read md_iupac with CIGAR 32M
+Re-calculation was successful!
+
+md_number_over_deletion
+MD and NM value will be re-calculated.
+Error:java.lang.ArrayIndexOutOfBoundsException: Index 33 out of bounds for length 33
+Re-calculation was successful!
+
+md_deletion_in_match
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Got a deletion in CIGAR (34M, deletion 34 length) with an unequal ref insertion in MD (10^AC22, md 12 length
+Re-calculation was successful!
+
+md_deletion_too_long
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Got a deletion in CIGAR (10M1D25M, deletion 1 length) with an unequal ref insertion in MD (10^GG24, md 2 length
+Re-calculation was successful!
+
+md_too_short_rev
+MD and NM value will be re-calculated.
+Error:htsjdk.samtools.SAMException: Illegal MD pattern: 30 for read md_too_short_rev with CIGAR 37M
+Re-calculation was successful!
+

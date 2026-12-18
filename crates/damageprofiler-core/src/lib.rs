@@ -1,10 +1,19 @@
 //! Counting engine behind `damageprofiler-rs`.
 //!
-//! The engine is built up through milestone M1 of `PLAN.md`. So far it has the
-//! record model ([`record`]) and the alignment views ([`view`]) that turn a
-//! record into per-position events in molecule orientation.
+//! The engine is built up through milestone M1 of `PLAN.md`. So far it can take
+//! a record from a file to alignment columns:
+//!
+//! 1. [`source`] reads SAM and BAM into the format-independent [`record`] model.
+//! 2. [`resolve`] finds the reference bases under each record, from its `MD` tag
+//!    ([`md`]) or from a FASTA file ([`mod@reference`]).
+//! 3. [`view`] turns record and reference into per-position events in molecule
+//!    orientation.
 
+pub mod md;
 pub mod record;
+pub mod reference;
+pub mod resolve;
+pub mod source;
 pub mod view;
 
 /// Version of the crate, as recorded in `Cargo.toml`.

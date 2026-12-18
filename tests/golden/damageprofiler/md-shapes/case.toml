@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "MD tags that are unusual but accepted (lowercase, N, longer than the alignment, runs across insertions and skips) and every CIGAR operation; no reference given."
+inputs = ["../../../fixtures/md_shapes.sam"]
+args = ["-i", "md_shapes.sam", "-o", "out"]
+output_dir = "out"
+keep_streams = true

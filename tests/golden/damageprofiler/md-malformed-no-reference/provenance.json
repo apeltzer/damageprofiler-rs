@@ -1,0 +1,27 @@
+{
+  "description": "Reads whose MD tag contradicts the CIGAR, between good reads; no reference given.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "md_malformed.sam",
+    "-o",
+    "out"
+  ],
+  "inputs_sha256": {
+    "md_malformed.sam": "eb8cf08120c9b6529837c5d137f1a86a3127b91455c2b6946210d728a2cbd6f6"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "DamageProfiler.log"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-18T20:44:23Z"
+}

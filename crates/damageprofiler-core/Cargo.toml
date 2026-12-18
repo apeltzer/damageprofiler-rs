@@ -14,4 +14,8 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
+# Pinned exactly to the versions measured in the I/O spike; an upgrade has to pass
+# the golden files (docs/decisions/0001-hts-library.md).
+noodles = { version = "=0.122.0", features = ["bam", "bgzf", "core", "fasta", "sam"] }
+noodles-bgzf = { version = "=0.55.0", features = ["libdeflate"] }
 thiserror = "2.0.21"

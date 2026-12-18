@@ -151,6 +151,7 @@ rust-htslib can also link a system htslib, which would give a current version. T
 
 - **`RecordSource` hides noodles.** No noodles type appears in the public interface of `damageprofiler-core`. This keeps the decision reversible and contains interface changes of a library that has not reached 1.0.
 - **The noodles version is pinned exactly** and raised deliberately. An upgrade has to pass the golden files and the CRAM comparison below.
+- **The minimum supported Rust version follows noodles.** noodles 0.122 needs Rust 1.91, so the project's minimum went from 1.85 to 1.91 when the library was first used (M1-02). The spike was built with the stable toolchain and did not show this.
 - **Mismatches in CRAM input come from the reference**, never from a regenerated MD tag. If a CRAM file stores MD, the rule "MD is used when present" applies as for BAM.
 - **A missing mapping quality on an unmapped read is not an error** and is not written back as 255 where the input had 0. This matters once `score`, `rescale` and `trim` write records (M6-01).
 - **CRAM needs `--reference`** unless the file embeds its reference or was written without one. A missing reference and a checksum mismatch both end with exit code 2 and a message that names the option. Looking up the `UR` path, `REF_PATH` or `REF_CACHE` as htslib does is left out for now; it can be added in M2-05 if users ask for it.

@@ -1,0 +1,3 @@
+Welcome to DamageProfiler v1.1
+	Input file:no_md_masked.sam
+	Output folder:out

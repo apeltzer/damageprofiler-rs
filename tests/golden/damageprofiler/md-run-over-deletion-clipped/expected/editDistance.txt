@@ -1,0 +1,4 @@
+#Edit distances for file:md_run_over_deletion_clipped.sam
+Edit distance	Occurrences
+0.0	0
+2.0	0
