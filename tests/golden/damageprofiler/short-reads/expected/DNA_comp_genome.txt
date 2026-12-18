@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file short_reads.sam
+# Sample ID: short_reads.sam
+DNA base frequencies Sample
+A	C	G	T
+0.2153846153846154	0.26153846153846155	0.2153846153846154	0.3076923076923077
+
+DNA base frequencies Reference
+A	C	G	T
+0.2153846153846154	0.27692307692307694	0.2153846153846154	0.2923076923076923

@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "One reverse-strand read of 38 bases with a mismatch at the last stored base, the 5' end of the molecule."
+inputs = ["../../../fixtures/single_rev.sam"]
+args = ["-i", "single_rev.sam", "-o", "out"]
+output_dir = "out"
+keep_streams = true

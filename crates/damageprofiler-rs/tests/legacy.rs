@@ -134,7 +134,7 @@ fn stderr(run: &Run) -> String {
 }
 
 /// Cases in which the Java tool wrote its tables and this tool writes the same.
-const SAME: [&str; 25] = [
+const SAME: [&str; 28] = [
     "basic",
     "chrT-md",
     "chrT-md-and-reference",
@@ -148,6 +148,9 @@ const SAME: [&str; 25] = [
     "no-md-masked-reference",
     "only-merged",
     "softclip",
+    "short-reads",
+    "single-read-forward",
+    "single-read-reverse",
     "species-file",
     "species-file-and-list",
     "species-file-empty-line",
@@ -209,15 +212,104 @@ fn every_read_skipped() {
     assert!(stderr(&run).contains("no reads to count"));
 }
 
-/// D-11. No read passes `-only_merged`: the Java tool fails, this tool writes files
-/// that hold zeros.
+/// D-11. Nothing to count: no read passes `-only_merged`, the file has only a
+/// header, or all its reads are unmapped. The Java tool fails with a
+/// `NullPointerException` and writes nothing. This tool writes all ten files,
+/// and they can be read: the tables have their headers, and the JSON file has
+/// every key that MultiQC asks for.
 #[test]
 fn no_reads_at_all() {
-    let run = run("only-merged-zero-reads");
-    assert!(run.output.status.success(), "{}", stderr(&run));
-    assert!(java("only-merged-zero-reads").is_empty());
-    assert_eq!(run.files.len(), 10);
-    assert!(stderr(&run).contains("no reads to count"));
+    for case in ["only-merged-zero-reads", "header-only", "only-unmapped"] {
+        let run = run(case);
+        assert!(run.output.status.success(), "{case}: {}", stderr(&run));
+        assert!(java(case).is_empty(), "{case}");
+        assert_eq!(run.files.len(), 10, "{case}");
+        assert!(stderr(&run).contains("no reads to count"), "{case}");
+        let text = |name: &str| String::from_utf8(run.files[name].clone()).expect("UTF-8");
+
+        let json: serde_json::Value = serde_json::from_str(&text("dmgprof.json")).expect("JSON");
+        assert_eq!(json["metadata"]["version"], "1.1", "{case}");
+        assert!(json["metadata"]["sample_name"].is_string(), "{case}");
+        for key in ["lendist_fw", "lendist_rv"] {
+            assert_eq!(
+                json[key].as_object().map(serde_json::Map::len),
+                Some(0),
+                "{case} {key}"
+            );
+        }
+        for key in ["dmg_5p", "dmg_3p"] {
+            let values = json[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("{case}: no {key}"));
+            assert_eq!(values.len(), 25, "{case} {key}");
+            assert!(
+                values.iter().all(|value| value.as_f64() == Some(0.0)),
+                "{case} {key}"
+            );
+        }
+        for key in ["std", "median", "mean_readlength"] {
+            assert_eq!(
+                json["summary_stats"][key].as_f64(),
+                Some(0.0),
+                "{case} {key}"
+            );
+        }
+
+        // Tables: the three header lines, the column names, and rows of zeros or none.
+        let rows = |name: &str| -> Vec<String> {
+            text(name)
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .skip(1)
+                .map(str::to_owned)
+                .collect()
+        };
+        assert!(rows("lgdistribution.txt").is_empty(), "{case}");
+        assert!(rows("misincorporation.txt").is_empty(), "{case}");
+        assert!(rows("editDistance.txt").is_empty(), "{case}");
+        for name in ["5pCtoT_freq.txt", "3pGtoA_freq.txt"] {
+            let rows = rows(name);
+            assert_eq!(rows.len(), 25, "{case} {name}");
+            assert!(
+                rows.iter().all(|row| row.ends_with("\t0.0")),
+                "{case} {name}"
+            );
+        }
+        for name in [
+            "5p_freq_misincorporations.txt",
+            "3p_freq_misincorporations.txt",
+        ] {
+            let rows = rows(name);
+            assert_eq!(rows.len(), 25, "{case} {name}");
+            assert!(
+                rows.iter()
+                    .all(|row| row.split('\t').skip(1).all(|value| value == "0.000000")),
+                "{case} {name}"
+            );
+        }
+        let composition = rows("DNA_composition_sample.txt");
+        assert_eq!(composition.len(), 400, "{case}");
+        assert!(
+            composition
+                .iter()
+                .all(|row| row.ends_with("\t0\t0\t0\t0\t0")),
+            "{case}"
+        );
+        // Where the Java tool divides by the number of bases it writes NaN, as it
+        // does in the one case of this kind that it survives (all-reads-skipped).
+        assert_eq!(
+            text("DNA_comp_genome.txt").matches("NaN").count(),
+            8,
+            "{case}"
+        );
+        for name in run
+            .files
+            .keys()
+            .filter(|name| *name != "DNA_comp_genome.txt")
+        {
+            assert!(!text(name).contains("NaN"), "{case} {name}");
+        }
+    }
 }
 
 /// D-11. A name of the species list that no read is aligned to: the Java tool writes
@@ -548,6 +640,8 @@ fn no_case_is_left_out() {
         .chain([
             "all-reads-skipped",
             "only-merged-zero-reads",
+            "header-only",
+            "only-unmapped",
             "species-without-reads",
             "reference-without-fai",
             "reference-name-contains-ref",

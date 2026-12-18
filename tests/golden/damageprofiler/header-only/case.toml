@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "A SAM file with a header and no reads."
+inputs = ["../../../fixtures/header_only.sam"]
+args = ["-i", "header_only.sam", "-o", "out"]
+output_dir = "out"
+keep_streams = true

@@ -1,0 +1,27 @@
+{
+  "description": "A SAM file whose two reads are both unmapped.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "only_unmapped.sam",
+    "-o",
+    "out"
+  ],
+  "inputs_sha256": {
+    "only_unmapped.sam": "a97fa536ff77a16f8dd48630bbb6cc9604d563bd9898044e11eeac1c586808fa"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "DamageProfiler.log"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-18T22:36:10Z"
+}

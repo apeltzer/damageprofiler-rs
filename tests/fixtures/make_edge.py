@@ -165,6 +165,23 @@ def main(outdir: Path) -> None:
     # Spaces and a tab around the names, and an empty line between them.
     (outdir / "species_spaces.txt").write_text("  ref10 \t\nref1  \n")
     (outdir / "species_empty_line.txt").write_text("ref10\n\nref1\n")
+    # Inputs with no reads to count, with one read, and with reads shorter than the 25
+    # positions DamageProfiler writes by default.
+    sam(outdir / "header_only.sam", one, [])
+    sam(outdir / "only_unmapped.sam", one, [
+        ("unmapped_a", 4, None, 0, ref1[10:50]),
+        ("unmapped_b", 4, None, 0, ref1[60:95]),
+    ])
+    c = ref1.index("C", 30)
+    sam(outdir / "single_fwd.sam", one, [("only_fwd", 0, "ref1", c, [("X", "T"), ("M", 41)])])
+    sam(outdir / "single_rev.sam", one, [("only_rev", 16, "ref1", 90, [("M", 37), ("X", other(ref1[127]))])])
+    c = ref1.index("C", 200)
+    sam(outdir / "short_reads.sam", one, [
+        ("short_12", 0, "ref1", 20, [("M", 12)]),
+        ("short_15", 0, "ref1", c, [("X", "T"), ("M", 14)]),
+        ("short_20", 0, "ref1", 250, [("M", 20)]),
+        ("short_18_rev", 16, "ref1", 300, [("M", 18)]),
+    ])
     # Reference names. DamageProfiler mangles names that contain the substring "ref", so
     # behaviour with a FASTA has to be tested on a name without it. chrT is ref1 renamed.
     basic = (outdir / "basic.sam").read_text().replace("SN:ref1", "SN:chrT").replace("\tref1\t", "\tchrT\t")

@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Four reads of 12 to 20 bases, all shorter than the 25 positions of the frequency tables."
+inputs = ["../../../fixtures/short_reads.sam"]
+args = ["-i", "short_reads.sam", "-o", "out"]
+output_dir = "out"
+keep_streams = true

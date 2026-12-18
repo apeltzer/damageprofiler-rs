@@ -464,7 +464,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-06 Writers for the nine text files and `dmgprof.json`
 - [x] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
 - [x] M1-08 `profile` command with native behaviour; `docs/deviations.md`
-- [ ] M1-09 Zero-read, header-only and single-read inputs give valid output
+- [x] M1-09 Zero-read, header-only and single-read inputs give valid output
 - [ ] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
 - [ ] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
 - [ ] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on

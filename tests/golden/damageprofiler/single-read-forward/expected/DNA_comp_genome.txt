@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file single_fwd.sam
+# Sample ID: single_fwd.sam
+DNA base frequencies Sample
+A	C	G	T
+0.40476190476190477	0.14285714285714285	0.23809523809523808	0.21428571428571427
+
+DNA base frequencies Reference
+A	C	G	T
+0.40476190476190477	0.16666666666666666	0.23809523809523808	0.19047619047619047

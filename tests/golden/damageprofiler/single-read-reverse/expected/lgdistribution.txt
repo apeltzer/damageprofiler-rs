@@ -1,0 +1,6 @@
+# table produced by DamageProfiler
+# using mapped file single_rev.sam
+# Sample ID: single_rev.sam
+# Std: strand of reads
+Std	Length	Occurrences
+-	38	1

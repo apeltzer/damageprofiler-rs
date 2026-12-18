@@ -49,6 +49,11 @@ pub enum ReadError {
         /// The underlying error.
         source: io::Error,
     },
+    /// The input has no bytes at all. A SAM file without header and without
+    /// reads would look like this, but so does the output of a step that
+    /// failed, and samtools refuses it as well.
+    #[error("the input is empty: it has neither a header nor reads")]
+    Empty,
     /// The header is missing or malformed.
     #[error("cannot read the header: {0}")]
     Header(#[source] io::Error),
@@ -259,7 +264,9 @@ impl AlignmentFile {
     pub fn from_reader(reader: impl Read + Send + 'static) -> Result<Self, ReadError> {
         let mut input: Input = Box::new(BufReader::with_capacity(1 << 16, reader));
         let start = input.fill_buf().map_err(ReadError::Header)?;
-        let (format, hts_header) = if start.starts_with(b"CRAM") {
+        let (format, hts_header) = if start.is_empty() {
+            return Err(ReadError::Empty);
+        } else if start.starts_with(b"CRAM") {
             return Err(ReadError::Cram);
         } else if start.starts_with(&[0x1f, 0x8b]) {
             let mut reader = bam::io::Reader::new(input);

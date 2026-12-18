@@ -52,3 +52,31 @@ fn unimplemented_command_fails_loudly() {
             .stderr(predicate::str::contains(original));
     }
 }
+
+/// A file without a single byte is not a SAM file with nothing in it but, most
+/// likely, what a failed step left behind. Both commands say so; samtools does
+/// the same.
+#[test]
+fn an_empty_file_is_an_input_error() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-empty");
+    // What an earlier run left behind must not decide this one.
+    if directory.exists() {
+        std::fs::remove_dir_all(&directory).expect("old directory removed");
+    }
+    std::fs::create_dir_all(&directory).expect("directory");
+    let input = directory.join("empty.bam");
+    std::fs::write(&input, b"").expect("an empty file");
+    for command in ["profile", "legacy"] {
+        let out = directory.join(format!("out-{command}"));
+        bin()
+            .arg(command)
+            .arg("-i")
+            .arg(&input)
+            .arg("-o")
+            .arg(&out)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("the input is empty"));
+        assert!(!out.exists(), "{command} wrote files");
+    }
+}

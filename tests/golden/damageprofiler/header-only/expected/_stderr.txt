@@ -1,0 +1,5 @@
+Exception in thread "main" java.lang.NullPointerException
+	at org.damageprofiler.calculations.StartCalculations.startDamageProfilerOnSingleSpecies(StartCalculations.java:208)
+	at org.damageprofiler.calculations.StartCalculations.start(StartCalculations.java:149)
+	at StarterCLI.<init>(StarterCLI.java:11)
+	at RunDamageProfiler.main(RunDamageProfiler.java:30)
