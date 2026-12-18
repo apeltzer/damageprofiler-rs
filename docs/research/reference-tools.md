@@ -77,12 +77,26 @@ Running without arguments starts the JavaFX GUI.
 | Output | Java formatting |
 | --- | --- |
 | `5pCtoT_freq.txt`, `3pGtoA_freq.txt` | `BigDecimal.valueOf(d).toPlainString()` |
-| `*_freq_misincorporations.txt` | `String.format("%.6f")`, which rounds half-up on the shortest decimal digits and can differ from exact binary rounding |
+| `*_freq_misincorporations.txt` | `String.format("%.6f")`, which rounds half-up on the decimal digits of `Double.toString` and can differ from exact binary rounding |
 | `misincorporation.txt` | `Double.toString`: `12.0`; scientific from 10^7 |
 | `DNA_comp_genome.txt`, JSON numbers | `Double.toString`; scientific below 10^-3; `NaN` possible |
 | Log statistics | `DecimalFormat` in the JVM default locale |
 
-`Double.toString` changed in JDK 19 for some values, so byte-identity is defined against one JDK. JSON key order is Java hash-map order; observed top-level order: `metadata, lendist_fw, dmg_5p, summary_stats, dmg_3p, lendist_rv`.
+`Double.toString` changed in JDK 19 for some values, so byte-identity is defined against one JDK. The target is OpenJDK 11.0.9.1, the runtime of the pinned container.
+
+What that runtime prints was recorded for 1.26 million values, to find the rules, and for another five million, to check the Rust code (M1-04). The rules, as far as its output shows them:
+
+- The digits come from digit generation in the manner of Steele and White (1990), stopping when the digits so far, or those plus one in the last place, are closer to the value than half the gap to the next double. The interval is open: the double nearest to 10^23 is `9.999999999999999E22`.
+- For a power of two the narrower gap, the one below it, is used on both sides. `Double.toString(Math.pow(2, -24))` is `5.9604644775390625E-8`, one digit more than needed. This also happens for frequencies: 1/16777216 is such a value.
+- When stopping and rounding up are both possible, the nearer wins; an exact tie goes to the even digit.
+- Whole numbers from 2^53 up to 2^63 are printed from their exact digits with the last one or two dropped and rounded: none dropped below 2^58, one from 2^58, two from 2^61.
+- A value in scientific notation gets a second digit even if one identifies it (`4.9E-324`), unless a power of ten lies within the interval above it (`1.0E-323` for the second-smallest double). Only the first few subnormal numbers show this.
+- From 2^84 up to 2^85 about one value in thirty keeps a last digit that is one too low, for example `2.1921124692301546E25` for 21921124692301546975657984. The pattern fits a sum of two signed 64-bit numbers that wraps around. No other binary exponent showed it among a thousand random values each.
+- `%.6f` rounds those digits half-up. `BigDecimal.valueOf(d).toPlainString()` is the text of `Double.toString` without the exponent, with the trailing `.0` of scientific notation kept as a digit: `1.0E-5` becomes `0.000010`, `1.0E7` becomes `10000000`, `-0.0` becomes `0.0`. For `NaN` and the infinities it throws `NumberFormatException`.
+
+`damageprofiler-core::java_format` follows these rules and agrees with the JDK on all values compared. None of it is taken from the JDK's source.
+
+JSON key order is Java hash-map order; observed top-level order: `metadata, lendist_fw, dmg_5p, summary_stats, dmg_3p, lendist_rv`.
 
 ### Output files
 

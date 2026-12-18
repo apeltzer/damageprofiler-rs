@@ -16,6 +16,18 @@ command = ["damageprofiler"]
 runtime = "OpenJDK 11.0.9.1"
 ignore = [".log", ".pdf", ".svg"]
 
+# The Java runtime of the DamageProfiler image on its own, to record how it formats
+# numbers. Same image and digest as above.
+[tools.java11]
+version = "11.0.9.1"
+image = "quay.io/biocontainers/damageprofiler"
+tag = "1.1--hdfd78af_2"
+digest = "sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f"
+platform = "linux/amd64"
+command = ["java"]
+runtime = "OpenJDK 11.0.9.1"
+ignore = []
+
 [tools.mapdamage]
 version = "2.2.3"
 image = "quay.io/biocontainers/mapdamage2"

@@ -13,6 +13,7 @@
 
 pub mod counts;
 pub mod histogram;
+pub mod java_format;
 pub mod md;
 pub mod record;
 pub mod reference;

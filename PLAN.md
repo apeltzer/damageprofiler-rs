@@ -317,7 +317,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Decompression | `libdeflater` | Fastest DEFLATE implementation available to noodles |
 | Command line | `clap` 4 (derive) | Help, completions, markdown reference generation |
 | Threads | `rayon` or `crossbeam-channel` | Decided in M2-01 by measurement |
-| JSON, tables | `serde`, `serde_json`, `itoa`, `ryu`, own code for Java formatting | `ryu` gives shortest round-trip digits for native output. `dp-1.1` mode needs its own port of the pre-JDK-19 `Double.toString`, because the target runs on Java 11 |
+| JSON, tables | `serde`, `serde_json`, `itoa`, `ryu`, own code for Java formatting | `ryu` gives shortest round-trip digits for native output. `dp-1.1` mode has its own implementation of the pre-JDK-19 `Double.toString` in `java_format`, because the target runs on Java 11. Its rules were worked out from the JDK's output, not from its source |
 | Hash maps | `rustc-hash` | Fast, deterministic iteration is not relied on; output is always sorted |
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
 | Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
@@ -462,7 +462,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-01 Record model and alignment walker producing events in molecule orientation; `dp-1.1` and native position conventions
 - [x] M1-02 MD parser and reference reconstruction matching htsjdk; indexed FASTA fallback with per-contig cache; SAM and BAM `RecordSource` on noodles
 - [x] M1-03 Count tensor and histograms with integer counters
-- [ ] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
+- [x] M1-04 Java number formatting: `Double.toString`, `%.6f`, `BigDecimal.toPlainString`
 - [ ] M1-05 Summary statistics from histograms, exact and `dp-1.1` variants
 - [ ] M1-06 Writers for the nine text files and `dmgprof.json`
 - [ ] M1-07 `legacy` command: argument translation, help and version text, `-s`/`-sf` layout, `-only_merged`
@@ -578,7 +578,7 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 
 | Risk | Mitigation |
 | --- | --- |
-| Java number formatting cannot be reproduced in every case | Differential tests over millions of values early in M1; the fallback rule in section 6 |
+| Java number formatting cannot be reproduced in every case | Did not materialise in M1-04: five million values, among them a thousand at every binary exponent, are formatted as OpenJDK 11.0.9.1 formats them, in all three ways. The fallback rule in section 6 stays for a value that a later comparison may turn up |
 | Source-derived findings about the originals are wrong | M0-06 verifies each at runtime before any code depends on it |
 | CRAM 3.1 support in the chosen library is incomplete | The M0-08 spike found no decoding failure in files written by samtools 1.25 with every 3.1 profile. Files from other writers are tested in M2-05. I/O stays behind a trait |
 | Scope of three tools plus models delays the drop-in | Tiers; 0.1 contains only M1 |
