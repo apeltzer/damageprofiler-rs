@@ -1,0 +1,9 @@
+Exception in thread "main" java.lang.NullPointerException
+	at htsjdk.samtools.util.SequenceUtil.calculateMdAndNmTags(SequenceUtil.java:980)
+	at org.damageprofiler.calculations.DamageProfiler.processRecord(DamageProfiler.java:186)
+	at org.damageprofiler.calculations.DamageProfiler.handleRecord(DamageProfiler.java:144)
+	at org.damageprofiler.calculations.DamageProfiler.extractSAMRecords(DamageProfiler.java:114)
+	at org.damageprofiler.calculations.StartCalculations.startDamageProfilerOnSingleSpecies(StartCalculations.java:191)
+	at org.damageprofiler.calculations.StartCalculations.start(StartCalculations.java:149)
+	at StarterCLI.<init>(StarterCLI.java:11)
+	at RunDamageProfiler.main(RunDamageProfiler.java:30)

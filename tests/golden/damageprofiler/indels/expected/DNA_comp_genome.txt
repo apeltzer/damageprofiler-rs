@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file indels.sam
+# Sample ID: indels.sam
+DNA base frequencies Sample
+A	C	G	T
+0.3125	0.24107142857142858	0.21205357142857142	0.234375
+
+DNA base frequencies Reference
+A	C	G	T
+0.3159090909090909	0.23863636363636365	0.21136363636363636	0.2340909090909091

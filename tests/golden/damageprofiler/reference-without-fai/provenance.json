@@ -1,0 +1,27 @@
+{
+  "description": "Reference given with -r but no .fai index next to it; the reads have MD tags.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "basic.sam",
+    "-o",
+    "out",
+    "-r",
+    "ref1.fa"
+  ],
+  "inputs_sha256": {
+    "basic.sam": "b5963ed2ada58e696f10e953b2fb66d436c824c584ba94c5fc69962b48648a71",
+    "ref1.fa": "37d07355e63974b4e1d54f3c12c2e78eb8527bb5fae6f0e8da73d3cca9a4da22"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "DamageProfiler.log"
+  ],
+  "files_stored": [],
+  "generated_utc": "2026-12-18T18:16:16Z"
+}

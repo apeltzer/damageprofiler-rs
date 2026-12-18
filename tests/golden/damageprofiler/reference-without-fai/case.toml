@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Reference given with -r but no .fai index next to it; the reads have MD tags."
+inputs = ["../../../fixtures/basic.sam", "../../../fixtures/ref1.fa"]
+args = ["-i", "basic.sam", "-o", "out", "-r", "ref1.fa"]
+output_dir = "out"

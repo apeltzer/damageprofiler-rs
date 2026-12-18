@@ -1,0 +1,23 @@
+{
+  "description": "PMD scores for the indel fixture.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--header",
+    "--writesamfield",
+    "--threshold=-1000"
+  ],
+  "inputs_sha256": {
+    "indels.sam": "0dd44a95f469dd14380279e0bdbdd2d602103d11bccba528093a23a4e700fc96"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "scored.sam"
+  ],
+  "generated_utc": "2026-12-18T18:17:39Z"
+}

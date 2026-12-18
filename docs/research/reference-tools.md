@@ -433,6 +433,57 @@ The Java runtime is older than JDK 19, so `Double.toString` in the target is the
 | `-t` above `-l` crashes | Confirmed for `-t 120`: exit 1, only the log is written | `damageprofiler/threshold-above-length` |
 | `-l` above 100 | **Differs from the source reading.** Predicted: complete output with stale rows above 100. Observed for `-l 200`: exit 1 after writing 5 of the 19 files | `damageprofiler/length-200` |
 
+### DamageProfiler 1.1: alignment handling
+
+| Finding | Result | Case |
+| --- | --- | --- |
+| Length includes soft-clipped bases | Confirmed: `5S40M` reads are reported with length 45 | `damageprofiler/softclip` |
+| Positions include soft-clipped bases | Confirmed: at 5' positions 1 to 5 only one of two forward reads has a reference base; from position 6 both do | `damageprofiler/softclip` |
+| Soft-clipped bases count in read composition and in edit distance | Confirmed: composition has two bases at every position; the only edit distance is 5 for reads without mismatches | `damageprofiler/softclip` |
+| Deletions are invisible | Confirmed: `10M2D30M` has length 40 and edit distance 0; every `X>-` column is 0 | `damageprofiler/indels` |
+| `->T` insertions are never counted | Confirmed: with one inserted A, C, G and T per strand, `->A`, `->C` and `->G` are 1 and `->T` is 0 | `damageprofiler/indels` |
+| Only the unmapped flag is filtered | Confirmed: secondary, QC-fail, duplicate, supplementary and both paired reads are used; only the unmapped read is missing | `damageprofiler/flags` |
+| `-only_merged` keeps reads named `M_*` | Confirmed: lengths 40, 45, 50 are used; 55 and 60 are not | `damageprofiler/only-merged` |
+| `Chr` column is empty with more than one reference | Confirmed; with one reference it holds the name | `damageprofiler/two-refs-default`, `damageprofiler/basic` |
+| `-sf` writes one directory per species plus a summary PDF | Confirmed: `<o>/<species>/` for each, and `DamageProfiler.log` and `two_refs.sam_summary.pdf` in `<o>/` | `damageprofiler/species-file` |
+| MD tags win over the reference | Confirmed: with MD tags present, adding `-r` changes no file | `damageprofiler/chrT-md`, `damageprofiler/chrT-md-and-reference` |
+| Without MD tags the reference gives the same result | Confirmed: every file is identical to the MD-based run once the input file name in the headers is normalised | `damageprofiler/chrT-no-md-with-reference` |
+| No MD tags and no reference exits 1 | Confirmed | `damageprofiler/chrT-no-md-no-reference` |
+| `-r` needs a `.fai` index next to the FASTA | **New.** Without it: `FileNotFoundException`, exit 1, even when every read has an MD tag | `damageprofiler/reference-without-fai` |
+| Reference names containing `ref` | **Worse than the source reading.** A name such as `ref1` crashes with `StringIndexOutOfBoundsException` in `FastACacher.getKeyName` as soon as `-r` is given, even when every read has an MD tag. A name of the form `gi\|…\|ref\|…\|` works with MD tags and ends in a `NullPointerException` at `DamageProfiler.java:186` without them | `damageprofiler/reference-name-contains-ref`, `damageprofiler/gi-name-md-and-reference`, `damageprofiler/gi-name-no-md-with-reference` |
+
+### mapDamage 2.2.3
+
+Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
+
+| Finding | Result | Case |
+| --- | --- | --- |
+| Output files and table headers | Confirmed as in section 2, including the header `Std\tLength\tOccurences ` with its trailing space and rows in first-seen order | `mapdamage/basic` |
+| Counts are integers | Confirmed | `mapdamage/basic` |
+| The freq files hold 15 significant digits | **New detail.** `0.307692307692308` where DamageProfiler prints `0.3076923076923077` for the same count ratio | `mapdamage/basic`, `damageprofiler/basic` |
+| `dnacomp.txt` positions | Confirmed: 5' rows run from -10 to -1 (reference flank) and then from 1; 3' rows start at -70 | `mapdamage/basic` |
+| Soft-clipped bases are excluded | Confirmed: length is 40 for `5S40M`, both reads count at position 1, and column `S` is 1 at positions 1 to 5 | `mapdamage/softclip` |
+| Length is the reference span | Confirmed: 40 for reads with an insertion, 42 and 41 for reads with deletions of 2 and 1 | `mapdamage/indels` |
+| Insertions and deletions are counted, including `->T` | Confirmed | `mapdamage/indels` |
+| Secondary, QC-fail, duplicate and supplementary reads are dropped | Confirmed: only the plain read appears in the length table | `mapdamage/flags` |
+| Paired reads are left out of the length table | Confirmed. Whether they enter `misincorporation.txt` has not been checked | `mapdamage/flags` |
+
+### PMDtools 0.60
+
+| Finding | Result | Case |
+| --- | --- | --- |
+| `--version` prints `v0.50` | Confirmed | `pmdtools/version` |
+| `--first` crashes in the packaged release | Confirmed: `NameError: name 'n' is not defined` at line 1074, exit 1 | `pmdtools/first` |
+| `--deamination` header has a space after the first tab | Confirmed: `z\t CT\tCA…`, so Bioconda ships the tagged version | `pmdtools/deamination` |
+| `--deamination` values have five decimals | **Refined.** Non-zero values are rounded to five decimals but not padded (`0.30769`, `0.5`, `0.25`); zero is written `0.00000`. Each row ends with a tab | `pmdtools/deamination` |
+| `--platypus` has `z` plus 64 columns | Confirmed, with a trailing tab | `pmdtools/platypus` |
+| `--printDS` prints four values per read | Confirmed; the separator is space, tab, space | `pmdtools/print-ds` |
+| Reads are written only when a threshold is set | **New.** With `--header --writesamfield` alone only the header is printed; reads appear when `--threshold` is above -10000, `--upperthreshold` is below 1000000, or `--dry` is given | `pmdtools/scores` |
+| The `DS` tag has up to three decimals | Confirmed: `DS:Z:1.14`, `DS:Z:-0.415`; not padded | `pmdtools/scores` |
+| Soft-clipped reads and reads with indels are scored | Confirmed | `pmdtools/scores-softclip`, `pmdtools/scores-indels` |
+
 ### Still to verify
 
-DamageProfiler: soft-clip positions, deletions and insertions including `->T`, flag handling, MD-less input with `-r`, reference names containing `ref`, lowercase MD bases, `-sf` with several species, `-only_merged` with matching reads, CRAM. mapDamage 2.2.3 and PMDtools 0.60: everything in sections 2 and 3.
+- **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
+- **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, base-quality masking with `-Q`, downsampling, paired reads in `misincorporation.txt`.
+- **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes, the reconstruction quirks for reads that combine deletions with insertions or clips, MD tags without `0` separators, the options that are broken upstream.

@@ -1,0 +1,8 @@
+# table produced by DamageProfiler
+# using mapped file merged_names.sam
+# Sample ID: merged_names.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	40	1
++	50	1
+-	45	1

@@ -171,6 +171,8 @@ Every place where native behaviour differs from an original is recorded in `docs
 | D-12 | Input type by file extension; no stdin | Content detection; stdin | No, never reproduced |
 | D-13 | Mirrored indel curves on the 3' plot | Correct orientation | No, never reproduced |
 | D-14 | Log numbers in the JVM locale, inverted percentage | Fixed | No, never reproduced |
+| D-15 | With `-r`, a reference name containing `ref` crashes (`ref1`) or, for `gi\|…\|ref\|…\|` names without MD tags, ends in a NullPointerException | Names are used as written | No, never reproduced |
+| D-16 | `-r` fails without a `.fai` file next to the FASTA, even when every read has an MD tag | The index is used when present and built in memory otherwise | No, never reproduced |
 
 ## 7. Interfaces
 
@@ -424,7 +426,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [ ] M0-01 Decide the open points in section 14 and record the decisions here
 - [x] M0-02 Licence, `CREDITS.md`, `CITATION.cff`, AI disclosure in the README
 - [x] M0-03 Install the Rust toolchain; workspace scaffold; rustfmt, clippy and `cargo-deny` configuration
-- [ ] M0-04 CI for format, lint and tests on Linux x86_64, Linux aarch64, macOS arm64
+- [x] M0-04 CI for format, lint and tests on Linux x86_64, Linux aarch64, macOS arm64
 - [x] M0-05 Reference-tool harness: containers pinned by digest, `xtask golden`, provenance manifest
 - [ ] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
 - [ ] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets

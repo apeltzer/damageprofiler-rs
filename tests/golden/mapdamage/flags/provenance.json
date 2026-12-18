@@ -1,0 +1,41 @@
+{
+  "description": "mapDamage 2.2.3 without the Bayesian step on the flags fixture.",
+  "tool": "mapdamage",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11, R 4.4.2",
+  "command": [
+    "mapDamage",
+    "-i",
+    "flags.sam",
+    "-r",
+    "ref1.fa",
+    "-d",
+    "out",
+    "--no-stats"
+  ],
+  "inputs_sha256": {
+    "flags.sam": "71bc7bb50742862e6ff10e5f346ac974eb5c3170da92b266461b3d69389db4d2",
+    "ref1.fa": "37d07355e63974b4e1d54f3c12c2e78eb8527bb5fae6f0e8da73d3cca9a4da22"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "Fragmisincorporation_plot.pdf",
+    "Length_plot.pdf",
+    "Runtime_log.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T18:14:09Z"
+}

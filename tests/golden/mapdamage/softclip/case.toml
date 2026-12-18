@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on the softclip fixture."
+inputs = ["../../../fixtures/softclip.sam", "../../../fixtures/ref1.fa"]
+args = ["-i", "softclip.sam", "-r", "ref1.fa", "-d", "out", "--no-stats"]
+output_dir = "out"

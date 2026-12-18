@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Baseline: the basic reads on a reference named chrT, MD tags present, no -r."
+inputs = ["../../../fixtures/basic_chrT.sam"]
+args = ["-i", "basic_chrT.sam", "-o", "out"]
+output_dir = "out"

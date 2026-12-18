@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file merged_names.sam
+# Sample ID: merged_names.sam
+DNA base frequencies Sample
+A	C	G	T
+0.24444444444444444	0.2	0.21481481481481482	0.34074074074074073
+
+DNA base frequencies Reference
+A	C	G	T
+0.24444444444444444	0.2	0.21481481481481482	0.34074074074074073

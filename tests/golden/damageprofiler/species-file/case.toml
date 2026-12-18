@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Option -sf with two reference names, one of which contains the substring ref."
+inputs = ["../../../fixtures/two_refs.sam", "../../../fixtures/species.txt"]
+args = ["-i", "two_refs.sam", "-o", "out", "-sf", "species.txt"]
+output_dir = "out"
+keep_streams = true

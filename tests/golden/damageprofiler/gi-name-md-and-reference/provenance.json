@@ -1,0 +1,59 @@
+{
+  "description": "Reads with MD tags on a reference named gi|...|ref|...|, indexed reference given.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "gi.sam",
+    "-o",
+    "out",
+    "-r",
+    "gi.fa"
+  ],
+  "inputs_sha256": {
+    "gi.fa": "21ae79141477761f29fe4bc2dda402e6892ad7dc5a0615f7d0ec050e4fd1d276",
+    "gi.fa.fai": "bd7f088f21c8b3fd88cda64ac516932ebe8fa57210aabc04ce094648ca72a2d2",
+    "gi.sam": "47544c11b22d49423c05fdd5136d067be96e171ae4c428cb392eb8280f740f8b"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "DamagePlot.pdf",
+    "DamagePlot_five_prime.svg",
+    "DamagePlot_three_prime.svg",
+    "DamageProfiler.log",
+    "Length_plot.pdf",
+    "Length_plot_combined_data.svg",
+    "Length_plot_forward_reverse_separated.svg",
+    "dmgprof.json",
+    "editDistance.txt",
+    "edit_distance.pdf",
+    "edit_distance.svg",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "3p_freq_misincorporations.txt",
+    "5pCtoT_freq.txt",
+    "5p_freq_misincorporations.txt",
+    "DNA_comp_genome.txt",
+    "DNA_composition_sample.txt",
+    "_stderr.txt",
+    "_stdout.txt",
+    "dmgprof.json",
+    "editDistance.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-18T18:16:13Z"
+}

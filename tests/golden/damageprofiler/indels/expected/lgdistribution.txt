@@ -1,0 +1,9 @@
+# table produced by DamageProfiler
+# using mapped file indels.sam
+# Sample ID: indels.sam
+# Std: strand of reads
+Std	Length	Occurrences
++	40	2
++	41	4
+-	40	1
+-	41	4

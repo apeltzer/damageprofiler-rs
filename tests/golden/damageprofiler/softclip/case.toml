@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Four perfectly matching reads with a five-base soft clip at one end, on both strands."
+inputs = ["../../../fixtures/softclip.sam"]
+args = ["-i", "softclip.sam", "-o", "out"]
+output_dir = "out"

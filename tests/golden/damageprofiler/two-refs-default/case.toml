@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Reads on two references, no species option."
+inputs = ["../../../fixtures/two_refs.sam"]
+args = ["-i", "two_refs.sam", "-o", "out"]
+output_dir = "out"

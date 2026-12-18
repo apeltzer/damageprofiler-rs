@@ -1,0 +1,5 @@
+tool = "damageprofiler"
+description = "Option -only_merged with three reads named M_* (lengths 40, 45, 50) and two others (55, 60)."
+inputs = ["../../../fixtures/merged_names.sam"]
+args = ["-i", "merged_names.sam", "-o", "out", "-only_merged"]
+output_dir = "out"

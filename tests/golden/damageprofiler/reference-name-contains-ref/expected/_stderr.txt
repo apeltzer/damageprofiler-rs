@@ -1,0 +1,9 @@
+Exception in thread "main" java.lang.StringIndexOutOfBoundsException: begin 1, end 0, length 1
+	at java.base/java.lang.String.checkBoundsBeginEnd(String.java:3319)
+	at java.base/java.lang.String.substring(String.java:1874)
+	at org.damageprofiler.io.FastACacher.getKeyName(FastACacher.java:40)
+	at org.damageprofiler.io.FastACacher.<init>(FastACacher.java:26)
+	at org.damageprofiler.calculations.StartCalculations.readReferenceInCache(StartCalculations.java:436)
+	at org.damageprofiler.calculations.StartCalculations.start(StartCalculations.java:130)
+	at StarterCLI.<init>(StarterCLI.java:11)
+	at RunDamageProfiler.main(RunDamageProfiler.java:30)

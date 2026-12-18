@@ -1,0 +1,3 @@
+#Edit distances for file:merged_names.sam
+Edit distance	Occurrences
+0.0	0

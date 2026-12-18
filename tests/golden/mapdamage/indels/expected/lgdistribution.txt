@@ -1,0 +1,9 @@
+# table produced by mapDamage version 2.2.3
+# using mapped file indels.sam and ref1.fa as reference file
+# Std: strand of reads
+Std	Length	Occurences 
++	40	4
++	42	1
++	41	1
+-	40	4
+-	42	1

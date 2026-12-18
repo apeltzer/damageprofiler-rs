@@ -1,0 +1,22 @@
+{
+  "description": "PMDtools --first on the basic fixture; the tagged release is reported to crash here.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--first"
+  ],
+  "inputs_sha256": {
+    "basic.sam": "b5963ed2ada58e696f10e953b2fb66d436c824c584ba94c5fc69962b48648a71"
+  },
+  "exit_code": 1,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-18T18:14:27Z"
+}

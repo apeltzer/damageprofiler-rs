@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --platypus table on the basic fixture."
+inputs = []
+args = ["--platypus"]
+stdin = "../../../fixtures/basic.sam"
+stdout_file = "platypus.txt"

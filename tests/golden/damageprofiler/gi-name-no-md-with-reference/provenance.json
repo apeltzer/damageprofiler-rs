@@ -1,0 +1,31 @@
+{
+  "description": "Reads without MD tags on a reference named gi|...|ref|...|, indexed reference given.",
+  "tool": "damageprofiler",
+  "tool_version": "1.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "damageprofiler",
+    "-i",
+    "gi_no_md.sam",
+    "-o",
+    "out",
+    "-r",
+    "gi.fa"
+  ],
+  "inputs_sha256": {
+    "gi.fa": "21ae79141477761f29fe4bc2dda402e6892ad7dc5a0615f7d0ec050e4fd1d276",
+    "gi.fa.fai": "bd7f088f21c8b3fd88cda64ac516932ebe8fa57210aabc04ce094648ca72a2d2",
+    "gi_no_md.sam": "64d528b66e7abeb977b770cc8fc4c5108c5017e6afde458d7593ad2cfa6aab9d"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "DamageProfiler.log"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-18T18:16:14Z"
+}

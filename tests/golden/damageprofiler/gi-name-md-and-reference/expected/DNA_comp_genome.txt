@@ -1,0 +1,10 @@
+# table produced by DamageProfiler
+# using mapped file gi.sam
+# Sample ID: gi.sam
+DNA base frequencies Sample
+A	C	G	T
+0.25555555555555554	0.25	0.2611111111111111	0.23333333333333334
+
+DNA base frequencies Reference
+A	C	G	T
+0.25	0.25555555555555554	0.25555555555555554	0.2388888888888889

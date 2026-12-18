@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --printDS on the basic fixture: likelihoods and score per read."
+inputs = []
+args = ["--printDS"]
+stdin = "../../../fixtures/basic.sam"
+stdout_file = "printds.txt"

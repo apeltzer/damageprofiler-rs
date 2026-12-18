@@ -1,0 +1,3 @@
+#Edit distances for file:softclip.sam
+Edit distance	Occurrences
+5.0	0

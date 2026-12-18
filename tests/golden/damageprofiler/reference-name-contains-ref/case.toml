@@ -1,0 +1,6 @@
+tool = "damageprofiler"
+description = "Indexed reference given with -r whose sequence name (ref1) contains the substring ref; the reads have MD tags."
+inputs = ["../../../fixtures/basic.sam", "../../../fixtures/ref1.fa", "../../../fixtures/ref1.fa.fai"]
+args = ["-i", "basic.sam", "-o", "out", "-r", "ref1.fa"]
+output_dir = "out"
+keep_streams = true
