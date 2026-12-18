@@ -1,0 +1,42 @@
+name: Bug report
+description: Something gives a wrong result, crashes, or differs from the original tool
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `damageprofiler-rs --version`
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command line
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If you compared with DamageProfiler, mapDamage2 or PMDtools, give that tool's version and command too
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Minimal input
+      description: A SAM file with a few reads that shows the problem is ideal. Do not attach data you may not share.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system and CPU architecture, and how the tool was installed

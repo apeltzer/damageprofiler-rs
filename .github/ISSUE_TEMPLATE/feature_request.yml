@@ -1,0 +1,19 @@
+name: Feature request
+description: Something the tool should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do?
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Does an existing tool do this?
+      description: Name the tool, version and option, so the feature can be validated against it
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

@@ -1,0 +1,76 @@
+cff-version: 1.2.0
+title: damageprofiler-rs
+message: >-
+  If you use this software, please cite it and the original tool whose
+  function you used: DamageProfiler, mapDamage2 or PMDtools (see CREDITS.md).
+type: software
+authors:
+  - family-names: Peltzer
+    given-names: Alexander
+repository-code: "https://github.com/apeltzer/damageprofiler-rs"
+license: GPL-3.0-or-later
+keywords:
+  - ancient DNA
+  - DNA damage
+  - bioinformatics
+references:
+  - type: article
+    title: "DamageProfiler: fast damage pattern calculation for ancient DNA"
+    authors:
+      - family-names: Neukamm
+        given-names: Judith
+      - family-names: Peltzer
+        given-names: Alexander
+      - family-names: Nieselt
+        given-names: Kay
+    journal: Bioinformatics
+    volume: 37
+    issue: 20
+    start: 3652
+    end: 3653
+    year: 2021
+    doi: 10.1093/bioinformatics/btab190
+  - type: article
+    title: "mapDamage2.0: fast approximate Bayesian estimates of ancient DNA damage parameters"
+    authors:
+      - family-names: Jónsson
+        given-names: Hákon
+      - family-names: Ginolhac
+        given-names: Aurélien
+      - family-names: Schubert
+        given-names: Mikkel
+      - family-names: Johnson
+        given-names: Philip L. F.
+      - family-names: Orlando
+        given-names: Ludovic
+    journal: Bioinformatics
+    volume: 29
+    issue: 13
+    start: 1682
+    end: 1684
+    year: 2013
+    doi: 10.1093/bioinformatics/btt193
+  - type: article
+    title: "Separating endogenous ancient DNA from modern day contamination in a Siberian Neandertal"
+    authors:
+      - family-names: Skoglund
+        given-names: Pontus
+      - family-names: Northoff
+        given-names: Bernd H.
+      - family-names: Shunkov
+        given-names: Michael V.
+      - family-names: Derevianko
+        given-names: Anatoli P.
+      - family-names: Pääbo
+        given-names: Svante
+      - family-names: Krause
+        given-names: Johannes
+      - family-names: Jakobsson
+        given-names: Mattias
+    journal: Proceedings of the National Academy of Sciences
+    volume: 111
+    issue: 6
+    start: 2229
+    end: 2234
+    year: 2014
+    doi: 10.1073/pnas.1318934111
