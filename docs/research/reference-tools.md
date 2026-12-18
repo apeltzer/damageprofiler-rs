@@ -391,7 +391,7 @@ No Rust reimplementation of DamageProfiler or mapDamage was found on GitHub or c
 - mapDamage with CRAM input.
 - PMDtools' licence; the licences of metaDMG-cpp, ngsBriggs, schmutzi and bamUtil (the GitHub API reports none).
 - Performance figures of other tools are their own claims.
-- CRAM 3.1 coverage of the Rust HTS libraries.
+- ~~CRAM 3.1 coverage of the Rust HTS libraries.~~ Measured in M0-08: noodles and rust-htslib both decode every CRAM 3.0 and 3.1 file of the spike, see [the decision record](../decisions/0001-hts-library.md).
 - nf-core/eager issue bodies were read truncated; #1279 by title only.
 - rewrites.bio was read once on 2026-12-18 (page marked as updated 2026-06-16); its guidance is paraphrased in PLAN.md section 2.
 

@@ -265,7 +265,7 @@ trait Stratifier { fn key(&self, rec: &Record) -> StratumKey; }
 
 ## 8. Architecture
 
-**Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool. Each worker walks its records through an `AlignmentView` into thread-local accumulators. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers.
+**Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool; for CRAM it hands over whole containers, which the workers decode themselves. Each worker walks its records through an `AlignmentView` into thread-local accumulators. The spike in M0-08 measured why the pool is needed: with record handling on one thread, extra decompression threads stop helping after two. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers.
 
 **Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
 
@@ -283,15 +283,15 @@ trait Stratifier { fn key(&self, rec: &Record) -> StratumKey; }
 | `damageprofiler-rs` | Command-line binary |
 | `xtask` | Golden-file generation, benchmark harness, documentation generation |
 
-**Performance targets.** These are goals to be measured in M7, not claims: at least ten times the throughput of DamageProfiler 1.1 on one thread; peak memory below 1 GB excluding the cached contig, for any number of reads; near-linear scaling of decoding up to eight threads.
+**Performance targets.** These are goals to be measured in M7, not claims: at least ten times the throughput of DamageProfiler 1.1 on one thread; peak memory below 1 GB excluding the cached contig, for any number of reads (CRAM files with very large containers need an exception or a limit on concurrent containers, see [the decision record](docs/decisions/0001-hts-library.md)); near-linear scaling of decoding up to eight threads.
 
 ## 9. Libraries and tooling
 
-Rust is not installed on this machine yet (OP-18). Versions are pinned in `Cargo.lock`; the list below names the choice and the reason.
+Versions are pinned in `Cargo.lock`; the list below names the choice and the reason.
 
 | Purpose | Choice | Reason, alternative |
 | --- | --- | --- |
-| SAM, BAM, CRAM, FASTA, BGZF | `noodles` | Pure Rust, MIT, static binaries, already used by pmdshodh. Alternative `rust-htslib` binds the C library and has the most proven CRAM 3.1 support. The spike in M0-08 measures both and decides (OP-07). I/O sits behind `RecordSource`, so the choice is reversible. |
+| SAM, BAM, CRAM, FASTA, BGZF | `noodles` | Chosen by the spike in M0-08, see [docs/decisions/0001-hts-library.md](docs/decisions/0001-hts-library.md). Pure Rust, MIT, static binaries, already used by pmdshodh. It decoded every CRAM 3.0 and 3.1 file of the spike correctly and matched `rust-htslib` in throughput. I/O sits behind `RecordSource`, so the choice is reversible. |
 | Decompression | `libdeflater` | Fastest DEFLATE implementation available to noodles |
 | Command line | `clap` 4 (derive) | Help, completions, markdown reference generation |
 | Threads | `rayon` or `crossbeam-channel` | Decided in M2-01 by measurement |
@@ -430,7 +430,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M0-05 Reference-tool harness: containers pinned by digest, `xtask golden`, provenance manifest
 - [ ] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
 - [ ] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets
-- [ ] M0-08 I/O spike: noodles against rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness; decision record
+- [x] M0-08 I/O spike: noodles against rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness; decision record
 - [ ] M0-09 Obtain the DamageProfiler paper supplement (datasets, hardware, per-file runtimes)
 - [x] M0-10 `CONTRIBUTING.md`, `CHANGELOG.md`, issue templates, upstream-version policy
 
@@ -455,7 +455,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [ ] M2-02 Bounded memory, tested above 2^31 records
 - [ ] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
 - [ ] M2-04 `--max-reads`, `--subsample`, `--seed`
-- [ ] M2-05 CRAM 3.0 and 3.1 input
+- [ ] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [ ] M2-06 Region and reference restriction, using the index when present
 - [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks
 - [ ] M2-08 aarch64 build and determinism test across architectures
@@ -537,7 +537,7 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | OP-04 | **Binary name.** A drop-in needs to answer to `damageprofiler`, which collides with the Java package in Bioconda. | Ship `damageprofiler-rs`; behave as `legacy` when invoked under the name `damageprofiler`; let the nf-core module call `damageprofiler-rs legacy`. No `damageprofiler` file in the Bioconda package. | M1-07, M8-08 |
 | OP-05 | **mapDamage target.** Release 2.2.3 or unreleased master. | 2.2.3. Master's per-library split is available natively through `--by library`. | M4-02 |
 | OP-06 | **PMD scoring and pmdshodh.** Reimplement, depend on it, or leave scoring to it. Also: PMDtools tag 0.60 or master as the byte-level target. | Contact the pmdshodh author first. Implement scoring in the shared engine, since the formula is small and it lets profile and score share one pass, and validate against both PMDtools and pmdshodh. Target the 0.60 tag, which is what Bioconda ships. | M6-02 |
-| OP-07 | **HTS library.** noodles or rust-htslib. | noodles, confirmed or overturned by the spike. | M0-08 |
+| OP-07 | **HTS library.** noodles or rust-htslib. | **noodles**, confirmed by the spike on 2026-12-18 ([decision record](docs/decisions/0001-hts-library.md)). Consequences: mismatches in CRAM input are always computed from the reference, because noodles does not regenerate MD; threaded CRAM decoding is our own container pool (M2-05). | M0-08 |
 | OP-08 | **Native defaults that differ between tools.** Soft clips: do clipped bases shift positions? Read filters: which flags are excluded by default? | Positions count from the molecule end, so clipped bases shift positions but are not themselves counted as matches, mismatches or composition. Exclude unmapped, secondary, supplementary, QC-fail and duplicate reads by default, as mapDamage does. | M1-01, M4-01 |
 | OP-09 | **Unmerged pairs.** Treat the 5' end of each mate as one end of the fragment and take length from the template length? | Yes, in native mode, in M4. Until then, paired reads are handled as DamageProfiler handles them. | M4-07 |
 | OP-10 | **Which models belong in 1.0?** | Both the Briggs fit (needed for rescaling) and the per-stratum exponential fit with a significance test. PyDamage's predicted-accuracy classifier stays out: its coefficients are GPL-3.0 and it needs separate validation. | M5 |
@@ -557,7 +557,7 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | --- | --- |
 | Java number formatting cannot be reproduced in every case | Differential tests over millions of values early in M1; the fallback rule in section 6 |
 | Source-derived findings about the originals are wrong | M0-06 verifies each at runtime before any code depends on it |
-| CRAM 3.1 support in the chosen library is incomplete | M0-08 spike; I/O behind a trait |
+| CRAM 3.1 support in the chosen library is incomplete | The M0-08 spike found no decoding failure in files written by samtools 1.25 with every 3.1 profile. Files from other writers are tested in M2-05. I/O stays behind a trait |
 | Scope of three tools plus models delays the drop-in | Tiers; 0.1 contains only M1 |
 | Model fits disagree with mapDamage for reasons in mapDamage (open issues #64, #65) | Compare on simulated truth as well; document each disagreement; report upstream only after manual reproduction |
 | Duplicated effort with pmdshodh | OP-06: contact first |
