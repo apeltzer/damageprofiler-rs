@@ -103,5 +103,5 @@ fn native_reference_is_the_fasta_under_the_read() {
             compared += 1;
         }
     }
-    assert!(compared > 40, "only {compared} reads compared");
+    assert_eq!(compared, 78);
 }
