@@ -8,7 +8,7 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 
 
 writes seven files into the output directory. This page says what is in them.
 
-The input is SAM, BAM, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay; the summary file `damageprofiler-rs.json` has format version 0.1 and may change until its schema is published.
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay; the summary file `damageprofiler-rs.json` has format version 0.1 and may change until its schema is published.
 
 ## Which reads are counted
 
@@ -64,7 +64,7 @@ Two options count fewer reads than the input has. Neither changes how a read is 
 
 Whether a record belongs to the share depends on its read name and on `--seed`, and on nothing else:
 
-- The same reads are chosen for any number of threads, from SAM and from BAM, in any order of the records, on any machine, and in the next run. `--seed` is 0 unless given; another seed chooses other reads.
+- The same reads are chosen for any number of threads, from SAM, BAM and CRAM, in any order of the records, on any machine, and in the next run. `--seed` is 0 unless given; another seed chooses other reads.
 - Records with the same name are chosen together: the two reads of a pair, and the secondary and supplementary alignments of a read.
 - With one seed, the reads of a smaller fraction are among those of a larger one.
 - The share is the fraction on average, not exactly, because every name is a draw of its own. Of a million reads, `0.1` gives 100,000 give or take a few hundred.
@@ -87,6 +87,33 @@ When the input is standard input and the run stops this way, nothing is said abo
 ### What they save
 
 A share saves the decoding and counting of the other records, not the reading of the file. A stop saves everything behind it. On a BAM file of 2.9 million records, one thread took 4.0 s for all reads, 2.5 s for `--subsample 0.5`, 1.2 s for `--subsample 0.1` and 0.14 s for `--max-reads 100000`; with sixteen threads 0.34 s, 0.22 s, 0.22 s and 0.02 s ([decision record](decisions/0004-sampling.md)).
+
+## CRAM input
+
+CRAM 3.0 and 3.1 are read, by `profile` and by `legacy`, from a file or from standard input. A file of another version ends the run with exit code 3; `samtools view -C --output-fmt-option version=3.1` writes one that is read.
+
+**The reference.** A CRAM file stores most reads as what differs from the reference, so `-r` has to name the FASTA file that the reads were mapped to. It is not looked for anywhere else: not through `REF_PATH` or `REF_CACHE`, not at the path in the header, not on a server. What can go wrong is told apart:
+
+| Message | Meaning |
+| --- | --- |
+| "… and no reference was given" | `-r` is missing |
+| "… the reference sequence `NAME`, which the reference that was given does not have" | The FASTA file lacks a sequence that reads are on. A FASTA file with only some of the sequences is enough for SAM and BAM with `MD` tags, not for CRAM |
+| "… is not the one the CRAM file was written with: the bases of `NAME` from position … to … do not have the checksum in the file" | The FASTA file has other bases there than the one the file was written with |
+
+All three are exit code 2. Lowercase letters in the FASTA file do not matter.
+
+**Mismatches are counted against the reference**, as for a BAM file without `MD` tags: a CRAM file has no `MD` tags unless it was written to keep them (`store_md` of samtools), and then they are used. The numbers are those of the BAM file with the same reads.
+
+**A file with its reference inside** (`embed_ref`) still needs `-r`, because its reads have no `MD` tags to count with. **A file written without a reference** (`no_ref`) keeps its tags and is counted without `-r`.
+
+**Threads and memory.** A CRAM file is made of containers of some thousands of reads, and a container is unpacked as a whole, by the thread that counts its reads. Each thread holds one container at a time, so memory grows with the number of threads and with the size of the containers. With the 10,000 reads per container that samtools writes unless told otherwise, 2.9 million reads of a human chromosome took 157 MiB on one thread and 452 MiB on sixteen, the chromosome included; with the 100,000 of the `archive` profile, 2.3 GiB on sixteen. Fewer threads is the way to less. The same reads took a quarter longer to count from CRAM 3.1 than from BAM, and three times as long again from an `archive` file ([decision record](decisions/0005-cram.md)).
+
+**Files of other programs.** Besides files of samtools, files of Picard, of scramble (io_lib) and of cramtools are among the tests. Two kinds deserve a word:
+
+- Picard 2.18.9 and cramtools 3.0 count the positions in a slice with reads of several sequences from −1, where the specification has 0. samtools 1.16.1 and 1.25 refuse such files. They are read here, with the reads where samtools 1.10 has them.
+- A file written without read names, or without those of pairs (`scramble -n`), gives its reads made-up names. `--subsample` chooses by name and so chooses other reads from it than from the file it was made from.
+
+An index of the CRAM file (`.crai`) is not used.
 
 ## Symbols
 
@@ -170,4 +197,4 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 
 ## Exit codes
 
-0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit. 3 for CRAM input, which this version cannot read yet.
+0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit, a CRAM file without its reference. 3 for a CRAM file of a version other than 3.0 and 3.1.

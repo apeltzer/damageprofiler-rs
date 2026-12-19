@@ -13,10 +13,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use damageprofiler_core::legacy::{self, Compat, LegacyCounts};
+use damageprofiler_core::legacy::{self, Compat, LegacyCounts, LegacyError};
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::ReferenceProvider;
-use damageprofiler_core::source::RecordSource;
 
 use crate::exit;
 use crate::input::{self, Failure};
@@ -34,9 +33,10 @@ Run with the command line of the Java DamageProfiler 1.1 and write its output fi
 Usage: damageprofiler-rs legacy -i <INPUT> -o <OUTPUT> [OPTIONS]
 
 Options:
-  -i <INPUT>          REQUIRED. The input SAM or BAM file.
+  -i <INPUT>          REQUIRED. The input SAM, BAM or CRAM file.
   -o <OUTPUT>         REQUIRED. The output folder. It is created if it does not exist.
-  -r <REFERENCE>      The reference (FASTA). Needed for reads without an MD tag.
+  -r <REFERENCE>      The reference (FASTA). Needed for CRAM input and for reads
+                      without an MD tag.
   -t <THRESHOLD>      Number of positions in the frequency tables and in dmgprof.json,
                       1 to 100. Default: 25
   -s <SPECIES>        Reference sequence names, separated by commas. One set of files
@@ -249,7 +249,8 @@ fn run(options: &Options) -> Result<(), Failure> {
     let species = species(options).map_err(Failure::input)?;
     let threads = Threads::new(options.threads);
     let mut input = input::open(&options.input, false, threads)?;
-    let reference = input::open_reference(options.reference.as_deref(), input.header())?;
+    let threads = input::threads_for(&input, threads);
+    let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     if let Some((_, check)) = &reference {
         // The Java tool does not compare the two (D-20), and with MD tags it
         // does not read the reference at all. So this is no error here.
@@ -265,7 +266,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     }
     let provider = reference
         .as_ref()
-        .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
+        .map(|(fasta, _)| &**fasta as &dyn ReferenceProvider);
     let groups = legacy::count_groups(
         &mut input,
         provider,
@@ -276,7 +277,10 @@ fn run(options: &Options) -> Result<(), Failure> {
     // Also when counting failed: the last read of a file that was cut off is
     // a likely place for it to fail.
     input::warn_if_cut_off(&input);
-    let groups = groups.map_err(|error| Failure::input(format!("{}: {error}", options.input)))?;
+    let groups = groups.map_err(|error| match &error {
+        LegacyError::Read(read) => input::read_failure(&options.input, read),
+        _ => Failure::input(format!("{}: {error}", options.input)),
+    })?;
 
     // One group at a time: each has its full table only while it is written.
     for group in groups {

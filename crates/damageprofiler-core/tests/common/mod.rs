@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use damageprofiler_core::record::{CigarKind, Flags, Record, parse_cigar};
 use noodles::sam::alignment::io::Write as _;
-use noodles::{bam, sam};
+use noodles::{bam, cram, fasta, sam};
 
 /// Root of the repository.
 pub fn repository() -> PathBuf {
@@ -38,6 +38,53 @@ pub fn write_bam(path: &Path, text: &str) {
             .expect("record written");
     }
     writer.try_finish().expect("file finished");
+}
+
+/// Writes SAM text as a CRAM file of version 3.0 against the sequences of a
+/// FASTA file, with the writer of noodles: 10,240 records to a container.
+/// The reads need not agree with the reference; where they do not, the file
+/// says so base by base. `MD` and `NM` are kept as the text has them.
+pub fn write_cram(path: &Path, text: &str, reference: &Path) {
+    let sequences: Vec<fasta::Record> = fasta::io::Reader::new(std::io::BufReader::new(
+        fs::File::open(reference).expect("the reference"),
+    ))
+    .records()
+    .collect::<Result<_, _>>()
+    .expect("sequences");
+    let repository = fasta::Repository::new(fasta::repository::adapters::Records::from(sequences));
+    let mut reader = sam::io::Reader::new(text.as_bytes());
+    let header = reader.read_header().expect("a header");
+    let mut writer = cram::io::writer::Builder::default()
+        .set_reference_sequence_repository(repository)
+        .build_from_path(path)
+        .expect("a new file");
+    writer.write_header(&header).expect("header written");
+    for record in reader.record_bufs(&header) {
+        writer
+            .write_alignment_record(&header, &record.expect("a record"))
+            .expect("record written");
+    }
+    writer.try_finish(&header).expect("file finished");
+}
+
+/// Writes a FASTA file with a sequence of made-up bases for each name and
+/// length, the same on every machine, sixty to a line.
+pub fn write_reference(path: &Path, sequences: &[(&str, u64)]) {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut text = String::new();
+    for (name, length) in sequences {
+        text.push_str(&format!(">{name}\n"));
+        for at in 0..*length {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            text.push(char::from(b"ACGT"[(state % 4) as usize]));
+            if at % 60 == 59 || at + 1 == *length {
+                text.push('\n');
+            }
+        }
+    }
+    fs::write(path, text).expect("reference written");
 }
 
 /// A fixture SAM file: reference names in header order and the records.

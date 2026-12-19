@@ -19,6 +19,9 @@ allow = [
     "Unicode-3.0",
     "Unlicense",
     "GPL-3.0-or-later",
+    # libbz2-rs-sys, through noodles-cram: CRAM blocks can be compressed with bzip2.
+    # A permissive licence of the BSD kind, without an advertising clause.
+    "bzip2-1.0.6",
 ]
 
 [bans]

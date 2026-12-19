@@ -74,10 +74,19 @@ pub struct Options {
 /// Packs data into BGZF blocks.
 fn bgzf(data: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(data.len() / 3);
-    for chunk in data.chunks(BLOCK_DATA) {
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(1));
+    let deflate = |chunk: &[u8], level| -> Result<Vec<u8>> {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(level));
         encoder.write_all(chunk)?;
-        let deflated = encoder.finish()?;
+        Ok(encoder.finish()?)
+    };
+    for chunk in data.chunks(BLOCK_DATA) {
+        let mut deflated = deflate(chunk, 1)?;
+        // Data that does not compress can come out longer than it went in, by
+        // how much depends on the deflate library that the build has. Stored
+        // as it is, it has five bytes more, which fits.
+        if 18 + deflated.len() + 8 > 1 << 16 {
+            deflated = deflate(chunk, 0)?;
+        }
         let size = 18 + deflated.len() + 8;
         ensure!(size <= 1 << 16, "a block of {size} bytes does not fit BGZF");
         let mut crc = flate2::Crc::new();

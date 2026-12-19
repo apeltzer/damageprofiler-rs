@@ -179,6 +179,16 @@ rust-htslib can also link a system htslib, which would give a current version. T
 
 In each case the first step is a second `RecordSource` backed by rust-htslib behind a Cargo feature, not a replacement.
 
+## What became of it in M2-05
+
+[Decision 0005](0005-cram.md) has the evidence. In short, on the points above that were left open:
+
+- **Files of other writers** were tested: four older versions of samtools, three of Picard, scramble and cramtools. They brought up two cases of the first trigger, files that samtools decodes and noodles 0.122 decodes wrongly or panics on: reads that reach beyond the end of their reference sequence in files of htsjdk, and slices of old htsjdk whose positions count from −1. Both are worked around in this tool. Neither has been reported to noodles yet.
+- **LZMA blocks and containers with several slices** are among the fixtures and are read. **CRAM 2.1** is refused with exit code 3.
+- **The comparison of `correctness.sh`** became `tests/cram_reads_fixtures.rs`. It compares with the SAM file that each CRAM file was written from and not with the output of samtools, so that it needs no samtools to run.
+- **The reference** is given with `-r` and looked up nowhere else, as decided here.
+- **The memory target** got its exception and no limit: memory grows with the size of the containers times the number of threads.
+
 ## Reproduce
 
 Needs Rust, samtools 1.25, hyperfine 2 and about 2 GB of disk. From the repository root:

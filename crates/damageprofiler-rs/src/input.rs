@@ -1,11 +1,12 @@
 //! Opening the input and the reference, for both commands.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::IndexedFasta;
 use damageprofiler_core::resolve::ReferenceCheck;
-use damageprofiler_core::source::{AlignmentFile, Header, ReadError};
+use damageprofiler_core::source::{AlignmentFile, ReadError, RecordSource, ReferenceProblem};
 
 use crate::exit;
 
@@ -28,16 +29,29 @@ impl Failure {
     }
 }
 
-/// A read error as a failure. The message names the input, and CRAM, which is
-/// a valid input that this version cannot read, gets the exit code for that.
+/// A read error as a failure. The message names the input, and for a CRAM
+/// file that lacks its reference the option that gives it. A CRAM file of a
+/// version that cannot be read is a valid input and gets the exit code for
+/// what is not supported.
 pub fn read_failure(input: &str, error: &ReadError) -> Failure {
     let message = match error {
         // This message has the path in it.
         ReadError::Open { .. } => error.to_string(),
+        ReadError::Reference {
+            problem: ReferenceProblem::NotGiven,
+            ..
+        } => format!(
+            "{input}: {error}. Give the FASTA file that the reads were mapped to with \
+             -r/--reference"
+        ),
+        ReadError::Reference { .. } => format!(
+            "{input}: {error}. The file given with -r/--reference has to be the FASTA file \
+             that the reads were mapped to"
+        ),
         _ => format!("{input}: {error}"),
     };
     let code = match error {
-        ReadError::Cram => exit::UNSUPPORTED,
+        ReadError::CramVersion { .. } => exit::UNSUPPORTED,
         _ => exit::INPUT,
     };
     Failure { code, message }
@@ -57,16 +71,29 @@ pub fn open(input: &str, stdin: bool, threads: Threads) -> Result<AlignmentFile,
     .map_err(|error| read_failure(input, &error))
 }
 
-/// Opens the reference, if one was given, and compares it with the header.
+/// The threads as this input uses them: one that no thread of its own
+/// unpacks, which is SAM text and CRAM, has them all for counting.
+pub fn threads_for(input: &AlignmentFile, threads: Threads) -> Threads {
+    if input.has_unpackers() {
+        threads
+    } else {
+        threads.all_counting()
+    }
+}
+
+/// Opens the reference, if one was given, compares it with the header of the
+/// input and gives it to the input, which needs it if it is a CRAM file.
 pub fn open_reference(
     path: Option<&Path>,
-    header: &Header,
-) -> Result<Option<(IndexedFasta, ReferenceCheck)>, Failure> {
+    input: &mut AlignmentFile,
+) -> Result<Option<(Arc<IndexedFasta>, ReferenceCheck)>, Failure> {
     let Some(path) = path else {
         return Ok(None);
     };
     let fasta = IndexedFasta::open(path).map_err(|error| Failure::input(error.to_string()))?;
-    let check = ReferenceCheck::of(header, &fasta);
+    let check = ReferenceCheck::of(input.header(), &fasta);
+    let fasta = Arc::new(fasta);
+    input.set_reference(Arc::clone(&fasta) as _);
     Ok(Some((fasta, check)))
 }
 

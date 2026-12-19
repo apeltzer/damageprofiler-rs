@@ -94,6 +94,8 @@ pub struct Threads {
     batch: BatchSize,
     /// See [`Threads::with_room_for_groups`].
     room_for_groups: Option<usize>,
+    /// See [`Threads::all_counting`].
+    all_count: bool,
 }
 
 impl Default for Threads {
@@ -108,6 +110,7 @@ impl Threads {
         total: NonZero::<usize>::MIN,
         batch: BatchSize::DEFAULT,
         room_for_groups: None,
+        all_count: false,
     };
 
     /// `total` threads at work; zero is taken as one.
@@ -140,6 +143,19 @@ impl Threads {
         }
     }
 
+    /// The same threads, none of which unpacks: for an input that has no
+    /// blocks for threads of their own to unpack, which is SAM text and CRAM
+    /// ([`AlignmentFile::has_unpackers`](crate::source::AlignmentFile::has_unpackers)).
+    /// The containers of a CRAM file are unpacked by the threads that count.
+    /// The result of a run does not depend on it.
+    #[must_use]
+    pub const fn all_counting(self) -> Self {
+        Self {
+            all_count: true,
+            ..self
+        }
+    }
+
     /// The bytes asked for with [`Threads::with_room_for_groups`], if any.
     pub const fn room_for_groups(self) -> Option<usize> {
         self.room_for_groups
@@ -157,6 +173,7 @@ impl Threads {
     /// (`docs/decisions/0002-threads.md`).
     pub const fn unpackers(self) -> usize {
         match self.total.get() {
+            _ if self.all_count => 0,
             1 => 0,
             total if total < 8 => 1,
             total => total / 4,
@@ -187,6 +204,9 @@ fn count_batch<R: RawRecords, C: Counter>(
     let mut ordered = C::Ordered::default();
     let before = counter.counted();
     for index in 0..raw.len() {
+        // Before anything else: a record that cannot be had stops the run,
+        // wanted or not.
+        raw.unpack(index).map_err(Stop::Read)?;
         if !counter.wants(raw, index) {
             continue;
         }
@@ -201,10 +221,7 @@ fn count_batch<R: RawRecords, C: Counter>(
 /// The size of the next batch when at most `room` records may still be handed
 /// out.
 fn within(batch: BatchSize, room: u64) -> BatchSize {
-    BatchSize {
-        records: usize::try_from(room).map_or(batch.records, |room| room.min(batch.records)),
-        ..batch
-    }
+    usize::try_from(room).map_or(batch, |room| batch.at_most(room))
 }
 
 /// Sends every record of `source` through a counter.
@@ -420,8 +437,10 @@ impl<'a, R: RawRecords, C: Counter, F: FnMut(C::Ordered)> Collected<'a, R, C, F>
         }
     }
 
-    fn take(&mut self, (index, result, raw): Done<R, C>) {
+    fn take(&mut self, (index, result, mut raw): Done<R, C>) {
         self.out -= raw.len() as u64;
+        // Only the buffers are kept: there may be many spare batches.
+        raw.release();
         self.spare.push(raw);
         match result {
             Ok((ordered, counted)) => {
