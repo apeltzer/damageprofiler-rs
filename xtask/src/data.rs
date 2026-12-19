@@ -115,6 +115,22 @@ struct Open {
     reason: String,
 }
 
+/// Every downloadable file of the manifest, as `<dataset id>/<file name>`, with
+/// the SHA-256 the manifest gives for it, if it gives one.
+pub fn files() -> Result<std::collections::BTreeMap<String, Option<String>>> {
+    let manifest = load(&repository_root())?;
+    Ok(manifest
+        .dataset
+        .iter()
+        .flat_map(|dataset| {
+            dataset
+                .file
+                .iter()
+                .map(|file| (format!("{}/{}", dataset.id, file.name), file.sha256.clone()))
+        })
+        .collect())
+}
+
 /// What `cargo xtask data` should do.
 pub enum Action {
     List,

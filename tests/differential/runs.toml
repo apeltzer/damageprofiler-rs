@@ -1,0 +1,243 @@
+# Differential runs on real data (issue M1-11): the original tool and this tool
+# get the same input and the same arguments, and every file the original writes
+# has to be there with the same bytes. `cargo xtask differential` runs them.
+#
+# Paths
+#   data/<id>/<file>   a file of data/datasets.toml, fetched with `cargo xtask data fetch`
+#   derived/<name>     a file made below, from those, before the runs
+# Both tools are started in a directory that holds `data`, `derived` and `out`
+# under these names, because DamageProfiler writes the input path into its files.
+#
+# [[derived]] has a `name`, a `description` and one of
+#   tool, args   a tool of reference-tools/manifest.toml, run in its pinned container;
+#                it has to write derived/<name>
+#   gunzip       the file to decompress
+#   copy         the file to copy: data/..., or a path in this repository
+#   faidx        the FASTA file to index with the pinned samtools; made whenever
+#                that file is needed, because DamageProfiler 1.1 fails without it (D-16)
+#
+# [[run]] has a `name`, what it `covers`, and the `args` of DamageProfiler 1.1
+# without `-o`. A registered deviation is stated with `deviation` and
+# `only_ours`, the folders that only this tool writes; a run fails when the
+# difference found is not exactly the one stated.
+
+# ---------------------------------------------------------------------------
+# Derived inputs
+# ---------------------------------------------------------------------------
+
+[[derived]]
+name = "Mammoth_MT_Krause.fasta"
+description = "The mammoth reference in a directory where an index can be written next to it"
+copy = "data/mammoth-mt-reference/Mammoth_MT_Krause.fasta"
+
+[[derived]]
+name = "Mammoth_MT_Krause.fasta.fai"
+description = "Its index"
+faidx = "derived/Mammoth_MT_Krause.fasta"
+
+[[derived]]
+name = "chr20.fa"
+description = "GRCh37 chromosome 20, decompressed"
+gunzip = "data/grch37-chr20/chr20.fa.gz"
+
+[[derived]]
+name = "chr20.fa.fai"
+description = "Its index"
+faidx = "derived/chr20.fa"
+
+[[derived]]
+name = "chr21.fa"
+description = "GRCh37 chromosome 21, decompressed"
+gunzip = "data/grch37-chr21/chr21.fa.gz"
+
+[[derived]]
+name = "chr21.fa.fai"
+description = "Its index"
+faidx = "derived/chr21.fa"
+
+[[derived]]
+name = "chr22_40kb.fasta"
+description = "The reference of the three modern human files from nf-core/test-datasets"
+copy = "data/chr22-40kb-reference/genome.fasta"
+
+[[derived]]
+name = "chr22_40kb.fasta.fai"
+description = "Its index"
+faidx = "derived/chr22_40kb.fasta"
+
+[[derived]]
+name = "sarscov2.fasta"
+description = "The SARS-CoV-2 reference"
+copy = "data/sarscov2-reference/genome.fasta"
+
+[[derived]]
+name = "sarscov2.fasta.fai"
+description = "Its index"
+faidx = "derived/sarscov2.fasta"
+
+[[derived]]
+name = "jk2782.no_md.bam"
+description = "jk2782-mammoth-mt without MD tags"
+tool = "samtools"
+args = ["view", "-b", "--no-PG", "-x", "MD", "-o", "derived/jk2782.no_md.bam", "data/jk2782-mammoth-mt/JK2782.mapped.bam"]
+
+[[derived]]
+name = "jk2067.chr21.no_md.bam"
+description = "The reads of jk2067 on chromosome 21, without MD tags"
+tool = "samtools"
+args = ["view", "-b", "--no-PG", "-x", "MD", "-e", "rname==\"21\"", "-o", "derived/jk2067.chr21.no_md.bam", "data/jk2067/JK2067.bam"]
+
+[[derived]]
+name = "hg00096.no_md.bam"
+description = "hg00096-chr20 without MD tags"
+tool = "samtools"
+args = ["view", "-b", "--no-PG", "-x", "MD", "-o", "derived/hg00096.no_md.bam", "data/hg00096-chr20/HG00096.chrom20.bam"]
+
+[[derived]]
+name = "jk2134.by_name.bam"
+description = "jk2134-ena sorted by read name, so the reads come in another order"
+tool = "samtools"
+args = ["sort", "-n", "--no-PG", "-o", "derived/jk2134.by_name.bam", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam"]
+
+[[derived]]
+name = "jk2067_downsampled.sam"
+description = "jk2067-downsampled as SAM text"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-o", "derived/jk2067_downsampled.sam", "data/jk2067-downsampled/JK2067_downsampled_s0.1.bam"]
+
+[[derived]]
+name = "species_jk2067.txt"
+description = "Four reference names for -sf: two plain, one with spaces around it, one without reads"
+copy = "tests/differential/species_jk2067.txt"
+
+# ---------------------------------------------------------------------------
+# Runs: each dataset as it is
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2067"
+covers = "Ancient human, shotgun, bwa aln, single-end, full UDG; reads on 86 reference sequences"
+args = ["-i", "data/jk2067/JK2067.bam"]
+
+[[run]]
+name = "jk2067-downsampled"
+covers = "The file the test profile of nf-core/eager starts from"
+args = ["-i", "data/jk2067-downsampled/JK2067_downsampled_s0.1.bam"]
+
+[[run]]
+name = "jk2782-mammoth-mt"
+covers = "Mitochondrial capture without UDG treatment, merged pairs; seven of eight records are unmapped"
+args = ["-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam"]
+
+[[run]]
+name = "jk2802-mammoth-mt"
+covers = "Mitochondrial capture with full UDG treatment"
+args = ["-i", "data/jk2802-mammoth-mt/JK2802.mapped.bam"]
+
+[[run]]
+name = "jk2134-ena"
+covers = "Human mitochondrial genome, merged pairs, soft clips from realignment around the origin"
+args = ["-i", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam"]
+
+[[run]]
+name = "hg00096-chr20"
+covers = "Modern human without damage: 2.9 million reads of 100 bases, unmerged pairs, soft clips, bwa"
+args = ["-i", "data/hg00096-chr20/HG00096.chrom20.bam"]
+
+# ---------------------------------------------------------------------------
+# Runs: options
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2067-species-list"
+covers = "-s with three reference names: one folder per name"
+args = ["-i", "data/jk2067/JK2067.bam", "-s", "MT,21,X"]
+
+[[run]]
+name = "jk2067-species-file"
+covers = "-sf with four names, one of them without reads"
+args = ["-i", "data/jk2067/JK2067.bam", "-sf", "derived/species_jk2067.txt"]
+deviation = "D-11"
+only_ours = ["GL000207.1"]
+
+[[run]]
+name = "jk2067-threshold-30"
+covers = "-t 30: the frequency tables stop at position 30"
+args = ["-i", "data/jk2067/JK2067.bam", "-t", "30"]
+
+[[run]]
+name = "jk2802-only-merged"
+covers = "-only_merged on a file with merged and unmerged reads"
+args = ["-i", "data/jk2802-mammoth-mt/JK2802.mapped.bam", "-only_merged"]
+
+[[run]]
+name = "jk2134-only-merged"
+covers = "-only_merged on 200,000 reads"
+args = ["-i", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam", "-only_merged"]
+
+# ---------------------------------------------------------------------------
+# Runs: reference bases from a FASTA file
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2782-with-reference"
+covers = "-r on reads that have MD tags"
+args = ["-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta"]
+
+[[run]]
+name = "jk2782-no-md"
+covers = "Reads without MD tags: every reference base comes from the FASTA"
+args = ["-i", "derived/jk2782.no_md.bam", "-r", "derived/Mammoth_MT_Krause.fasta"]
+
+[[run]]
+name = "jk2067-chr21-no-md"
+covers = "Reads without MD tags on a chromosome of 48 million bases with long runs of N"
+args = ["-i", "derived/jk2067.chr21.no_md.bam", "-r", "derived/chr21.fa"]
+
+[[run]]
+name = "hg00096-with-reference"
+covers = "-r with a FASTA that holds one of the 86 sequences of the header (nf-core/eager issue 1127)"
+args = ["-i", "data/hg00096-chr20/HG00096.chrom20.bam", "-r", "derived/chr20.fa"]
+
+[[run]]
+name = "hg00096-no-md"
+covers = "2.9 million reads without MD tags, with soft clips, insertions and deletions, against the FASTA"
+args = ["-i", "derived/hg00096.no_md.bam", "-r", "derived/chr20.fa"]
+
+# ---------------------------------------------------------------------------
+# Runs: format and order of the input
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2067-downsampled-sam"
+covers = "SAM text instead of BAM"
+args = ["-i", "derived/jk2067_downsampled.sam"]
+
+[[run]]
+name = "jk2134-by-name"
+covers = "Another order of the reads, which changes the order of the Java tool's hash maps (D-19)"
+args = ["-i", "derived/jk2134.by_name.bam"]
+
+# ---------------------------------------------------------------------------
+# Runs: other mappers
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "bwa-mem"
+covers = "bwa mem: three quarters of the reads longer than 100 bases, hard clips, secondary alignments"
+args = ["-i", "data/modern-bwa-mem/test.paired_end.sorted.bam"]
+
+[[run]]
+name = "bwa-mem-duplicates"
+covers = "Flagged duplicates, which DamageProfiler 1.1 counts like other reads (D-08)"
+args = ["-i", "data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam"]
+
+[[run]]
+name = "star-rna"
+covers = "STAR: N operators for introns, soft clips, secondary alignments, no MD tags"
+args = ["-i", "data/modern-star-rna/test.rna.paired_end.sorted.bam", "-r", "derived/chr22_40kb.fasta"]
+
+[[run]]
+name = "minimap2"
+covers = "minimap2 with the short-read preset on a viral genome, no MD tags"
+args = ["-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta"]

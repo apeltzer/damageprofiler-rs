@@ -57,3 +57,15 @@ digest = "sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a
 platform = "linux/amd64"
 command = ["samtools"]
 ignore = []
+
+# Downstream of DamageProfiler: `cargo xtask differential` runs it on the output of
+# the Java tool and of this tool and compares what it parsed.
+[tools.multiqc]
+version = "1.35"
+image = "quay.io/biocontainers/multiqc"
+tag = "1.35--pyhdfd78af_2"
+digest = "sha256:ceace1ca5329886d92600c225d34a523020c163b1599403e44c8d895d2dfb2a2"
+platform = "linux/amd64"
+command = ["multiqc"]
+runtime = "Python 3.14.7"
+ignore = []

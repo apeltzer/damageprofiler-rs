@@ -44,11 +44,24 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | | Illumina two-colour | `post6-udg-half-two-colour`, `barley-tu1117` |
 | | Not Illumina | `tumat-wolf-bgiseq` (BGISEQ-500) |
 | Mapper | bwa aln, bwa mem, bowtie2, minimap2 with `=`/`X` | `jk2134` with the four commands of the paper |
+| | bwa mem, minimap2 and STAR on modern data, as the files come | `modern-bwa-mem`, `modern-bwa-mem-duplicates`, `sarscov2-minimap2`, `modern-star-rna` (`N` operators) |
 | | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others are produced in M7-03 |
 | Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM conversions of `jk2067` and `hg00096-chr20` |
 | Size | Very large; more than 2^31 records | `loschbour`; `loschbour` replicated |
 
 Format variants and edge cases that need a hand-built input (IUPAC codes, hard clips, truncated files, a header without reads) are fixtures, not downloads.
+
+## What is compared with DamageProfiler 1.1 so far
+
+The differential runs of [tests/differential/runs.toml](../tests/differential/runs.toml) use the medium tier, which is every dataset that is ready without mapping. Their result is in [tests/differential/record.md](../tests/differential/record.md). They cover:
+
+- ancient human shotgun data, two mitochondrial captures with and without UDG treatment, and a modern genome;
+- single-end reads, merged pairs and unmerged pairs;
+- bwa aln, bwa mem, minimap2 and STAR;
+- SAM and BAM, reads with `MD` tags and reads whose bases come from a FASTA file, soft clips, hard clips, `N` operators, secondary alignments, flagged duplicates, reads longer than 100 bases, coordinate order and name order;
+- from 197 to 2.9 million reads per file.
+
+Not compared on real data yet, because the files have to be mapped first (M7-03) or the format cannot be read yet: a bacterial pathogen, a plant genome, a metagenome, UDG-half and single-stranded libraries, two-colour chemistry and BGISEQ data, bowtie2, MALT, strobealign, mapAD, CRAM (M2-05), and inputs of several gigabytes. Each becomes an entry in `runs.toml` when its file exists.
 
 ## The paper's five benchmark files
 
