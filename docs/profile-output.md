@@ -4,10 +4,11 @@
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] \
     [--by reference,library] [--min-reads-per-stratum 1] \
     [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
-    [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1]
+    [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots]
 ```
 
-writes seven files into the output directory. This page says what is in them.
+writes seven files into the output directory and three plots into `plots/` below it. This page says what is in them.
 
 The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.0, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
@@ -250,6 +251,25 @@ The other frequencies of `frequencies.tsv` follow from `counts`: the count of a 
 **Versions.** `format_version` says which layout a file has. A key added raises the second number, and a program written for the first can pass over keys it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`. A file of 1.1 would not fit the schema of 1.0, which refuses its new key.
 
 **Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
+
+## Plots
+
+Unless `--no-plots` is given, `profile` draws three plots of all reads into `plots/`, as SVG files of 720 by 420 pixels:
+
+| File | What it shows |
+| --- | --- |
+| `damage.svg` | The substitution frequencies of `frequencies.tsv` by position: the 5' end on the left with position 1 at its left edge, the 3' end on the right with position 1 at its right edge, both on one scale. `C>T` is red, `G>A` blue, the ten other substitutions grey. A position without a frequency, `NA` in the table, is a gap in the line |
+| `lengths.svg` | A column for each length of `lengths.tsv`, both strands together, as high as the number of reads |
+| `edit_distance.svg` | A column for each edit distance of `edit_distance.tsv` |
+
+| Option | Effect |
+| --- | --- |
+| `--plot-positions N` | Positions from each end in the damage plot: 25, or the window if it is smaller, unless given. More than `--window` is an error on the command line |
+| `--ymax FREQUENCY` | The top of the frequency axis, above 0 and at most 1, to give the plots of several samples the same scale. A curve above it is cut off at the top edge. Without it, the axis ends at the first tick at or above the highest frequency shown |
+| `--title TEXT` | The title of the three plots. Unless given, the file name of the input, or `standard input` for `-i -` |
+| `--no-plots` | No `plots/` folder. It cannot be given together with the three options above |
+
+A plot has a title, a subtitle with the number of reads, and a description for screen readers. Its text is text, not outlines, so it can be searched and edited. Each line and column has a name or count that most browsers show when the pointer rests on it. A plot holds no time, folder or version, and is the same file on every platform. The groups of `--by` are in the tables and the summary file, not in the plots.
 
 ## Exit codes
 

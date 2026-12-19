@@ -30,6 +30,7 @@ pub mod java_hash;
 mod json_layout;
 pub mod legacy;
 pub mod md;
+pub mod plot;
 pub mod pool;
 pub mod profile;
 pub mod record;

@@ -2,7 +2,7 @@
 
 Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler).
 
-> **Status: early development, no release.** Two commands work. `legacy` takes the command line of DamageProfiler 1.1 and writes its nine text files and `dmgprof.json`, without plots or log. `profile` counts with this tool's own rules and writes its own tables. `legacy` has been compared with the Java tool on test files and on the few public datasets listed under [Validation status](#validation-status), `profile` only where its rules agree with the Java tool's. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
+> **Status: early development, no release.** Two commands work. `legacy` takes the command line of DamageProfiler 1.1 and writes its nine text files and `dmgprof.json`, without plots or log. `profile` counts with this tool's own rules and writes its own tables and plots. `legacy` has been compared with the Java tool on test files and on the few public datasets listed under [Validation status](#validation-status), `profile` only where its rules agree with the Java tool's. Use DamageProfiler, mapDamage2 or PMDtools for real work until a release says otherwise. Progress is tracked in [PLAN.md](PLAN.md).
 
 ## What it will be
 
@@ -41,6 +41,7 @@ damageprofiler-rs profile -i sample.bam -o results/ --by reference,library --min
 damageprofiler-rs profile -i sample.bam -o results/ --subsample 0.1 --seed 1
 damageprofiler-rs profile -i sample.bam -o results/ --references chrM
 damageprofiler-rs profile -i sample.bam -o results/ --regions targets.bed
+damageprofiler-rs profile -i sample.bam -o results/ --ymax 0.3 --title "Sample 1"
 ```
 
 Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and count on several threads. The default is one. The files, the messages and the exit code are the same for any number.
@@ -50,6 +51,8 @@ Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and
 `profile --subsample FRACTION` counts a random share of the reads, chosen by read name and `--seed`, so the same reads are chosen in every run and for any number of threads. `profile --max-reads N` stops after the first `N` counted reads and does not read the rest of the input.
 
 `profile --references NAMES` counts only the reads on the named reference sequences, and `profile --regions BED` only the reads that overlap a region of a BED file, chosen as `samtools view -L` chooses them. If the BAM or CRAM file has an index next to it (`.bai`, `.csi`, `.crai`), only the parts of the file that the index names are read; the output is the same with an index and without.
+
+`profile` also draws three plots into `results/plots/`: the substitution frequencies at both ends of the molecule, with `C>T` in red and `G>A` in blue, the read lengths and the edit distances. `--ymax` fixes the top of the frequency axis, so that the plots of several samples have the same scale; `--plot-positions` sets how many positions are shown, `--title` the title, and `--no-plots` leaves them out.
 
 `profile` leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
 

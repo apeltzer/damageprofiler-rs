@@ -66,6 +66,7 @@ use serde_json::{Map, Value, json};
 use crate::counts::{Counts, End, Symbol};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
+use crate::plot::{Curve, DamagePlot, Histogram, Kind};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
@@ -87,6 +88,28 @@ pub const DEFAULT_WINDOW: u32 = 25;
 pub const FORMAT_VERSION: &str = "1.0";
 
 pub use crate::grouping::ALL;
+
+/// The plots of a profile, in the folder `plots` of the output and in the
+/// order they are written: the substitution frequencies at both ends, the
+/// read lengths and the edit distances of all counted reads.
+pub const PLOTS: [&str; 3] = ["damage.svg", "lengths.svg", "edit_distance.svg"];
+
+/// The positions from each end that the damage plot shows unless told
+/// otherwise, if the window has as many.
+pub const DEFAULT_PLOT_POSITIONS: u32 = 25;
+
+/// How the plots of a profile are drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct PlotOptions<'a> {
+    /// The title of every plot, such as the name of the input.
+    pub title: &'a str,
+    /// Positions from each end in the damage plot; no more than the window
+    /// are shown.
+    pub positions: u32,
+    /// The top of the frequency axis of the damage plot, the same for every
+    /// sample; chosen from the data if `None`.
+    pub top: Option<f64>,
+}
 
 /// The files of a profile, in the order they are written.
 pub const FILES: [&str; 7] = [
@@ -1041,6 +1064,60 @@ impl ProfileReport<'_> {
         self.write(name, &mut bytes)?
             .expect("writing to memory does not fail");
         Some(String::from_utf8(bytes).expect("the writers write text"))
+    }
+
+    /// The [`PLOTS`] of all counted reads, with their names, as SVG
+    /// documents.
+    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
+        let tally = &self.profile.tally;
+        let counts = &tally.counts;
+        let positions = options.positions.min(counts.window());
+        let curves = |end: End| -> Vec<Curve> {
+            substitutions()
+                .map(|(reference, read)| Curve {
+                    name: format!("{}>{}", reference.to_char(), read.to_char()),
+                    kind: match (reference, read) {
+                        (Symbol::C, Symbol::T) => Kind::CToT,
+                        (Symbol::G, Symbol::A) => Kind::GToA,
+                        _ => Kind::Other,
+                    },
+                    values: (0..positions)
+                        .map(|position| frequency(counts, end, position, reference, read))
+                        .collect(),
+                })
+                .collect()
+        };
+        let damage = DamagePlot {
+            title: options.title.to_owned(),
+            reads: tally.reads,
+            positions: positions as usize,
+            top: options.top,
+            five_prime: curves(End::Five),
+            three_prime: curves(End::Three),
+        };
+        let mut lengths = std::collections::BTreeMap::new();
+        for (strand, _) in STRANDS {
+            for (length, count) in tally.lengths(strand).iter() {
+                *lengths.entry(length).or_insert(0) += count;
+            }
+        }
+        let lengths = Histogram {
+            title: options.title.to_owned(),
+            what: "Molecule lengths".to_owned(),
+            axis: "Length, clipped bases included".to_owned(),
+            bins: lengths.into_iter().collect(),
+        };
+        let distances = Histogram {
+            title: options.title.to_owned(),
+            what: "Edit distances".to_owned(),
+            axis: "Edit distance: mismatches, inserted and deleted bases".to_owned(),
+            bins: tally.edit_distances.iter().collect(),
+        };
+        [
+            (PLOTS[0], damage.svg()),
+            (PLOTS[1], lengths.svg()),
+            (PLOTS[2], distances.svg()),
+        ]
     }
 
     /// `damageprofiler-rs.json` as text.

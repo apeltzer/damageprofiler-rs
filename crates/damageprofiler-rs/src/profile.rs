@@ -5,9 +5,10 @@
 //! `--by` the reads are also counted per reference sequence, sample, library
 //! or read group, in the same pass. `--references` and `--regions` take the
 //! reads of some places only, and `--subsample` and `--max-reads` count
-//! fewer reads than the input has. Plots, the report, filters and the formats
-//! of the other tools follow in later milestones; an option that does not
-//! exist yet is an error, not ignored.
+//! fewer reads than the input has. The plots of all reads go into the folder
+//! `plots`. The report, filters and the formats of the other tools follow in
+//! later milestones; an option that does not exist yet is an error, not
+//! ignored.
 
 use std::fs;
 use std::io::BufReader;
@@ -19,8 +20,8 @@ use clap::Args;
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
-    self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport,
-    SelectionReport, SkipReason,
+    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, PLOTS, PlotOptions,
+    Profile, ProfileError, ProfileReport, SelectionReport, SkipReason,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
@@ -100,6 +101,35 @@ pub struct Options {
     #[arg(short = '@', long, value_name = "N", default_value_t = 1,
           value_parser = clap::value_parser!(u32).range(1..=input::MOST_THREADS as i64))]
     threads: u32,
+
+    /// Write no plots
+    #[arg(long, conflicts_with_all = ["plot_positions", "ymax", "title"])]
+    no_plots: bool,
+
+    /// Positions from each end in the damage plot, at most --window. 25, or
+    /// the window if it is smaller, unless given
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    plot_positions: Option<u32>,
+
+    /// Top of the frequency axis of the damage plot, to give plots of several
+    /// samples the same scale: above 0 and at most 1. Chosen from the data
+    /// unless given
+    #[arg(long, value_name = "FREQUENCY", value_parser = top_frequency)]
+    ymax: Option<f64>,
+
+    /// Title of the plots; the name of the input file unless given
+    #[arg(long, value_name = "TEXT")]
+    title: Option<String>,
+}
+
+/// The top of the frequency axis, as `--ymax` takes it.
+fn top_frequency(text: &str) -> Result<f64, String> {
+    let top: f64 = text.parse().map_err(|_| "not a number".to_owned())?;
+    if top > 0.0 && top <= 1.0 {
+        Ok(top)
+    } else {
+        Err("a frequency above 0 and at most 1".to_owned())
+    }
 }
 
 /// A fraction of the reads, as `--subsample` takes it.
@@ -111,6 +141,39 @@ fn fraction(text: &str) -> Result<f64, String> {
 }
 
 impl Options {
+    /// How the plots are drawn; `None` with `--no-plots`. A usage error if
+    /// the damage plot is to show more positions than are counted.
+    fn plots(&self) -> Result<Option<(String, u32, Option<f64>)>, Failure> {
+        if self.no_plots {
+            return Ok(None);
+        }
+        let positions = match self.plot_positions {
+            Some(positions) if positions > self.window => {
+                return Err(Failure {
+                    code: crate::exit::USAGE,
+                    message: format!(
+                        "--plot-positions {positions} is more than the {} positions counted \
+                         (--window)",
+                        self.window
+                    ),
+                });
+            }
+            Some(positions) => positions,
+            None => DEFAULT_PLOT_POSITIONS.min(self.window),
+        };
+        let title = self.title.clone().unwrap_or_else(|| {
+            if self.input.as_os_str() == "-" {
+                "standard input".to_owned()
+            } else {
+                self.input.file_name().map_or_else(
+                    || self.input.to_string_lossy().into_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                )
+            }
+        });
+        Ok(Some((title, positions, self.ymax)))
+    }
+
     /// Which reads are counted.
     fn sampling(&self) -> Sampling {
         Sampling {
@@ -245,6 +308,7 @@ type Done = (Profile, usize, Option<PathBuf>);
 
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<Done, Failure> {
+    let plots = options.plots()?;
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let (mut input, threads) = input::open(&input_name, true, threads)?;
@@ -338,6 +402,21 @@ fn run(options: &Options) -> Result<Done, Failure> {
     let in_tables = report.strata_in_tables();
     fs::create_dir_all(&options.outdir)
         .and_then(|()| report.write_to(&options.outdir))
+        .and_then(|()| match &plots {
+            Some((title, positions, top)) => {
+                let directory = options.outdir.join("plots");
+                fs::create_dir_all(&directory)?;
+                let drawn = report.plots(&PlotOptions {
+                    title,
+                    positions: *positions,
+                    top: *top,
+                });
+                drawn
+                    .iter()
+                    .try_for_each(|(name, svg)| fs::write(directory.join(name), svg))
+            }
+            None => Ok(()),
+        })
         .map_err(|error| {
             Failure::input(format!(
                 "cannot write to {}: {error}",
@@ -357,7 +436,7 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
         counted.used(),
         counted.records,
         if selected { "in the selection " } else { "" },
-        FILES.len(),
+        FILES.len() + if options.no_plots { 0 } else { PLOTS.len() },
         options.outdir.display()
     );
     if let Some(index) = by_index {
