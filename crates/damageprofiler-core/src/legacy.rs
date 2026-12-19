@@ -28,12 +28,13 @@ use crate::counts::{End, Symbol};
 use crate::histogram::Histogram;
 use crate::java_format::{double_to_string, format_6f, plain_string};
 use crate::java_hash::{JavaHashMap, double_hash_code, integer_hash_code};
+use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
 use crate::reference::ReferenceProvider;
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
-use crate::source::{ReadError, RecordSource};
+use crate::source::{Header, ReadError, RecordSource};
 use crate::statistics::{FirstSeen, Summary, dp11_summary};
-use crate::tally::Tally;
+use crate::tally::{Accumulator, Tally};
 use crate::view::{AlignmentView, Dp11View, WalkError};
 
 /// The files [`LegacyReport::write_to`] writes.
@@ -714,6 +715,104 @@ pub enum LegacyError {
     },
 }
 
+/// The sums of one group of reads on one thread.
+struct Sums {
+    tally: Tally,
+    used_reads: u64,
+    references: Vec<Option<u32>>,
+}
+
+/// What one batch adds to a group and has to be joined in the order of the input.
+#[derive(Default)]
+struct InOrder {
+    first_seen: FirstSeen,
+    recomputed: Vec<String>,
+    skipped: Vec<String>,
+}
+
+/// Counts for the legacy files on one thread.
+struct LegacyCounter<'a> {
+    header: &'a Header,
+    resolver: ReferenceResolver<'a>,
+    only_merged: bool,
+    /// The reference name each group is restricted to.
+    species: &'a [Option<&'a str>],
+    /// Per group; made when its first read arrives, so a thread costs nothing
+    /// for a group it sees no read of.
+    sums: Vec<Option<Sums>>,
+}
+
+impl Counter for LegacyCounter<'_> {
+    type Ordered = Vec<InOrder>;
+    type Error = LegacyError;
+
+    fn count(&mut self, record: &Record, ordered: &mut Vec<InOrder>) -> Result<(), LegacyError> {
+        if record.flags.is_unmapped() || (self.only_merged && !record.name.starts_with(b"M_")) {
+            return Ok(());
+        }
+        // An unplaced read has the reference name `*` in htsjdk.
+        let reference_name: &[u8] = self
+            .header
+            .reference(record.reference_id)
+            .map_or(b"*", |reference| &reference.name);
+        if ordered.is_empty() {
+            ordered.resize_with(self.species.len(), InOrder::default);
+        }
+        for (index, species) in self.species.iter().enumerate() {
+            if species.is_some_and(|name| name.as_bytes() != reference_name) {
+                continue;
+            }
+            let sums = self.sums[index].get_or_insert_with(|| Sums {
+                tally: Tally::dp11(),
+                used_reads: 0,
+                references: Vec::new(),
+            });
+            let ordered = &mut ordered[index];
+            sums.used_reads += 1;
+            if !sums.references.contains(&record.reference_id) {
+                sums.references.push(record.reference_id);
+            }
+            let read = || record.to_string();
+            match self.resolver.htsjdk(record) {
+                Ok((aligned, origin)) => {
+                    if matches!(origin, Origin::ReferenceAfterMd(_)) {
+                        ordered.recomputed.push(read());
+                    }
+                    let mut sinks = (&mut sums.tally, &mut ordered.first_seen);
+                    Dp11View
+                        .walk(record, &aligned, &mut sinks)
+                        .map_err(|source| LegacyError::Record {
+                            read: read(),
+                            source,
+                        })?;
+                }
+                Err(ResolveError::Unusable { .. }) => {
+                    ordered.recomputed.push(read());
+                    ordered.skipped.push(read());
+                }
+                Err(source) => {
+                    return Err(LegacyError::Reference {
+                        read: read(),
+                        source,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Counts the reads of `source` as DamageProfiler 1.1 counts them, on the
+/// calling thread. See [`count_with`].
+pub fn count<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    only_merged: bool,
+    species: Option<&[String]>,
+) -> Result<Vec<LegacyCounts>, LegacyError> {
+    count_with(source, reference, only_merged, species, Threads::ONE)
+}
+
 /// Counts the reads of `source` as DamageProfiler 1.1 counts them.
 ///
 /// Unmapped reads are left out, and with `only_merged` every read whose name
@@ -723,66 +822,58 @@ pub enum LegacyError {
 /// is one per name, in the given order, each for the reads whose reference
 /// sequence has exactly that name. The Java tool reads the input once per
 /// name; one pass gives the same counts.
-pub fn count<S: RecordSource + ?Sized>(
+///
+/// The result does not depend on `threads`: counters are added up, and the
+/// order in which read lengths were first seen is joined batch by batch in the
+/// order of the input ([`pool`]).
+pub fn count_with<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
     only_merged: bool,
     species: Option<&[String]>,
+    threads: Threads,
 ) -> Result<Vec<LegacyCounts>, LegacyError> {
     let header = source.header().clone();
-    let mut resolver = ReferenceResolver::new(&header, reference);
-    let mut groups: Vec<LegacyCounts> = match species {
-        Some(names) => names
-            .iter()
-            .map(|name| LegacyCounts::new(Some(name.clone())))
-            .collect(),
-        None => vec![LegacyCounts::new(None)],
+    let names: Vec<Option<&str>> = match species {
+        Some(names) => names.iter().map(|name| Some(name.as_str())).collect(),
+        None => vec![None],
     };
+    let mut groups: Vec<LegacyCounts> = names
+        .iter()
+        .map(|name| LegacyCounts::new(name.map(str::to_owned)))
+        .collect();
 
-    let mut record = Record::default();
-    while source.read_record(&mut record)? {
-        if record.flags.is_unmapped() || (only_merged && !record.name.starts_with(b"M_")) {
-            continue;
-        }
-        // An unplaced read has the reference name `*` in htsjdk.
-        let reference_name: &[u8] = header
-            .reference(record.reference_id)
-            .map_or(b"*", |reference| &reference.name);
-        for group in &mut groups {
-            if group
-                .species
-                .as_ref()
-                .is_some_and(|name| name.as_bytes() != reference_name)
-            {
-                continue;
+    let counters = pool::run(
+        source,
+        threads,
+        || LegacyCounter {
+            header: &header,
+            resolver: ReferenceResolver::new(&header, reference),
+            only_merged,
+            species: &names,
+            sums: names.iter().map(|_| None).collect(),
+        },
+        |batch: Vec<InOrder>| {
+            for (group, part) in groups.iter_mut().zip(batch) {
+                group.first_seen.append(&part.first_seen);
+                group.recomputed.extend(part.recomputed);
+                group.skipped.extend(part.skipped);
             }
-            group.used_reads += 1;
-            if !group.references.contains(&record.reference_id) {
-                group.references.push(record.reference_id);
-            }
-            let read = || record.to_string();
-            match resolver.htsjdk(&record) {
-                Ok((aligned, origin)) => {
-                    if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                        group.recomputed.push(read());
-                    }
-                    let mut sinks = (&mut group.tally, &mut group.first_seen);
-                    Dp11View
-                        .walk(&record, &aligned, &mut sinks)
-                        .map_err(|source| LegacyError::Record {
-                            read: read(),
-                            source,
-                        })?;
-                }
-                Err(ResolveError::Unusable { .. }) => {
-                    group.recomputed.push(read());
-                    group.skipped.push(read());
-                }
-                Err(source) => {
-                    return Err(LegacyError::Reference {
-                        read: read(),
-                        source,
-                    });
+        },
+    )
+    .map_err(|stop| match stop {
+        Stop::Read(error) => LegacyError::Read(error),
+        Stop::Count(error) => error,
+    })?;
+
+    for counter in counters {
+        for (group, sums) in groups.iter_mut().zip(counter.sums) {
+            let Some(sums) = sums else { continue };
+            group.tally.merge(&sums.tally);
+            group.used_reads += sums.used_reads;
+            for id in sums.references {
+                if !group.references.contains(&id) {
+                    group.references.push(id);
                 }
             }
         }

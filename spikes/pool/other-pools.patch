@@ -1,0 +1,225 @@
+--- a/crates/damageprofiler-core/Cargo.toml
++++ b/crates/damageprofiler-core/Cargo.toml
+@@ -20,5 +20,6 @@
+ noodles-bgzf = { version = "=0.55.0", features = ["libdeflate"] }
+ # Already in the tree through noodles-bgzf; chosen in docs/decisions/0002-threads.md.
+ crossbeam-channel = "0.5"
++rayon = "1"
+ serde_json = { version = "1.0.157", features = ["preserve_order"] }
+ thiserror = "2.0.21"
+--- a/crates/damageprofiler-core/src/legacy.rs
++++ b/crates/damageprofiler-core/src/legacy.rs
+@@ -804,7 +804,7 @@
+ 
+ /// Counts the reads of `source` as DamageProfiler 1.1 counts them, on the
+ /// calling thread. See [`count_with`].
+-pub fn count<S: RecordSource + ?Sized>(
++pub fn count<S: RecordSource + ?Sized + Send>(
+     source: &mut S,
+     reference: Option<&dyn ReferenceProvider>,
+     only_merged: bool,
+@@ -826,7 +826,7 @@
+ /// The result does not depend on `threads`: counters are added up, and the
+ /// order in which read lengths were first seen is joined batch by batch in the
+ /// order of the input ([`pool`]).
+-pub fn count_with<S: RecordSource + ?Sized>(
++pub fn count_with<S: RecordSource + ?Sized + Send>(
+     source: &mut S,
+     reference: Option<&dyn ReferenceProvider>,
+     only_merged: bool,
+--- a/crates/damageprofiler-core/src/pool.rs
++++ b/crates/damageprofiler-core/src/pool.rs
+@@ -154,10 +154,17 @@
+     mut in_order: impl FnMut(C::Ordered),
+ ) -> Result<Vec<C>, Stop<C::Error>>
+ where
+-    S: RecordSource + ?Sized,
++    S: RecordSource + ?Sized + Send,
+     C: Counter,
+ {
+     let workers = threads.workers();
++    match std::env::var("DPRS_POOL").as_deref() {
++        Ok("std") if workers > 0 => return experiment::run_std(source, threads, counter, in_order),
++        Ok("rayon") if workers > 0 => {
++            return experiment::run_rayon(source, threads, counter, in_order);
++        }
++        _ => {}
++    }
+     if workers == 0 {
+         let mut only = counter();
+         let mut record = Record::default();
+@@ -325,6 +332,154 @@
+     }
+ }
+ 
++/// The two other ways to run the pool, for the measurement of
++/// `docs/decisions/0002-threads.md`. Without the care for panics and without
++/// tests: not for use.
++mod experiment {
++    use super::*;
++    use std::sync::mpsc;
++    use std::sync::{Arc, Mutex};
++
++    pub fn run_std<S, C>(
++        source: &mut S,
++        threads: Threads,
++        counter: impl Fn() -> C + Sync,
++        mut in_order: impl FnMut(C::Ordered),
++    ) -> Result<Vec<C>, Stop<C::Error>>
++    where
++        S: RecordSource + ?Sized,
++        C: Counter,
++    {
++        let workers = threads.workers();
++        let failed = AtomicU64::new(u64::MAX);
++        thread::scope(|scope| {
++            let (to_workers, jobs) = mpsc::sync_channel::<(u64, S::Raw)>(2 * workers);
++            let jobs = Arc::new(Mutex::new(jobs));
++            let (to_reader, done) = mpsc::channel::<Done<S::Raw, C>>();
++            let handles: Vec<_> = (0..workers)
++                .map(|_| {
++                    let (jobs, to_reader) = (Arc::clone(&jobs), to_reader.clone());
++                    let (counter, failed) = (&counter, &failed);
++                    scope.spawn(move || {
++                        let mut counter = counter();
++                        let mut record = Record::default();
++                        loop {
++                            let job = jobs.lock().unwrap().recv();
++                            let Ok((index, raw)) = job else { break };
++                            let result = if index > failed.load(Ordering::Relaxed) {
++                                Ok(C::Ordered::default())
++                            } else {
++                                count_batch(&raw, &mut counter, &mut record)
++                            };
++                            if result.is_err() {
++                                failed.fetch_min(index, Ordering::Relaxed);
++                            }
++                            if to_reader.send((index, result, raw)).is_err() {
++                                break;
++                            }
++                        }
++                        counter
++                    })
++                })
++                .collect();
++            drop((jobs, to_reader));
++            let mut collected: Collected<'_, S::Raw, C, _> = Collected::new(&mut in_order);
++            let mut sent = 0u64;
++            let mut read_error = None;
++            loop {
++                for result in done.try_iter() {
++                    collected.take(result);
++                }
++                if collected.error.is_some() {
++                    break;
++                }
++                let mut raw = collected.spare.pop().unwrap_or_default();
++                let more = source.read_raw(&mut raw, threads.batch).unwrap_or_else(|error| {
++                    read_error = Some(error);
++                    false
++                });
++                if !raw.is_empty() {
++                    if to_workers.send((sent, raw)).is_err() {
++                        break;
++                    }
++                    sent += 1;
++                }
++                if !more {
++                    break;
++                }
++            }
++            drop(to_workers);
++            for result in done.iter() {
++                collected.take(result);
++            }
++            let error = collected.error.take().map(|(_, error)| error);
++            let counters: Vec<C> = handles.into_iter().map(|h| h.join().unwrap()).collect();
++            match error.or(read_error.map(Stop::Read)) {
++                Some(error) => Err(error),
++                None => Ok(counters),
++            }
++        })
++    }
++
++    pub fn run_rayon<S, C>(
++        source: &mut S,
++        threads: Threads,
++        counter: impl Fn() -> C + Sync,
++        mut in_order: impl FnMut(C::Ordered),
++    ) -> Result<Vec<C>, Stop<C::Error>>
++    where
++        S: RecordSource + ?Sized + Send,
++        C: Counter,
++    {
++        use rayon::prelude::*;
++        let pool = rayon::ThreadPoolBuilder::new()
++            .num_threads(threads.workers())
++            .build()
++            .unwrap();
++        let mut read_error = None;
++        let batches = std::iter::from_fn(|| {
++            let mut raw = S::Raw::default();
++            match source.read_raw(&mut raw, threads.batch) {
++                Ok(true) => Some(raw),
++                Ok(false) => None,
++                Err(error) => {
++                    read_error = Some(error);
++                    (!raw.is_empty()).then_some(raw)
++                }
++            }
++        })
++        .enumerate();
++        let parts: Vec<(C, Record, Vec<(usize, Result<C::Ordered, Stop<C::Error>>)>)> =
++            pool.install(|| {
++                batches
++                    .par_bridge()
++                    .fold(
++                        || (counter(), Record::default(), Vec::new()),
++                        |(mut counter, mut record, mut notes), (index, raw)| {
++                            let result = count_batch(&raw, &mut counter, &mut record);
++                            notes.push((index, result));
++                            (counter, record, notes)
++                        },
++                    )
++                    .collect()
++            });
++        let mut counters = Vec::new();
++        let mut notes = Vec::new();
++        for (counter, _, part) in parts {
++            counters.push(counter);
++            notes.extend(part);
++        }
++        notes.sort_by_key(|(index, _)| *index);
++        for (_, result) in notes {
++            in_order(result?);
++        }
++        match read_error {
++            Some(error) => Err(Stop::Read(error)),
++            None => Ok(counters),
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+--- a/crates/damageprofiler-core/src/profile.rs
++++ b/crates/damageprofiler-core/src/profile.rs
+@@ -260,7 +260,7 @@
+ 
+ /// Counts the reads of `source` for the `profile` command on the calling
+ /// thread. See [`count_with`].
+-pub fn count<S: RecordSource + ?Sized>(
++pub fn count<S: RecordSource + ?Sized + Send>(
+     source: &mut S,
+     reference: Option<&dyn ReferenceProvider>,
+     window: u32,
+@@ -272,7 +272,7 @@
+ ///
+ /// `window` is the number of positions counted from each end. The result does
+ /// not depend on `threads` ([`pool`]).
+-pub fn count_with<S: RecordSource + ?Sized>(
++pub fn count_with<S: RecordSource + ?Sized + Send>(
+     source: &mut S,
+     reference: Option<&dyn ReferenceProvider>,
+     window: u32,

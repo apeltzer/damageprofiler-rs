@@ -39,11 +39,13 @@ damageprofiler-rs profile -i sample.bam -o results/ --window 25
 samtools view -u -q 30 sample.bam | damageprofiler-rs profile -i - -o results/
 ```
 
-It leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
+Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and count on several threads. The default is one. The files, the messages and the exit code are the same for any number.
+
+`profile` leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
 
 ## Validation status
 
-No performance figure has been measured yet. This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+No comparison of speed or memory with the original tools has been measured yet. How this tool's own time changes with the number of threads, on one file and one machine, is in [docs/decisions/0002-threads.md](docs/decisions/0002-threads.md). This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
 
 | Feature | Compared with | Data | Result | Date |
 | --- | --- | --- | --- | --- |
@@ -51,6 +53,8 @@ No performance figure has been measured yet. This section lists, per feature, th
 
 | `legacy` on real data: the same ten files, and what MultiQC reads from them | The same, and MultiQC 1.35, pinned in the same file | 22 runs on 10 public alignment files of 197 to 2.9 million reads and on 5 files derived from them: ancient human shotgun data, mammoth mitochondrial captures with and without UDG treatment, a human mitochondrial genome with soft clips, a modern genome; bwa aln, bwa mem, minimap2 and STAR; SAM and BAM; reference bases from `MD` tags and from a FASTA file. The arguments are in [tests/differential/runs.toml](tests/differential/runs.toml) | Identical bytes in 260 of 260 files. In one run this tool writes a folder that the Java tool does not, for a reference name without reads (D-11). MultiQC parses the same data from the output of both tools, for 23 samples. The record with commands and checksums is [tests/differential/record.md](tests/differential/record.md) | 2026-12-18 |
 | `profile`: counts, substitution frequencies, lengths, base composition | The same | The 5 of those runs whose reads have no clipped bases, insertions, deletions or filtered flags, where both tools should count alike | The same numbers as in `misincorporation.txt`, `5pCtoT_freq.txt`, `3pGtoA_freq.txt`, `lgdistribution.txt` and `DNA_composition_sample.txt`. Edit distances equal the `NM` tags of the test files | 2026-12-18 |
+
+| `--threads`: the same output for any number | This tool with one thread | Both commands with 1, 2, 3 and 16 threads on every file in `tests/fixtures` with every reference file there, on 20,000 generated reads as SAM and BAM, and on that BAM file cut off, damaged and with reads that cannot be used; `legacy` with 8 threads in each of the 22 runs on real data above | The same files, messages and exit code, and for a run that fails the same error | 2026-12-19 |
 
 The comparisons on the synthetic files run with `cargo test -p damageprofiler-rs`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces. The runs on real data are carried out by `cargo xtask differential`, which runs the Java tool each time; a scheduled workflow does both every night. Not compared on real data yet: other organisms, library types and sequencing platforms, the mappers bowtie2, MALT, strobealign and mapAD, and CRAM. [docs/datasets.md](docs/datasets.md) says which data is planned for each.
 

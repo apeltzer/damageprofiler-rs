@@ -26,6 +26,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Differential runs on real data: `cargo xtask differential` gives DamageProfiler 1.1, from its pinned container, and `legacy` the same input and arguments and compares the output folders byte for byte, then lets MultiQC 1.35 read both. 22 runs on public data, from 197 to 2.9 million reads, with bwa aln, bwa mem, minimap2 and STAR as mappers: 260 of 260 files are identical, and MultiQC parses the same data from both. The record is `tests/differential/record.md`.
 - A scheduled workflow runs the original tools every night: the recorded output of the 63 golden cases is compared with what the containers produce, and the differential runs are repeated.
 - Six more datasets in `data/datasets.toml`: small modern files from bwa mem, STAR and minimap2 with their references, for what these mappers write.
+- Threads: `profile -@/--threads N` and `legacy --threads N` unpack compressed input and count on several threads. One thread reads, a pool decodes and counts. The files, the messages and the exit code are the same for any number, and a run that fails reports the error that comes first in the input. This is tested with 1, 2, 3 and 16 threads on every fixture, on generated files of 20,000 reads and on damaged copies of them, and with 8 threads in each differential run on real data. The default is one thread. On one file of 2.9 million reads, an Apple M3 Max took 3.65 s with one thread and 0.32 s with sixteen for `legacy`; the measurements and the choice of `crossbeam-channel` over the standard library's channels and rayon are in `docs/decisions/0002-threads.md`.
 - Command-line skeleton: `report`, `fit`, `score`, `rescale` and `trim` are declared and exit with code 3 until they are implemented.
 
 ### Fixed
@@ -34,5 +35,6 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- When a run stops at a record it cannot use, the warning that the file was probably cut off is now given whenever the file ends badly. Before, it was given only if the end of the file had been read by then.
 - The minimum supported Rust version is 1.91, which noodles 0.122 requires.
 - Licence changed from MIT to GPL-3.0-or-later before any code was written, because the project reimplements GPL-3.0 tools in detail.

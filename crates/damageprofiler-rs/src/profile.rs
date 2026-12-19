@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
+use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
     self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport, SkipReason,
 };
@@ -38,12 +39,18 @@ pub struct Options {
     #[arg(long, value_name = "N", default_value_t = DEFAULT_WINDOW,
           value_parser = clap::value_parser!(u32).range(1..=10_000))]
     window: u32,
+
+    /// Threads to work with. The output is the same for any number
+    #[arg(short = '@', long, value_name = "N", default_value_t = 1,
+          value_parser = clap::value_parser!(u32).range(1..=input::MOST_THREADS as i64))]
+    threads: u32,
 }
 
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<Profile, Failure> {
     let input_name = options.input.to_string_lossy();
-    let mut input = input::open(&input_name, true)?;
+    let threads = Threads::new(options.threads as usize);
+    let mut input = input::open(&input_name, true, threads)?;
     let reference = input::open_reference(options.reference.as_deref(), input.header())?;
     if let Some((_, check)) = &reference {
         // A reference of another length is another reference: bases taken from
@@ -60,7 +67,7 @@ fn run(options: &Options) -> Result<Profile, Failure> {
     let provider = reference
         .as_ref()
         .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
-    let counted = profile::count(&mut input, provider, options.window);
+    let counted = profile::count_with(&mut input, provider, options.window, threads);
     // Also when counting failed: the last read of a file that was cut off is
     // a likely place for it to fail.
     input::warn_if_cut_off(&input);

@@ -1,6 +1,6 @@
 # Differential runs against DamageProfiler 1.1 on real data
 
-Written by `cargo xtask differential --record` on 2026-12-18. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
+Written by `cargo xtask differential --record` on 2026-12-19. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
 
 Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input and the same arguments, in directories where the input has the same path, and compares every file DamageProfiler writes except its log and its plots, byte for byte. The datasets are those of [data/datasets.toml](../../data/datasets.toml).
 
@@ -8,6 +8,7 @@ Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input 
 
 - 22 runs, 260 files of DamageProfiler 1.1 compared, **260 identical**. The runs counted 9,710,267 reads together; a file that several runs use counts in each.
 - `jk2067-species-file` shows the registered deviation D-11 ([docs/deviations.md](../../docs/deviations.md)): this tool also writes 10 files in `GL000207.1/`, which DamageProfiler 1.1 does not write. The files both write are identical.
+- Every run was repeated with `--threads 8`: this tool wrote the same files and the same messages as with one thread.
 - MultiQC read the 21 output folders without a registered deviation from both tools and reported 23 samples for each. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
 
 ## Tools

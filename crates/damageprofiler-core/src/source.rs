@@ -4,9 +4,16 @@
 //! implements it for SAM and BAM on top of noodles; nothing of that library
 //! shows in the interface, so the choice stays reversible
 //! (`docs/decisions/0001-hts-library.md`). CRAM follows with issue M2-05.
+//!
+//! A source hands out records in two ways: decoded one at a time
+//! ([`RecordSource::read_record`]), or as a batch of records as the input
+//! stores them ([`RecordSource::read_raw`]). Reading a batch costs little, so
+//! one thread can read for many that decode and count
+//! ([`pool`](crate::pool)).
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -90,8 +97,63 @@ pub enum ReadError {
     },
 }
 
+/// Records as the input stores them, before they are decoded.
+///
+/// A batch belongs to no source once it is read, so it can be decoded on
+/// another thread.
+pub trait RawRecords: Default + Send {
+    /// Number of records.
+    fn len(&self) -> usize;
+
+    /// Whether there is no record.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Decodes the record at `index` into `record`, replacing its content and
+    /// reusing its buffers.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is not below [`len`](RawRecords::len).
+    fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError>;
+}
+
+/// How much goes into one batch of [`RecordSource::read_raw`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatchSize {
+    /// The most records.
+    pub records: usize,
+    /// The batch is closed once it holds this many bytes of records. A record
+    /// is never split, so the last one may reach beyond.
+    pub bytes: usize,
+}
+
+impl BatchSize {
+    /// 512 records, or fewer if they are long: a quarter of a megabyte.
+    ///
+    /// Between 256 and 8192 records the time of a run did not change when this
+    /// was measured, on one thread or on sixteen; memory grows with the batch
+    /// (`docs/decisions/0002-threads.md`).
+    pub const DEFAULT: Self = Self {
+        records: 512,
+        bytes: 1 << 18,
+    };
+
+    /// At most `records` records, whatever their size. At least one.
+    pub const fn of_records(records: usize) -> Self {
+        Self {
+            records: if records == 0 { 1 } else { records },
+            bytes: usize::MAX,
+        }
+    }
+}
+
 /// A stream of alignment records with a header.
 pub trait RecordSource {
+    /// A batch of records that are not decoded yet.
+    type Raw: RawRecords;
+
     /// The header of the input.
     fn header(&self) -> &Header;
 
@@ -116,6 +178,51 @@ pub trait RecordSource {
         }
         batch.truncate(filled);
         Ok(filled > 0)
+    }
+
+    /// Reads the next records into `raw` without decoding them, replacing its
+    /// content and reusing its buffers.
+    ///
+    /// Returns `false` when the input is exhausted and no record was read. On
+    /// an error, `raw` holds the records that were read before it.
+    fn read_raw(&mut self, raw: &mut Self::Raw, size: BatchSize) -> Result<bool, ReadError>;
+}
+
+/// A BGZF stream, unpacked on this thread or on others.
+enum Blocks {
+    Here(bgzf::io::Reader<Input>),
+    Elsewhere(bgzf::io::MultithreadedReader<Input>),
+}
+
+impl Read for Blocks {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Here(reader) => reader.read(buffer),
+            Self::Elsewhere(reader) => reader.read(buffer),
+        }
+    }
+
+    fn read_exact(&mut self, buffer: &mut [u8]) -> io::Result<()> {
+        match self {
+            Self::Here(reader) => reader.read_exact(buffer),
+            Self::Elsewhere(reader) => reader.read_exact(buffer),
+        }
+    }
+}
+
+impl BufRead for Blocks {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        match self {
+            Self::Here(reader) => reader.fill_buf(),
+            Self::Elsewhere(reader) => reader.fill_buf(),
+        }
+    }
+
+    fn consume(&mut self, amount: usize) {
+        match self {
+            Self::Here(reader) => reader.consume(amount),
+            Self::Elsewhere(reader) => reader.consume(amount),
+        }
     }
 }
 
@@ -222,7 +329,69 @@ fn header_error(source: io::Error) -> ReadError {
 
 enum Format {
     Sam(sam::io::Reader<Input>, sam::Record),
-    Bam(bam::io::Reader<bgzf::io::Reader<Input>>, bam::Record),
+    Bam(bam::io::Reader<Blocks>, bam::Record),
+}
+
+/// The records of a [`RawBatch`], in the format of the input.
+#[derive(Default)]
+enum Stored {
+    #[default]
+    Nothing,
+    /// Lines, and the header that names their reference sequences.
+    Sam(Vec<sam::Record>, Arc<sam::Header>),
+    Bam(Vec<bam::Record>),
+}
+
+/// Records of an [`AlignmentFile`] as they came out of it: lines of SAM text
+/// or the bytes of BAM records.
+#[derive(Default)]
+pub struct RawBatch {
+    stored: Stored,
+    /// How many of the stored records belong to the batch; the others are
+    /// buffers kept for the next one.
+    len: usize,
+    /// Number of the first record in the file, starting at 1.
+    first: u64,
+}
+
+impl std::fmt::Debug for RawBatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawBatch")
+            .field("records", &self.len)
+            .field("first", &self.first)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RawRecords for RawBatch {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
+        assert!(index < self.len, "record {index} of {}", self.len);
+        record.clear();
+        let decoded = match &self.stored {
+            Stored::Nothing => unreachable!("an empty batch has no record to decode"),
+            Stored::Sam(lines, header) => from_sam(&lines[index], header, record),
+            Stored::Bam(records) => from_bam(&records[index], record),
+        };
+        decoded.map_err(|source| {
+            record.clear();
+            record_error(self.first + index as u64, source)
+        })
+    }
+}
+
+/// A read error of a record, with the end of the input told apart.
+fn record_error(number: u64, source: io::Error) -> ReadError {
+    if source.kind() == io::ErrorKind::UnexpectedEof {
+        ReadError::Truncated {
+            what: format!("record {number}"),
+        }
+    } else {
+        ReadError::Record { number, source }
+    }
 }
 
 /// A SAM or BAM file.
@@ -239,10 +408,12 @@ enum Format {
 pub struct AlignmentFile {
     format: Format,
     header: Header,
-    hts_header: sam::Header,
+    hts_header: Arc<sam::Header>,
     number: u64,
     /// The end of the raw input, for [`AlignmentFile::sign_of_a_cut`].
     tail: Arc<Mutex<Tail>>,
+    /// The file the input is read from, if it is one.
+    path: Option<PathBuf>,
     compressed: bool,
 }
 
@@ -382,6 +553,13 @@ fn from_sam(source: &sam::Record, header: &sam::Header, record: &mut Record) -> 
 impl AlignmentFile {
     /// Opens a SAM or BAM file and reads its header.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ReadError> {
+        Self::open_with(path, 0)
+    }
+
+    /// Opens a SAM or BAM file and reads its header. Compressed input is
+    /// unpacked on `unpackers` threads of their own, or on the reading thread
+    /// if that is zero.
+    pub fn open_with(path: impl AsRef<Path>, unpackers: usize) -> Result<Self, ReadError> {
         let path = path.as_ref();
         let open_error = |source| ReadError::Open {
             path: path.to_owned(),
@@ -390,7 +568,9 @@ impl AlignmentFile {
         if path.is_dir() {
             return Err(open_error(io::Error::other("it is a directory")));
         }
-        Self::from_reader(File::open(path).map_err(open_error)?)
+        let mut file = Self::from_reader_with(File::open(path).map_err(open_error)?, unpackers)?;
+        file.path = Some(path.to_owned());
+        Ok(file)
     }
 
     /// Reads SAM or BAM from any stream and reads its header.
@@ -398,6 +578,16 @@ impl AlignmentFile {
     /// SAM text may be compressed with `bgzip`. Anything else is refused with
     /// an error that says what the input looks like.
     pub fn from_reader(reader: impl Read + Send + 'static) -> Result<Self, ReadError> {
+        Self::from_reader_with(reader, 0)
+    }
+
+    /// Reads SAM or BAM from any stream and reads its header, unpacking
+    /// compressed input on `unpackers` threads of their own, or on the reading
+    /// thread if that is zero.
+    pub fn from_reader_with(
+        reader: impl Read + Send + 'static,
+        unpackers: usize,
+    ) -> Result<Self, ReadError> {
         let tail = Arc::new(Mutex::new(Tail::default()));
         let tracked = Tracked {
             inner: reader,
@@ -416,7 +606,12 @@ impl AlignmentFile {
             }
             // The whole input, if it is that short: only the closing block.
             let only_the_end = start == BGZF_EOF;
-            let mut blocks = bgzf::io::Reader::new(input);
+            let mut blocks = match NonZero::new(unpackers) {
+                None => Blocks::Here(bgzf::io::Reader::new(input)),
+                Some(unpackers) => Blocks::Elsewhere(
+                    bgzf::io::MultithreadedReader::with_worker_count(unpackers, input),
+                ),
+            };
             let unpacked = blocks.fill_buf().map_err(header_error)?;
             if unpacked.is_empty() {
                 // No data in the first block. The reader takes the end of the
@@ -458,9 +653,10 @@ impl AlignmentFile {
         Ok(Self {
             format,
             header: Header { references },
-            hts_header,
+            hts_header: Arc::new(hts_header),
             number: 0,
             tail,
+            path: None,
             compressed,
         })
     }
@@ -476,20 +672,46 @@ impl AlignmentFile {
     ///   record.
     ///
     /// samtools warns in the first case and reads on; so does this.
+    ///
+    /// Of an input that was not read to its end, which happens when a run
+    /// stops at a record it cannot use, the end is looked up in the file. For a
+    /// stream that is not possible, and the answer is `None`. With threads
+    /// that unpack, how far a stream has been read when the run stops depends
+    /// on their timing, so for a stream that ends badly the answer after a
+    /// failed run can be either.
     pub fn sign_of_a_cut(&self) -> Option<&'static str> {
-        let tail = self.tail.lock().expect("no thread panics holding the lock");
-        if !tail.ended {
-            None
-        } else if self.compressed {
-            (tail.last != BGZF_EOF)
-                .then_some("does not end with the end-of-file block of a BAM file")
+        let last = {
+            let tail = self.tail.lock().expect("no thread panics holding the lock");
+            tail.ended.then(|| tail.last.clone())
+        };
+        let last = match (last, &self.path) {
+            (Some(last), _) => last,
+            (None, Some(path)) => end_of(path).ok()?,
+            (None, None) => return None,
+        };
+        if self.compressed {
+            (last != BGZF_EOF).then_some("does not end with the end-of-file block of a BAM file")
         } else {
-            (tail.last.last() != Some(&b'\n')).then_some("does not end with a line feed")
+            (last.last() != Some(&b'\n')).then_some("does not end with a line feed")
         }
     }
 }
 
+/// The last bytes of a file, as many as the end-of-file block of BGZF has.
+fn end_of(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(
+        length.saturating_sub(BGZF_EOF.len() as u64),
+    ))?;
+    let mut last = Vec::with_capacity(BGZF_EOF.len());
+    file.read_to_end(&mut last)?;
+    Ok(last)
+}
+
 impl RecordSource for AlignmentFile {
+    type Raw = RawBatch;
+
     fn header(&self) -> &Header {
         &self.header
     }
@@ -519,15 +741,51 @@ impl RecordSource for AlignmentFile {
             Ok(false) => Ok(false),
             Err(source) => {
                 record.clear();
-                if source.kind() == io::ErrorKind::UnexpectedEof {
-                    Err(ReadError::Truncated {
-                        what: format!("record {number}"),
-                    })
-                } else {
-                    Err(ReadError::Record { number, source })
-                }
+                Err(record_error(number, source))
             }
         }
+    }
+
+    fn read_raw(&mut self, raw: &mut RawBatch, size: BatchSize) -> Result<bool, ReadError> {
+        raw.len = 0;
+        raw.first = self.number + 1;
+        // The buffers of an earlier batch are used again if they are of this format.
+        match (&self.format, &mut raw.stored) {
+            (Format::Sam(..), Stored::Sam(_, header)) if Arc::ptr_eq(header, &self.hts_header) => {}
+            (Format::Bam(..), Stored::Bam(_)) => {}
+            (Format::Sam(..), stored) => {
+                *stored = Stored::Sam(Vec::new(), Arc::clone(&self.hts_header));
+            }
+            (Format::Bam(..), stored) => *stored = Stored::Bam(Vec::new()),
+        }
+        let mut bytes = 0usize;
+        while raw.len < size.records && bytes < size.bytes {
+            let read = match (&mut self.format, &mut raw.stored) {
+                (Format::Sam(reader, _), Stored::Sam(lines, _)) => {
+                    if raw.len == lines.len() {
+                        lines.push(sam::Record::default());
+                    }
+                    reader.read_record(&mut lines[raw.len])
+                }
+                (Format::Bam(reader, _), Stored::Bam(records)) => {
+                    if raw.len == records.len() {
+                        records.push(bam::Record::default());
+                    }
+                    reader.read_record(&mut records[raw.len])
+                }
+                _ => unreachable!("the batch was given the format of the input above"),
+            };
+            match read {
+                Ok(0) => break,
+                Ok(n) => {
+                    bytes = bytes.saturating_add(n);
+                    raw.len += 1;
+                    self.number += 1;
+                }
+                Err(source) => return Err(record_error(self.number + 1, source)),
+            }
+        }
+        Ok(raw.len > 0)
     }
 }
 

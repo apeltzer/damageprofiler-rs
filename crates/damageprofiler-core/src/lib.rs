@@ -13,6 +13,7 @@
 //! 5. [`statistics`] summarises the histograms.
 //!
 //! 6. [`profile`] is the `profile` command's own counting and its files.
+//! 7. [`pool`] runs the pass on one thread or on many, with the same result.
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
@@ -25,6 +26,7 @@ pub mod java_format;
 pub mod java_hash;
 pub mod legacy;
 pub mod md;
+pub mod pool;
 pub mod profile;
 pub mod record;
 pub mod reference;
