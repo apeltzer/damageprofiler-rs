@@ -13,6 +13,8 @@ on:
       - .github/workflows/originals.yml
       - xtask/**
       - tests/differential/**
+      - tests/golden/**
+      - tests/fixtures/**
       - reference-tools/**
       - data/datasets.toml
 

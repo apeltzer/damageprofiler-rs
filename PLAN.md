@@ -197,6 +197,7 @@ As built in M1-07:
 - `-sf` wins over `-s`; the lines of the file are trimmed and empty lines left out; a name is matched against the whole reference name; each name gets `<o>/<name>/`. A name must be a plain relative path, since it becomes a directory.
 - `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
 - Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
+- `--threads <N>` is accepted as a second option that the Java tool does not have, next to `--compat` (M2-01).
 - Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
 - `--compat fixed` (OP-02, built in M1-08) corrects the defects of the Java tool's writers and nothing else: D-01, D-02, D-03 and D-19. What is counted stays as the Java tool counts it, so the seven other files are identical. `dmgprof.json` keeps its metadata, `tool_name` DamageProfiler and `version` 1.1, so that the layout is exactly the Java tool's; whether a corrected file should say so in its metadata is open.
 
@@ -246,9 +247,20 @@ The command-line tool is a thin layer over a library crate, so the counting engi
 ```rust
 /// Where reads come from: SAM, BAM, CRAM or a test vector.
 trait RecordSource {
+    /// A batch of records as the input stores them, to be decoded on another thread.
+    type Raw: RawRecords;
     fn header(&self) -> &Header;
     fn read_record(&mut self, record: &mut Record) -> Result<bool, ReadError>;
     fn next_batch(&mut self, batch: &mut Vec<Record>, max: usize) -> Result<bool, ReadError>;
+    fn read_raw(&mut self, raw: &mut Self::Raw, size: BatchSize) -> Result<bool, ReadError>;
+}
+
+/// Counts records on one thread. Sums stay in the counter and are added up at the
+/// end; what depends on the order of the input is handed over batch by batch.
+trait Counter: Send {
+    type Ordered: Default + Send;
+    type Error: Send;
+    fn count(&mut self, record: &Record, ordered: &mut Self::Ordered) -> Result<(), Self::Error>;
 }
 
 /// Reference sequences for MD-less reads, CRAM decoding and flanks. One sequence
@@ -286,6 +298,8 @@ A view does not look up the reference itself. The engine resolves the bases unde
 
 **Pipeline.** A reader decodes BGZF blocks on several threads and hands batches of records to a worker pool; for CRAM it hands over whole containers, which the workers decode themselves. Each worker walks its records through an `AlignmentView` into thread-local accumulators. The spike in M0-08 measured why the pool is needed: with record handling on one thread, extra decompression threads stop helping after two. Accumulators merge by integer addition at the end. Because addition is commutative and associative and all counters are integers, output is identical for any thread count and any batch order. Floating-point values are computed once, from the merged integers. One thing in `dp-1.1` mode is not a sum: the order in which read lengths are first seen, which the Java tool's statistics depend on (D-19). `FirstSeen` records it per batch, and batches are joined in input order.
 
+As built with M2-01 ([decision record](docs/decisions/0002-threads.md)): the pipeline is `damageprofiler_core::pool`. The thread that starts the run reads batches of raw records, 512 at a time, and puts them into a bounded queue; workers decode them into the record model, resolve the reference bases and count. The queue is a `crossbeam-channel`, which measured the same as the channels of the standard library and 6 to 16 % faster than rayon. `-@/--threads N` is the number of threads at work, 1 by default; with more than one, a quarter of them unpack BGZF blocks and the others count. Three things are joined in the order of the input, not added: the first-seen lengths of `legacy`, its lists of reads with an unusable `MD` tag, and the first ten skipped reads that `profile` names. A run that fails reports the error that comes first in the input, whichever thread found one first. Reading SAM text goes through the same pool.
+
 **Count structure.** One tensor per stratum: end (5', 3') by strand by position by reference symbol (A, C, G, T, N, gap) by read symbol (A, C, G, T, N, gap), with a context class (CpG, non-CpG, unknown) for reference C and G. A tensor takes 60 counters of 64 bits per end, strand and position (36 symbol pairs, and 24 more for reference C and G in CpG and non-CpG context), which is 192 kB for a window of 100. Every legacy table is a projection of it: the DamageProfiler tables, mapDamage's `misincorporation.txt`, PMDtools' `--deamination` and `--platypus`. Histograms cover length per strand and pairing kind, edit distance, identity and soft-clip counts.
 
 **Memory.** Counters are fixed-size per stratum. Lengths and edit distances are histograms, not lists, and summary statistics are computed from the histograms exactly. Strata are allocated on first use and stored sparsely, so a reference with a million contigs costs memory only for contigs that have reads. mapDamage 2.2.3 allocates densely for every contig in the header, which is why its maintainers removed per-reference output.
@@ -313,7 +327,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | SAM, BAM, CRAM, FASTA, BGZF | `noodles` | Chosen by the spike in M0-08, see [docs/decisions/0001-hts-library.md](docs/decisions/0001-hts-library.md). Pure Rust, MIT, static binaries, already used by pmdshodh. It decoded every CRAM 3.0 and 3.1 file of the spike correctly and matched `rust-htslib` in throughput. I/O sits behind `RecordSource`, so the choice is reversible. |
 | Decompression | `libdeflater` | Fastest DEFLATE implementation available to noodles |
 | Command line | `clap` 4 (derive) | Help, completions, markdown reference generation |
-| Threads | `rayon` or `crossbeam-channel` | Decided in M2-01 by measurement |
+| Threads | Scoped threads of the standard library and `crossbeam-channel` | Measured in M2-01 against the channels of the standard library, which were as fast, and against `rayon`, which was 6 to 16 % slower ([decision record](docs/decisions/0002-threads.md)). The crate is in the dependency tree already, through the BGZF reader of noodles |
 | JSON, tables | `serde`, `serde_json`, `itoa`, `ryu`, own code for Java formatting | `ryu` gives shortest round-trip digits for native output. `dp-1.1` mode has its own implementation of the pre-JDK-19 `Double.toString` in `java_format`, because the target runs on Java 11. Its rules were worked out from the JDK's output, not from its source |
 | Hash maps | `rustc-hash` | Fast, deterministic iteration is not relied on; output is always sorted |
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
@@ -342,6 +356,8 @@ Reference tools run only in containers pinned by digest; none of them is a build
 | Downstream | MultiQC run on both outputs must give identical parsed data; the nf-core `damageprofiler` module runs with the binary swapped; pmd-mask and gargammel's `mapDamage2prof` read the mapDamage-format output |
 | Fuzz | SAM, MD, CIGAR and legacy argument parsing |
 | Determinism | Same output for 1, 2 and 16 threads and across x86_64 and aarch64 |
+
+As built with M2-01, the thread half of the last row is tested at three levels. The pool has unit tests of its own for the order of batches and for which error wins. In the library, both commands' counting runs on every fixture with every reference file, on 20,000 generated reads as BAM and SAM, and on that file cut off and damaged, with 1, 2, 3 and 16 threads and batches from one record up; everything returned has to be equal, the error included. The binary is run with 1, 2 and 16 threads and its files, messages and exit code compared. `cargo xtask differential` repeats each of its runs on real data with eight threads.
 
 ### Golden files and provenance
 
@@ -375,7 +391,7 @@ The differential suite therefore goes well beyond what any of the originals test
 
 Every pull request: format, clippy with warnings as errors, nextest on Linux x86_64, Linux aarch64 and macOS arm64, small goldens, `cargo-deny`, coverage. Nightly: differential tests on medium data and a small benchmark with a regression threshold. Large data and the full benchmark run on demand.
 
-As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the pinned tools or the datasets. The benchmark joins it with M1-12.
+As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets. The benchmark joins it with M1-12.
 
 ## 11. Benchmark strategy
 
@@ -475,7 +491,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M2: scale and speed
 
-- [ ] M2-01 Multithreaded decoding and worker pool; thread-count invariance test
+- [x] M2-01 Multithreaded decoding and worker pool; thread-count invariance test
 - [ ] M2-02 Bounded memory, tested above 2^31 records
 - [ ] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
 - [ ] M2-04 `--max-reads`, `--subsample`, `--seed`

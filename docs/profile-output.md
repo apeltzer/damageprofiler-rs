@@ -1,7 +1,7 @@
 # Output of `damageprofiler-rs profile`
 
 ```sh
-damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25]
+damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] [--threads 1]
 ```
 
 writes six files into the output directory. This page says what is in them.
@@ -26,6 +26,8 @@ Soft-clipped and hard-clipped bases belong to the molecule. They shift the posit
 A deleted reference base has no base in the read. Seen from the 5' end it has the position of the read base that follows it, seen from the 3' end that of the read base before it.
 
 `--window` sets how many positions from each end are in the tables: 25 unless given.
+
+`--threads`, or `-@`, sets how many threads work: 1 unless given. The files are the same, byte for byte, for any number, and so are the messages and the exit code.
 
 ## Symbols
 

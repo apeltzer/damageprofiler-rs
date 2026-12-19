@@ -1,0 +1,24 @@
+{
+  "description": "The order of the rows of editDistance.txt for up to 2,147,483,647 reads: a HashSet that is given room for one element per read, and a HashMap with Double keys filled from it. The largest tables have 2^30 slots, which takes 4 GB of heap.",
+  "tool": "java11",
+  "tool_version": "11.0.9.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "java",
+    "-Xmx6g",
+    "EditDistanceOrderLarge.java",
+    "edit_distance_order_large.txt"
+  ],
+  "inputs_sha256": {
+    "EditDistanceOrderLarge.java": "5a74be1ae92192583184382306002bec501a1a96adabf210ff56cba920b81edd",
+    "edit_distance_order_large.txt": "c746d50ccbb11e9c8197588580002907613486fed832b02d5b98518ac4d7bb35"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "rows.txt"
+  ],
+  "generated_utc": "2026-12-19T00:17:21Z"
+}

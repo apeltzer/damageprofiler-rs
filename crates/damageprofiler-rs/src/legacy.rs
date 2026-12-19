@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use damageprofiler_core::legacy::{self, Compat, LegacyCounts};
+use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::source::RecordSource;
 
@@ -53,6 +54,8 @@ Options:
                       read counts in editDistance.txt, the missing tab in
                       misincorporation.txt, and mean, median and standard deviation
                       in dmgprof.json. Not an option of DamageProfiler 1.1.
+  --threads <N>       Threads to work with. Default: 1. The files are the same for any
+                      number. Not an option of DamageProfiler 1.1.
   -h, --help          Show this help.
   -v, --version       Show the version.
 
@@ -107,6 +110,8 @@ pub struct Options {
     pub without_effect: Vec<String>,
     /// Whether the defects of the Java tool's writers are reproduced (`--compat`).
     pub compat: Compat,
+    /// `--threads`
+    pub threads: usize,
 }
 
 /// Reads the Java command line. An option and its value are two arguments, or
@@ -121,6 +126,7 @@ pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
     }
     let mut options = Options {
         threshold: 25,
+        threads: 1,
         ..Options::default()
     };
     let (mut input, mut output) = (None, None);
@@ -180,6 +186,16 @@ pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
                     }
                 };
             }
+            "--threads" => {
+                options.threads = number(value()?)? as usize;
+                if !(1..=input::MOST_THREADS).contains(&options.threads) {
+                    return Err(UsageError(format!(
+                        "option --threads: {} is not between 1 and {}",
+                        options.threads,
+                        input::MOST_THREADS
+                    )));
+                }
+            }
             "-sslib" => options.without_effect.push(name.to_owned()),
             _ if PLOT_OPTIONS.contains(&name) => {
                 value()?;
@@ -231,7 +247,8 @@ fn species(options: &Options) -> Result<Option<Vec<String>>, String> {
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<(), Failure> {
     let species = species(options).map_err(Failure::input)?;
-    let mut input = input::open(&options.input, false)?;
+    let threads = Threads::new(options.threads);
+    let mut input = input::open(&options.input, false, threads)?;
     let reference = input::open_reference(options.reference.as_deref(), input.header())?;
     if let Some((_, check)) = &reference {
         // The Java tool does not compare the two (D-20), and with MD tags it
@@ -249,11 +266,12 @@ fn run(options: &Options) -> Result<(), Failure> {
     let provider = reference
         .as_ref()
         .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
-    let groups = legacy::count(
+    let groups = legacy::count_with(
         &mut input,
         provider,
         options.only_merged,
         species.as_deref(),
+        threads,
     );
     // Also when counting failed: the last read of a file that was cut off is
     // a likely place for it to fail.
@@ -409,6 +427,8 @@ mod tests {
         let options = run_options("-i=a=b.sam -o=out");
         assert_eq!(options.input, "a=b.sam");
         assert_eq!(options.threshold, 25);
+        assert_eq!(options.threads, 1);
+        assert_eq!(run_options("-i a.sam -o out --threads 8").threads, 8);
         assert!(!options.only_merged);
         // A value that contains `=` is not taken apart.
         assert_eq!(run_options("-i a=b.sam -o out").input, "a=b.sam");
@@ -435,6 +455,9 @@ mod tests {
             "-i in.bam -o out -t 101",
             "-i in.bam -o out -l 50",
             "-i in.bam -o out -l 200",
+            "-i in.bam -o out --threads 0",
+            "-i in.bam -o out --threads 257",
+            "-i in.bam -o out --threads many",
             "-i in.bam -o out extra",
         ] {
             assert!(parse(&arguments(text)).is_err(), "`{text}` was accepted");

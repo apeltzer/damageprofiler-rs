@@ -347,6 +347,8 @@ struct Work {
     original: PathBuf,
     /// Working directory of this tool: `data` and `derived` as links, `out` for its folders.
     ours: PathBuf,
+    /// The same for its second run of everything, with several threads.
+    threaded: PathBuf,
     /// Standard output and standard error of every program that was run.
     logs: PathBuf,
     /// Output of MultiQC, one folder per side.
@@ -361,10 +363,17 @@ impl Work {
             derived: base.join("derived"),
             original: base.join("original"),
             ours: base.join("ours"),
+            threaded: base.join("ours-threads"),
             logs: base.join("logs"),
             multiqc: base.join("multiqc"),
         };
-        for stale in [&work.original, &work.ours, &work.logs, &work.multiqc] {
+        for stale in [
+            &work.original,
+            &work.ours,
+            &work.threaded,
+            &work.logs,
+            &work.multiqc,
+        ] {
             if stale.exists() {
                 fs::remove_dir_all(stale)?;
             }
@@ -372,9 +381,11 @@ impl Work {
         for directory in [&work.derived, &work.original, &work.logs] {
             fs::create_dir_all(directory)?;
         }
-        fs::create_dir_all(work.ours.join("out"))?;
-        link(&work.data, &work.ours.join("data"))?;
-        link(&work.derived, &work.ours.join("derived"))?;
+        for ours in [&work.ours, &work.threaded] {
+            fs::create_dir_all(ours.join("out"))?;
+            link(&work.data, &ours.join("data"))?;
+            link(&work.derived, &ours.join("derived"))?;
+        }
         Ok(work)
     }
 
@@ -530,6 +541,20 @@ fn reads_counted(stderr: &str) -> Option<u64> {
 }
 
 /// The folder a run writes to, as both tools are told.
+/// Threads of the second run of this tool. With eight, two unpack the input
+/// and six count.
+const THREADS: usize = 8;
+
+/// The names that two sets of files do not have in common with equal content.
+fn unequal(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    names
+        .into_iter()
+        .filter(|name| a.get(*name) != b.get(*name))
+        .cloned()
+        .collect()
+}
+
 fn output_folder(run: &Run) -> String {
     format!("out/{}", run.name)
 }
@@ -561,6 +586,19 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
     let stderr =
         fs::read_to_string(work.logs.join(format!("{}.ours.stderr", run.name))).unwrap_or_default();
 
+    // Once more with several threads: the files and the messages must not change.
+    let mut threaded = Command::new(binary);
+    threaded
+        .current_dir(&work.threaded)
+        .arg("legacy")
+        .args(&run.args)
+        .args(["-o", &folder, "--threads", &THREADS.to_string()])
+        .stdin(Stdio::null());
+    let threaded_code = run_logged(threaded, &work.logs, &format!("{}.ours-threads", run.name))?;
+    let threaded_stderr =
+        fs::read_to_string(work.logs.join(format!("{}.ours-threads.stderr", run.name)))
+            .unwrap_or_default();
+
     let mut original_files = golden::read_tree(&work.original.join(&run.name))?;
     original_files.retain(|name, _| !original.ignore.iter().any(|suffix| name.ends_with(suffix)));
     let our_files = golden::read_tree(&work.ours.join(&folder))?;
@@ -574,6 +612,23 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
         problems.push(format!("this tool ended with {our_code:?}"));
     }
     problems.extend(comparison.verdict(run));
+    let threaded_files = golden::read_tree(&work.threaded.join(&folder))?;
+    if threaded_code != our_code {
+        problems.push(format!(
+            "with {THREADS} threads this tool ended with {threaded_code:?}"
+        ));
+    }
+    if threaded_files != our_files {
+        problems.push(format!(
+            "with {THREADS} threads this tool wrote other files: {}",
+            unequal(&our_files, &threaded_files).join(", ")
+        ));
+    }
+    if threaded_stderr != stderr {
+        problems.push(format!(
+            "with {THREADS} threads this tool said something else on standard error"
+        ));
+    }
     Ok(Outcome {
         comparison,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
@@ -769,6 +824,10 @@ fn record(
             )?;
         }
     }
+    writeln!(
+        text,
+        "- Every run was repeated with `--threads {THREADS}`: this tool wrote the same files and the same messages as with one thread."
+    )?;
     writeln!(
         text,
         "- MultiQC read the {} output folders without a registered deviation from both tools and reported {} samples for each. The {} entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.\n",
@@ -1253,6 +1312,19 @@ mod tests {
             Some(1479)
         );
         assert_eq!(reads_counted("error: no such file\n"), None);
+    }
+
+    #[test]
+    fn files_that_another_run_wrote_differently_are_named() {
+        let files = |list: &[(&str, &str)]| -> BTreeMap<String, Vec<u8>> {
+            list.iter()
+                .map(|(name, content)| ((*name).to_owned(), content.as_bytes().to_vec()))
+                .collect()
+        };
+        let one = files(&[("a.txt", "1"), ("b.txt", "2"), ("c.txt", "3")]);
+        assert!(unequal(&one, &one).is_empty());
+        let other = files(&[("a.txt", "1"), ("b.txt", "two"), ("d.txt", "4")]);
+        assert_eq!(unequal(&one, &other), ["b.txt", "c.txt", "d.txt"]);
     }
 
     #[test]

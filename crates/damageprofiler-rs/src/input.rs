@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::IndexedFasta;
 use damageprofiler_core::resolve::ReferenceCheck;
 use damageprofiler_core::source::{AlignmentFile, Header, ReadError};
@@ -42,12 +43,16 @@ pub fn read_failure(input: &str, error: &ReadError) -> Failure {
     Failure { code, message }
 }
 
+/// The most threads a run may be given. Far more than help; the limit keeps a
+/// mistyped number from starting thousands.
+pub const MOST_THREADS: usize = 256;
+
 /// Opens the alignments. With `stdin`, the name `-` stands for standard input.
-pub fn open(input: &str, stdin: bool) -> Result<AlignmentFile, Failure> {
+pub fn open(input: &str, stdin: bool, threads: Threads) -> Result<AlignmentFile, Failure> {
     if stdin && input == "-" {
-        AlignmentFile::from_reader(std::io::stdin())
+        AlignmentFile::from_reader_with(std::io::stdin(), threads.unpackers())
     } else {
-        AlignmentFile::open(input)
+        AlignmentFile::open_with(input, threads.unpackers())
     }
     .map_err(|error| read_failure(input, &error))
 }

@@ -317,3 +317,53 @@ fn edit_distance_rows_are_in_javas_order() {
     );
     assert!(certain >= 300, "{certain}");
 }
+
+/// The order of the rows for as many reads as a Java list can hold, against
+/// what the Java runtime gave (`tests/golden/java11/edit-distance-order-large`).
+/// The table that decides the order has up to 2^30 slots there; none of them
+/// may be allocated here. Some lists hold values far beyond any edit distance,
+/// which show how many slots the table has.
+#[test]
+fn edit_distance_rows_of_very_large_inputs_are_in_javas_order() {
+    let repository = common::repository();
+    let input =
+        fs::read_to_string(repository.join("tests/fixtures/java/edit_distance_order_large.txt"))
+            .expect("edit_distance_order_large.txt");
+    let output = fs::read_to_string(
+        repository.join("tests/golden/java11/edit-distance-order-large/expected/rows.txt"),
+    )
+    .expect("rows.txt");
+    assert_eq!(input.lines().count(), output.lines().count());
+
+    let (mut certain, mut uncertain, mut moved, mut largest) = (0, 0, 0, 0);
+    for (number, (input, java)) in input.lines().zip(output.lines()).enumerate() {
+        let mut items = input.split_whitespace();
+        let reads: u64 = items.next().expect("reads").parse().expect("a number");
+        let distinct: Vec<u32> = items
+            .map(|item| item.parse().expect("a distance"))
+            .collect();
+        assert!(reads >= distinct.len() as u64, "line {}", number + 1);
+        assert!(distinct.is_sorted(), "line {}", number + 1);
+        largest = largest.max(reads);
+
+        let (order, known) =
+            damageprofiler_core::legacy::edit_distance_order(reads, distinct.iter().copied());
+        let java: Vec<u32> = java
+            .split_whitespace()
+            .map(|distance| distance.parse::<f64>().expect("a distance") as u32)
+            .collect();
+        assert_eq!(order.len(), java.len(), "line {}", number + 1);
+        if known {
+            certain += 1;
+            assert_eq!(order, java, "line {}: {reads} reads", number + 1);
+        } else {
+            uncertain += 1;
+            moved += order.iter().zip(&java).filter(|(a, b)| a != b).count();
+        }
+    }
+    eprintln!(
+        "order certain for {certain} lists; uncertain for {uncertain}, {moved} rows elsewhere"
+    );
+    assert_eq!(largest, i32::MAX as u64);
+    assert!(certain >= 100, "{certain}");
+}

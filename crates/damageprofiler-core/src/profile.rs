@@ -34,12 +34,13 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::counts::{End, Symbol};
+use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::source::{ReadError, RecordSource};
 use crate::statistics::Summary;
-use crate::tally::Tally;
+use crate::tally::{Accumulator, Tally};
 use crate::view::{AlignmentView, Context, NativeView, WalkError};
 
 /// Positions counted from each end unless the caller says otherwise.
@@ -163,11 +164,17 @@ impl Profile {
         }
     }
 
-    fn skip(&mut self, reason: SkipReason, record: &Record, why: &dyn std::fmt::Display) {
-        self.skipped[reason as usize] += 1;
-        if self.skipped_examples.len() < EXAMPLES {
-            self.skipped_examples.push(format!("{record}: {why}"));
+    /// Adds what another thread has counted.
+    fn add(&mut self, other: &Self) {
+        self.tally.merge(&other.tally);
+        self.records += other.records;
+        for (mine, theirs) in self.filtered.iter_mut().zip(other.filtered) {
+            *mine += theirs;
         }
+        for (mine, theirs) in self.skipped.iter_mut().zip(other.skipped) {
+            *mine += theirs;
+        }
+        self.md_replaced += other.md_replaced;
     }
 
     /// Number of reads that were counted.
@@ -181,49 +188,64 @@ impl Profile {
     }
 }
 
-/// Counts the reads of `source` for the `profile` command.
-///
-/// `window` is the number of positions counted from each end.
-pub fn count<S: RecordSource + ?Sized>(
-    source: &mut S,
-    reference: Option<&dyn ReferenceProvider>,
-    window: u32,
-) -> Result<Profile, ProfileError> {
-    let header = source.header().clone();
-    let mut resolver = ReferenceResolver::new(&header, reference);
-    let mut profile = Profile::new(window);
+/// Counts for the profile on one thread.
+struct ProfileCounter<'a> {
+    resolver: ReferenceResolver<'a>,
+    /// The sums of this thread. Its list of examples stays empty.
+    sums: Profile,
+}
 
-    let mut record = Record::default();
-    'records: while source.read_record(&mut record)? {
-        profile.records += 1;
+impl ProfileCounter<'_> {
+    fn skip(
+        &mut self,
+        reason: SkipReason,
+        record: &Record,
+        why: &dyn std::fmt::Display,
+        examples: &mut Vec<String>,
+    ) {
+        self.sums.skipped[reason as usize] += 1;
+        // No batch can add more to the list than the list takes.
+        if examples.len() < EXAMPLES {
+            examples.push(format!("{record}: {why}"));
+        }
+    }
+}
+
+impl Counter for ProfileCounter<'_> {
+    /// The skipped reads of the batch, for the examples.
+    type Ordered = Vec<String>;
+    type Error = ProfileError;
+
+    fn count(&mut self, record: &Record, examples: &mut Vec<String>) -> Result<(), ProfileError> {
+        self.sums.records += 1;
         for (index, (_, flag)) in EXCLUDED_FLAGS.iter().enumerate() {
             if record.flags.has(*flag) {
-                profile.filtered[index] += 1;
-                continue 'records;
+                self.sums.filtered[index] += 1;
+                return Ok(());
             }
         }
         let read = || record.to_string();
-        match resolver.native(&record) {
+        match self.resolver.native(record) {
             Ok((aligned, origin)) => {
                 NativeView
-                    .walk(&record, &aligned, &mut profile.tally)
+                    .walk(record, &aligned, &mut self.sums.tally)
                     .map_err(|source| ProfileError::Record {
                         read: read(),
                         source,
                     })?;
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                    profile.md_replaced += 1;
+                    self.sums.md_replaced += 1;
                 }
             }
             Err(ResolveError::NoMd) => return Err(ProfileError::NoMd { read: read() }),
             Err(error @ (ResolveError::Md(_) | ResolveError::Unusable { .. })) => {
-                profile.skip(SkipReason::MdUnusable, &record, &error);
+                self.skip(SkipReason::MdUnusable, record, &error, examples);
             }
             Err(error @ ResolveError::PastTheEnd { .. }) => {
-                profile.skip(SkipReason::PastReferenceEnd, &record, &error);
+                self.skip(SkipReason::PastReferenceEnd, record, &error, examples);
             }
             Err(error @ ResolveError::Unplaced) => {
-                profile.skip(SkipReason::Unplaced, &record, &error);
+                self.skip(SkipReason::Unplaced, record, &error, examples);
             }
             Err(ResolveError::Reference(source)) => {
                 return Err(ProfileError::Reference {
@@ -232,7 +254,53 @@ pub fn count<S: RecordSource + ?Sized>(
                 });
             }
         }
+        Ok(())
     }
+}
+
+/// Counts the reads of `source` for the `profile` command on the calling
+/// thread. See [`count_with`].
+pub fn count<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: u32,
+) -> Result<Profile, ProfileError> {
+    count_with(source, reference, window, Threads::ONE)
+}
+
+/// Counts the reads of `source` for the `profile` command.
+///
+/// `window` is the number of positions counted from each end. The result does
+/// not depend on `threads` ([`pool`]).
+pub fn count_with<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: u32,
+    threads: Threads,
+) -> Result<Profile, ProfileError> {
+    let header = source.header().clone();
+    let mut profile = Profile::new(window);
+    let mut examples = Vec::new();
+    let counters = pool::run(
+        source,
+        threads,
+        || ProfileCounter {
+            resolver: ReferenceResolver::new(&header, reference),
+            sums: Profile::new(window),
+        },
+        |batch: Vec<String>| {
+            let room = EXAMPLES - examples.len();
+            examples.extend(batch.into_iter().take(room));
+        },
+    )
+    .map_err(|stop| match stop {
+        Stop::Read(error) => ProfileError::Read(error),
+        Stop::Count(error) => error,
+    })?;
+    for counter in &counters {
+        profile.add(&counter.sums);
+    }
+    profile.skipped_examples = examples;
     Ok(profile)
 }
 

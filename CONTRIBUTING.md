@@ -7,7 +7,7 @@ Thank you for helping. The scope and order of work are in [PLAN.md](PLAN.md); pl
 1. **Expected outputs come from the original tools.** A test that compares against DamageProfiler, mapDamage2 or PMDtools uses output produced by running the pinned version of that tool. Never write expected values by hand and never generate them with an AI.
 2. **No silent differences.** If native behaviour differs from an original, add an entry to `docs/deviations.md` with a minimal input that shows it, and say which compatibility mode restores the original behaviour.
 3. **Fail loudly.** An option that is accepted must work. Anything unsupported exits with code 3 and names the tool to use instead.
-4. **Same output for any thread count.** Counters are integers and merge by addition; floating-point values are computed once from the merged counts.
+4. **Same output for any thread count.** Counters are integers and merge by addition; floating-point values are computed once from the merged counts. What depends on the order of the input, such as which read is named first in a message, goes through the ordered part of a `Counter` (`damageprofiler_core::pool`) and never into a sum. A new counter or message gets a case in `tests/threads_do_not_change_the_result.rs`.
 5. **Credit.** When you implement a published method, add it to [CREDITS.md](CREDITS.md) in the same pull request.
 
 ## Development
@@ -56,7 +56,7 @@ cargo xtask differential --record  # every run, and write tests/differential/rec
 
 Nothing is stored as expected output; the Java tool runs every time. A run that shows a registered deviation says so in `runs.toml` and fails when the difference found is not the one stated. Output folders and the messages of every program are kept in `target/differential` until the next invocation. After a change to `runs.toml`, write the record again and commit it.
 
-The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the pinned tools or the datasets.
+The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets.
 
 ## Pull requests
 
