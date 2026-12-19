@@ -464,21 +464,9 @@ impl LegacyReport<'_> {
     /// `HashMap`.
     pub fn edit_distance_order(&self) -> (Vec<u32>, bool) {
         let distances = &self.tally.edit_distances;
-        let mut set =
-            JavaHashMap::for_set_of(usize::try_from(distances.total()).unwrap_or(usize::MAX));
-        set.extend(
-            distances
-                .iter()
-                .map(|(distance, _)| (integer_hash_code(distance as i32), distance)),
-        );
-        let mut map = JavaHashMap::new();
-        map.extend(
-            set.keys()
-                .map(|&distance| (double_hash_code(f64::from(distance)), distance)),
-        );
-        (
-            map.keys().copied().collect(),
-            set.order_is_known() && map.order_is_known(),
+        edit_distance_order(
+            distances.total(),
+            distances.iter().map(|(distance, _)| distance),
         )
     }
 
@@ -668,6 +656,36 @@ impl LegacyCounts {
             compat,
         }
     }
+}
+
+/// The order in which the Java tool writes the rows of `editDistance.txt`, and
+/// whether it is certain, for `reads` reads that have the given distinct
+/// `distances`, in ascending order.
+///
+/// The Java tool puts the sorted list of all distances, one per read, into a
+/// `HashSet`, which gets room for as many elements as the list has, and from
+/// there, as `Double`, into a `HashMap`. The number of reads therefore decides
+/// how many slots the first table has. Only the slots that hold a distance are
+/// stored here, so the memory does not grow with the number of reads.
+pub fn edit_distance_order(
+    reads: u64,
+    distances: impl IntoIterator<Item = u32>,
+) -> (Vec<u32>, bool) {
+    let mut set = JavaHashMap::for_set_of(reads);
+    set.extend(
+        distances
+            .into_iter()
+            .map(|distance| (integer_hash_code(distance as i32), distance)),
+    );
+    let mut map = JavaHashMap::new();
+    map.extend(
+        set.keys()
+            .map(|&distance| (double_hash_code(f64::from(distance)), distance)),
+    );
+    (
+        map.keys().copied().collect(),
+        set.order_is_known() && map.order_is_known(),
+    )
 }
 
 /// Why a legacy run stops. The Java tool stops in the same places.

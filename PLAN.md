@@ -375,7 +375,7 @@ The differential suite therefore goes well beyond what any of the originals test
 
 Every pull request: format, clippy with warnings as errors, nextest on Linux x86_64, Linux aarch64 and macOS arm64, small goldens, `cargo-deny`, coverage. Nightly: differential tests on medium data and a small benchmark with a regression threshold. Large data and the full benchmark run on demand.
 
-As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the pinned tools or the datasets. The benchmark joins it with M1-12.
+As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets. The benchmark joins it with M1-12.
 
 ## 11. Benchmark strategy
 

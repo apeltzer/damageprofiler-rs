@@ -56,7 +56,7 @@ cargo xtask differential --record  # every run, and write tests/differential/rec
 
 Nothing is stored as expected output; the Java tool runs every time. A run that shows a registered deviation says so in `runs.toml` and fails when the difference found is not the one stated. Output folders and the messages of every program are kept in `target/differential` until the next invocation. After a change to `runs.toml`, write the record again and commit it.
 
-The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the pinned tools or the datasets.
+The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets.
 
 ## Pull requests
 

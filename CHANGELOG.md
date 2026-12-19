@@ -8,7 +8,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - Project plan, research notes on the original tools, credits and contribution guide.
 - Cargo workspace with the `damageprofiler-core` library, the `damageprofiler-rs` binary and the `xtask` developer tool.
-- Reference-tool harness: `cargo xtask golden` runs the original tools from containers pinned by digest and stores their output with a provenance record. 62 cases cover DamageProfiler 1.1 and its Java runtime, mapDamage 2.2.3 and PMDtools 0.60.
+- Reference-tool harness: `cargo xtask golden` runs the original tools from containers pinned by digest and stores their output with a provenance record. 63 cases cover DamageProfiler 1.1 and its Java runtime, mapDamage 2.2.3 and PMDtools 0.60.
 - Decision record for the HTS library: noodles, after a spike that compared it with rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness. The spike and its results are in `spikes/io-library`.
 - Test-data manifest `data/datasets.toml` with 19 datasets, among them the five samples of the DamageProfiler paper's benchmark, and `cargo xtask data` to list, validate, download and verify them.
 - Record model and alignment walker in `damageprofiler-core`: a format-independent `Record`, and two position conventions behind the `AlignmentView` trait. `Dp11View` reproduces how DamageProfiler 1.1 pairs read and reference characters and is tested against the Java tool's stored output; `NativeView` counts positions from the molecule ends, reports soft clips and deletions as columns of their own and marks CpG context.
@@ -24,9 +24,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `docs/deviations.md`: every difference from DamageProfiler 1.1, D-01 to D-20, with the recorded run that shows it and what each command does instead.
 - Input checks in both commands: SAM, BAM and bgzip-compressed SAM are recognised by content; `profile -i -` reads standard input. A file that is not an alignment file, that ends inside a record, or that has a read on a sequence missing from its header is an error that says what was found. A BAM file without its closing block and a SAM file without a final line feed give a warning that the file was probably cut off. A reference whose sequence lengths differ from the header of the input ends `profile` and gives a warning in `legacy`. CRAM input gives exit code 3.
 - Differential runs on real data: `cargo xtask differential` gives DamageProfiler 1.1, from its pinned container, and `legacy` the same input and arguments and compares the output folders byte for byte, then lets MultiQC 1.35 read both. 22 runs on public data, from 197 to 2.9 million reads, with bwa aln, bwa mem, minimap2 and STAR as mappers: 260 of 260 files are identical, and MultiQC parses the same data from both. The record is `tests/differential/record.md`.
-- A scheduled workflow runs the original tools every night: the recorded output of the 62 golden cases is compared with what the containers produce, and the differential runs are repeated.
+- A scheduled workflow runs the original tools every night: the recorded output of the 63 golden cases is compared with what the containers produce, and the differential runs are repeated.
 - Six more datasets in `data/datasets.toml`: small modern files from bwa mem, STAR and minimap2 with their references, for what these mappers write.
 - Command-line skeleton: `report`, `fit`, `score`, `rescale` and `trim` are declared and exit with code 3 until they are implemented.
+
+### Fixed
+
+- `legacy` needed memory in proportion to the number of reads when it wrote `editDistance.txt`: 104 MB for 2.9 million reads, and it would have been 3 GB for 100 million. It reproduced the order of a Java hash set by building a table as large as the Java tool's. Only the occupied slots are kept now, which takes 3.7 MB for the same file and gives the same rows. The order is recorded from the Java runtime for up to 2,147,483,647 reads.
 
 ### Changed
 

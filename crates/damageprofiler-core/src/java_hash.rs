@@ -27,8 +27,12 @@
 //! Java runtime of the DamageProfiler container gives for about a thousand sets
 //! of keys.
 
+use std::collections::BTreeMap;
+
 /// Slots of a new table.
 const INITIAL_SLOTS: usize = 16;
+/// The most slots a table gets.
+const MOST_SLOTS: usize = 1 << 30;
 /// Keys in one slot before a ninth one changes the table.
 const SLOT_LIMIT: usize = 8;
 /// A table smaller than this is doubled when a slot is full; a larger one turns
@@ -63,11 +67,12 @@ pub fn string_hash_code(value: &str) -> i32 {
 /// Only the keys are kept: values do not influence the order.
 #[derive(Clone, Debug)]
 pub struct JavaHashMap<K> {
-    /// The slots, each with its keys and their spread hashes in insertion order.
-    /// Empty until the first key arrives.
-    slots: Vec<Vec<(u32, K)>>,
-    /// Slots the table gets when the first key arrives.
-    first_slots: usize,
+    /// The slots that hold keys, by their index in the table, each with its
+    /// keys and their spread hashes in insertion order. Empty slots are not
+    /// stored: a table can have a thousand million of them.
+    slots: BTreeMap<usize, Vec<(u32, K)>>,
+    /// Slots of the table, a power of two.
+    capacity: usize,
     len: usize,
     tree: bool,
 }
@@ -75,8 +80,8 @@ pub struct JavaHashMap<K> {
 impl<K> Default for JavaHashMap<K> {
     fn default() -> Self {
         Self {
-            slots: Vec::new(),
-            first_slots: INITIAL_SLOTS,
+            slots: BTreeMap::new(),
+            capacity: INITIAL_SLOTS,
             len: 0,
             tree: false,
         }
@@ -91,9 +96,11 @@ impl<K: PartialEq> JavaHashMap<K> {
 
     /// An empty map, as `new HashMap<>(initial_capacity)` makes it: the table
     /// starts with the next power of two of slots.
+    ///
+    /// A table has at most 2^30 slots, whatever is asked for.
     pub fn with_capacity(initial_capacity: usize) -> Self {
         Self {
-            first_slots: initial_capacity.max(1).next_power_of_two(),
+            capacity: initial_capacity.clamp(1, MOST_SLOTS).next_power_of_two(),
             ..Self::default()
         }
     }
@@ -101,10 +108,22 @@ impl<K: PartialEq> JavaHashMap<K> {
     /// An empty set, as `new HashSet<>(collection)` makes it before it adds
     /// the `size` elements of the collection: with room for all of them, also
     /// when many are equal.
-    pub fn for_set_of(size: usize) -> Self {
-        // Java computes this in single precision: (int) (size / .75f) + 1.
-        let room = (size as f32 / 0.75f32) as usize + 1;
-        Self::with_capacity(room.max(INITIAL_SLOTS))
+    ///
+    /// Java computes the room as `(int) (size / .75f) + 1` in single precision
+    /// and takes 16 if that is less. From three quarters of 2^31 elements on,
+    /// about 1,610 million, the sum passes the largest `int` and becomes
+    /// negative, and the set starts with 16 slots like an empty one. A Java collection has at most 2,147,483,647
+    /// elements; a larger `size` is treated as that number.
+    ///
+    /// `tests/golden/java11/edit-distance-order-large` holds what the Java
+    /// runtime does for sizes up to that limit.
+    pub fn for_set_of(size: u64) -> Self {
+        let size = i32::try_from(size).unwrap_or(i32::MAX);
+        // `as i32` stops at the largest value, as Java's cast does.
+        let room = ((size as f32 / 0.75f32) as i32).wrapping_add(1);
+        Self::with_capacity(
+            usize::try_from(room).map_or(INITIAL_SLOTS, |room| room.max(INITIAL_SLOTS)),
+        )
     }
 
     /// Number of keys.
@@ -123,25 +142,22 @@ impl<K: PartialEq> JavaHashMap<K> {
     pub fn insert(&mut self, hash_code: i32, key: K) -> bool {
         let hash_code = hash_code as u32;
         let hash = hash_code ^ (hash_code >> 16);
-        if self.slots.is_empty() {
-            self.slots.resize_with(self.first_slots, Vec::new);
-        }
-        let index = hash as usize & (self.slots.len() - 1);
-        let slot = &mut self.slots[index];
+        let index = hash as usize & (self.capacity - 1);
+        let slot = self.slots.entry(index).or_default();
         if slot.iter().any(|(_, present)| *present == key) {
             return false;
         }
         let full = slot.len() >= SLOT_LIMIT;
         slot.push((hash, key));
         if full {
-            if self.slots.len() < TREE_SLOTS {
+            if self.capacity < TREE_SLOTS {
                 self.double();
             } else {
                 self.tree = true;
             }
         }
         self.len += 1;
-        if self.len > self.slots.len() * 3 / 4 {
+        if self.len as u64 > self.capacity as u64 * 3 / 4 {
             self.double();
         }
         true
@@ -150,20 +166,27 @@ impl<K: PartialEq> JavaHashMap<K> {
     /// Doubles the table. The keys of slot `i` go to slot `i` or to slot
     /// `i + old size`, by the next bit of their hash, in unchanged order.
     fn double(&mut self) {
-        let old = self.slots.len();
-        self.slots.resize_with(old * 2, Vec::new);
-        for index in 0..old {
-            let (stay, go): (Vec<_>, Vec<_>) = std::mem::take(&mut self.slots[index])
+        let old = self.capacity;
+        if old >= MOST_SLOTS {
+            return;
+        }
+        self.capacity = old * 2;
+        for (index, keys) in std::mem::take(&mut self.slots) {
+            let (stay, go): (Vec<_>, Vec<_>) = keys
                 .into_iter()
                 .partition(|(hash, _)| *hash as usize & old == 0);
-            self.slots[index] = stay;
-            self.slots[index + old] = go;
+            if !stay.is_empty() {
+                self.slots.insert(index, stay);
+            }
+            if !go.is_empty() {
+                self.slots.insert(index + old, go);
+            }
         }
     }
 
     /// The keys in the order of `keySet()`, `values()` and `entrySet()`.
     pub fn keys(&self) -> impl Iterator<Item = &K> + '_ {
-        self.slots.iter().flatten().map(|(_, key)| key)
+        self.slots.values().flatten().map(|(_, key)| key)
     }
 
     /// Whether [`keys`](Self::keys) is certain to be Java's order. It is not
@@ -229,12 +252,33 @@ mod tests {
         for key in 0..12 {
             map.insert(key, key);
         }
-        assert_eq!(map.slots.len(), 16);
+        assert_eq!(map.capacity, 16);
         map.insert(12, 12);
-        assert_eq!(map.slots.len(), 32);
+        assert_eq!(map.capacity, 32);
         for key in 13..=24 {
             map.insert(key, key);
         }
-        assert_eq!(map.slots.len(), 64);
+        assert_eq!(map.capacity, 64);
+        // Only the slots with keys are kept.
+        assert_eq!(map.slots.len(), 25);
+    }
+
+    #[test]
+    fn a_table_for_very_many_elements_costs_nothing_until_keys_arrive() {
+        // Room for every read of a file with 2,000 million reads: 2^30 slots
+        // in Java, a few entries here.
+        for size in [3_000_000u64, 1_200_000_000, 2_000_000_000, u64::MAX] {
+            let mut set = JavaHashMap::for_set_of(size);
+            assert!(set.capacity.is_power_of_two() && set.capacity <= MOST_SLOTS);
+            set.extend((0..40).map(|key| (integer_hash_code(key), key)));
+            assert_eq!(set.len(), 40);
+            assert!(set.slots.len() <= 40);
+            assert_eq!(set.keys().count(), 40);
+        }
+        // A table never has more slots than Java's largest, and stops growing there.
+        let mut largest = JavaHashMap::<u32>::with_capacity(usize::MAX);
+        assert_eq!(largest.capacity, MOST_SLOTS);
+        largest.double();
+        assert_eq!(largest.capacity, MOST_SLOTS);
     }
 }
