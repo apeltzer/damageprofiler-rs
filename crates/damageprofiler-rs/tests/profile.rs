@@ -159,78 +159,164 @@ fn agreeing(test: &str, case: &str, input: &str, reference: Option<&str>) -> Run
     run
 }
 
-/// `counts.tsv` against the Java tool's `misincorporation.txt`: reference base
-/// counts and all twelve substitutions, for 100 positions of both ends and
-/// strands.
-#[test]
-fn counts_are_the_java_tools_where_the_conventions_agree() {
+/// The rows of one stratum in `counts.tsv` against a `misincorporation.txt`
+/// of the Java tool: reference base counts and all twelve substitutions, for
+/// 100 positions of both ends and strands.
+fn assert_counts_are_the_java_tools(run: &Run, stratum: &str, rows: &[Vec<String>], case: &str) {
     const SUBSTITUTIONS: [&str; 12] = [
         "G>A", "C>T", "A>G", "T>C", "A>C", "A>T", "C>G", "C>A", "T>G", "T>A", "G>C", "G>T",
     ];
+    // (end, strand, position, reference, read) -> count
+    let mut ours: BTreeMap<(String, String, String, String, String), u64> = BTreeMap::new();
+    for row in run.table("counts.tsv") {
+        if row["stratum"] != stratum {
+            continue;
+        }
+        let key = (
+            row["end"].clone(),
+            row["strand"].clone(),
+            row["position"].clone(),
+            row["reference"].clone(),
+            row["read"].clone(),
+        );
+        *ours.entry(key).or_default() += row["count"].parse::<u64>().expect("a count");
+    }
+    assert!(!ours.is_empty(), "{case}: no rows of {stratum}");
+    let pair = |row: &[String], reference: &str, read: &str| -> u64 {
+        let key = (
+            row[1].clone(),
+            row[2].clone(),
+            row[3].clone(),
+            reference.to_owned(),
+            read.to_owned(),
+        );
+        ours.get(&key).copied().unwrap_or(0)
+    };
+
+    assert_eq!(rows.len(), 400, "{case}");
+    let mut compared = 0;
+    for row in rows {
+        let at = format!("{case} {} {} {}", row[1], row[2], row[3]);
+        let mut total = 0;
+        for (column, base) in ["A", "C", "G", "T"].into_iter().enumerate() {
+            let reference_base: u64 = ["A", "C", "G", "T"]
+                .into_iter()
+                .map(|read| pair(row, base, read))
+                .sum();
+            assert_eq!(reference_base, java_count(&row[4 + column]), "{at} {base}");
+            total += reference_base;
+        }
+        assert_eq!(total, java_count(&row[8]), "{at} Total");
+        for (column, substitution) in SUBSTITUTIONS.into_iter().enumerate() {
+            let (reference, read) = substitution.split_once('>').expect("X>Y");
+            // D-02: in three blocks the Java tool leaves out the tab after
+            // the last substitution, so its count runs into the next field.
+            let field = &row[9 + column];
+            let field = match field.find('.') {
+                Some(dot) => &field[..dot + 2],
+                None => field,
+            };
+            assert_eq!(
+                pair(row, reference, read),
+                java_count(field),
+                "{at} {substitution}"
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 4800, "{case}");
+}
+
+/// The rows of one stratum in `lengths.tsv` as the Java tool's
+/// `lgdistribution.txt` has them, sorted.
+fn lengths_of(run: &Run, stratum: &str) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = run
+        .table("lengths.tsv")
+        .iter()
+        .filter(|row| row["stratum"] == stratum)
+        .map(|row| {
+            vec![
+                row["strand"].clone(),
+                row["length"].clone(),
+                row["count"].clone(),
+            ]
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// `counts.tsv` against the Java tool's `misincorporation.txt`.
+#[test]
+fn counts_are_the_java_tools_where_the_conventions_agree() {
     for (case, input, reference) in AGREEING {
         let run = agreeing("counts", case, input, reference);
-        // (end, strand, position, reference, read) -> count
-        let mut ours: BTreeMap<(String, String, String, String, String), u64> = BTreeMap::new();
-        for row in run.table("counts.tsv") {
-            let key = (
-                row["end"].clone(),
-                row["strand"].clone(),
-                row["position"].clone(),
-                row["reference"].clone(),
-                row["read"].clone(),
-            );
-            *ours.entry(key).or_default() += row["count"].parse::<u64>().expect("a count");
-        }
-        let pair = |row: &[String], reference: &str, read: &str| -> u64 {
-            let key = (
-                row[1].clone(),
-                row[2].clone(),
-                row[3].clone(),
-                reference.to_owned(),
-                read.to_owned(),
-            );
-            ours.get(&key).copied().unwrap_or(0)
-        };
-
         let rows = java(case, "misincorporation.txt");
-        assert_eq!(rows.len(), 400, "{case}");
-        let mut compared = 0;
-        for row in &rows {
-            let at = format!("{case} {} {} {}", row[1], row[2], row[3]);
-            let mut total = 0;
-            for (column, base) in ["A", "C", "G", "T"].into_iter().enumerate() {
-                let reference_base: u64 = ["A", "C", "G", "T"]
-                    .into_iter()
-                    .map(|read| pair(row, base, read))
-                    .sum();
-                assert_eq!(reference_base, java_count(&row[4 + column]), "{at} {base}");
-                total += reference_base;
-            }
-            assert_eq!(total, java_count(&row[8]), "{at} Total");
-            for (column, substitution) in SUBSTITUTIONS.into_iter().enumerate() {
-                let (reference, read) = substitution.split_once('>').expect("X>Y");
-                // D-02: in three blocks the Java tool leaves out the tab after
-                // the last substitution, so its count runs into the next field.
-                let field = &row[9 + column];
-                let field = match field.find('.') {
-                    Some(dot) => &field[..dot + 2],
-                    None => field,
-                };
-                assert_eq!(
-                    pair(row, reference, read),
-                    java_count(field),
-                    "{at} {substitution}"
-                );
-                compared += 1;
-            }
-        }
-        assert_eq!(compared, 4800, "{case}");
+        assert_counts_are_the_java_tools(&run, "all", &rows, case);
         // The fixtures have no insertions or deletions, and neither do the counts.
         assert_eq!(
             run.count(|row| row["reference"] == "-" || row["read"] == "-"),
             0,
             "{case}"
         );
+    }
+}
+
+/// Golden cases in which the Java tool was given reference names (`-s`,
+/// `-sf`) and wrote a folder per name, with the input and the names.
+const PER_NAME: [(&str, &str, &[&str]); 2] = [
+    (
+        "species-file",
+        "two_refs.sam",
+        &["ref1", "gi|15826865|ref|NC_002677.1|"],
+    ),
+    ("species-list", "prefix_refs.sam", &["ref1", "ref10"]),
+];
+
+/// `--by reference` gives in one run what the Java tool gives for one name
+/// after the other: the rows of a reference sequence against the files in the
+/// folder of that name.
+#[test]
+fn groups_by_reference_are_the_java_tools_runs_per_name() {
+    for (case, input, names) in PER_NAME {
+        let run = profile(
+            &format!("per-name-{case}"),
+            input,
+            &["--window", "100", "--by", "reference"],
+        );
+        assert!(run.output.status.success(), "{case}: {}", run.stderr());
+        let strata: Vec<String> = run
+            .table("strata.tsv")
+            .iter()
+            .map(|row| row["stratum"].clone())
+            .collect();
+        let mut expected = vec!["all"];
+        expected.extend(names);
+        // Both inputs have their reads in the order of the header.
+        assert_eq!(strata, expected, "{case}");
+
+        let mut reads = 0;
+        for name in names {
+            let at = format!("{case} {name}");
+            let rows = java(case, &format!("{name}/misincorporation.txt"));
+            assert_counts_are_the_java_tools(&run, name, &rows, &at);
+            let mut theirs = java(case, &format!("{name}/lgdistribution.txt"));
+            theirs.sort();
+            assert!(!theirs.is_empty(), "{at}");
+            assert_eq!(lengths_of(&run, name), theirs, "{at} lengths");
+            reads += theirs
+                .iter()
+                .map(|row| row[2].parse::<u64>().expect("a count"))
+                .sum::<u64>();
+        }
+        // The names are all reference sequences with reads, so their reads
+        // are all reads.
+        let all: u64 = lengths_of(&run, "all")
+            .iter()
+            .map(|row| row[2].parse::<u64>().expect("a count"))
+            .sum();
+        assert_eq!(reads, all, "{case}");
+        assert_eq!(run.json()["reads"]["used"], all, "{case}");
     }
 }
 
@@ -292,19 +378,8 @@ fn lengths_and_composition_are_the_java_tools_where_the_conventions_agree() {
     for (case, input, reference) in AGREEING {
         let run = agreeing("lengths", case, input, reference);
 
-        let mut ours: Vec<Vec<String>> = run
-            .table("lengths.tsv")
-            .iter()
-            .map(|row| {
-                vec![
-                    row["strand"].clone(),
-                    row["length"].clone(),
-                    row["count"].clone(),
-                ]
-            })
-            .collect();
+        let ours = lengths_of(&run, "all");
         let mut theirs = java(case, "lgdistribution.txt");
-        ours.sort();
         theirs.sort();
         assert!(!ours.is_empty(), "{case}");
         assert_eq!(ours, theirs, "{case} lengths");
@@ -940,6 +1015,105 @@ fn reads_shorter_than_the_window() {
 }
 
 /// Errors on the command line are exit code 1, errors in the input exit code 2.
+/// `--by` and `--min-reads-per-stratum`: six reads on `ref1` and four on
+/// `ref10` (`tests/fixtures/make_edge.py`).
+#[test]
+fn groups_and_the_fewest_reads_a_group_needs() {
+    let reads = |run: &Run| -> Vec<(String, String, String)> {
+        run.table("strata.tsv")
+            .iter()
+            .map(|row| {
+                (
+                    row["stratum"].clone(),
+                    row["reference"].clone(),
+                    row["reads"].clone(),
+                )
+            })
+            .collect()
+    };
+    let in_tables = |run: &Run| -> Vec<String> {
+        let mut strata: Vec<String> = run
+            .table("counts.tsv")
+            .iter()
+            .map(|row| row["stratum"].clone())
+            .collect();
+        strata.dedup();
+        strata
+    };
+    let listed = [
+        ("all", "all", "10"),
+        ("ref1", "ref1", "6"),
+        ("ref10", "ref10", "4"),
+    ]
+    .map(|(stratum, reference, reads)| {
+        (stratum.to_owned(), reference.to_owned(), reads.to_owned())
+    });
+
+    let every = profile("groups-every", "prefix_refs.sam", &["--by", "reference"]);
+    assert!(every.output.status.success(), "{}", every.stderr());
+    assert_eq!(reads(&every), listed);
+    assert_eq!(in_tables(&every), ["all", "ref1", "ref10"]);
+    assert!(
+        every
+            .stderr()
+            .contains("2 groups by reference; 2 with at least 1 read in the tables"),
+        "{}",
+        every.stderr()
+    );
+    let json = every.json();
+    assert_eq!(json["settings"]["by"], serde_json::json!(["reference"]));
+    assert_eq!(json["settings"]["min_reads_per_stratum"], 1);
+    assert_eq!(json["strata_counted"], 2);
+    assert_eq!(json["strata"][0]["name"], "all");
+    assert!(json["strata"][0].get("keys").is_none());
+    assert_eq!(json["strata"][2]["name"], "ref10");
+    assert_eq!(json["strata"][2]["keys"]["reference"], "ref10");
+    assert_eq!(json["strata"][2]["reads"], 4);
+    assert_eq!(json["strata"][2]["reads_reverse"], 4);
+
+    let some = profile(
+        "groups-some",
+        "prefix_refs.sam",
+        &["--by", "reference", "--min-reads-per-stratum", "5"],
+    );
+    assert!(some.output.status.success(), "{}", some.stderr());
+    // The small group is still counted and listed.
+    assert_eq!(reads(&some), listed);
+    assert_eq!(in_tables(&some), ["all", "ref1"]);
+    assert!(
+        some.stderr()
+            .contains("2 groups by reference; 1 with at least 5 reads in the tables"),
+        "{}",
+        some.stderr()
+    );
+    let json = some.json();
+    assert_eq!(json["settings"]["min_reads_per_stratum"], 5);
+    assert_eq!(json["strata_counted"], 2);
+    assert_eq!(json["strata"].as_array().expect("a list").len(), 2);
+    // What is written for all reads does not depend on the groups.
+    for name in ["counts.tsv", "frequencies.tsv", "lengths.tsv"] {
+        let of_all = |run: &Run| -> Vec<String> {
+            run.text(name)
+                .lines()
+                .filter(|line| line.starts_with("all\t"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(of_all(&some), of_all(&every), "{name}");
+    }
+
+    // Without `--by` there is the one row.
+    let none = profile("groups-none", "prefix_refs.sam", &[]);
+    assert!(none.output.status.success(), "{}", none.stderr());
+    assert_eq!(
+        none.text("strata.tsv"),
+        "stratum\treads\treads_forward\treads_reverse\nall\t10\t6\t4\n"
+    );
+    assert!(!none.stderr().contains(" by "), "{}", none.stderr());
+    assert_eq!(none.json()["settings"]["by"], serde_json::json!([]));
+    assert_eq!(none.json()["strata_counted"], 0);
+}
+
 #[test]
 fn errors() {
     let run = |arguments: &[&str]| -> Output {
@@ -958,6 +1132,24 @@ fn errors() {
         vec!["-i", basic],
         vec!["-i", basic, "-o", "profile/_errors", "--window", "0"],
         vec!["-i", basic, "-o", "profile/_errors", "--min-mapq", "30"],
+        // A key that is none, and a key twice.
+        vec!["-i", basic, "-o", "profile/_errors", "--by", "lane"],
+        vec![
+            "-i",
+            basic,
+            "-o",
+            "profile/_errors",
+            "--by",
+            "library,library",
+        ],
+        vec![
+            "-i",
+            basic,
+            "-o",
+            "profile/_errors",
+            "--min-reads-per-stratum",
+            "-1",
+        ],
     ] {
         let output = run(&arguments);
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");

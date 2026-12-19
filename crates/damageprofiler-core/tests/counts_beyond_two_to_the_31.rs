@@ -138,6 +138,8 @@ fn the_tables_of_profile() {
         skipped: single.skipped.map(|count| count * FACTOR),
         skipped_examples: single.skipped_examples.clone(),
         md_replaced: single.md_replaced * FACTOR,
+        by: single.by.clone(),
+        strata: Vec::new(),
     };
     assert_eq!(many.used(), single.used() * FACTOR);
     assert!(many.used() > 1 << 42);
@@ -147,6 +149,7 @@ fn the_tables_of_profile() {
         input: "reads.sam",
         reference: None,
         version: "test",
+        min_reads_per_stratum: 1,
     };
     let (single_report, many_report) = (report(&single), report(&many));
     for (name, counts) in [

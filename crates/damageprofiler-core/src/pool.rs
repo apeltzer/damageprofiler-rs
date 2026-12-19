@@ -55,6 +55,8 @@ pub enum Stop<E> {
 pub struct Threads {
     total: NonZero<usize>,
     batch: BatchSize,
+    /// See [`Threads::with_room_for_groups`].
+    room_for_groups: Option<usize>,
 }
 
 impl Default for Threads {
@@ -68,6 +70,7 @@ impl Threads {
     pub const ONE: Self = Self {
         total: NonZero::<usize>::MIN,
         batch: BatchSize::DEFAULT,
+        room_for_groups: None,
     };
 
     /// `total` threads at work; zero is taken as one.
@@ -87,6 +90,22 @@ impl Threads {
     #[must_use]
     pub const fn with_batch(self, batch: BatchSize) -> Self {
         Self { batch, ..self }
+    }
+
+    /// The same threads, each of which keeps at most `bytes` of counters for
+    /// groups of reads to itself before it hands them over to the store they
+    /// share ([`crate::strata`]). The result of a run does not depend on it.
+    #[must_use]
+    pub const fn with_room_for_groups(self, bytes: usize) -> Self {
+        Self {
+            room_for_groups: Some(bytes),
+            ..self
+        }
+    }
+
+    /// The bytes asked for with [`Threads::with_room_for_groups`], if any.
+    pub const fn room_for_groups(self) -> Option<usize> {
+        self.room_for_groups
     }
 
     /// The number of threads at work.
@@ -350,9 +369,7 @@ mod tests {
                 })
                 .collect();
             Self {
-                header: Header {
-                    references: Vec::new(),
-                },
+                header: Header::default(),
                 records,
                 at: 0,
                 fails_before: None,

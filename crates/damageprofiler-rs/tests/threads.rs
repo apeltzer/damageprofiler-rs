@@ -158,12 +158,29 @@ fn files_and_messages_are_the_same() {
 
     let profile = same_for_all(&directory, "profile", &["-i", "many.sam"], None);
     assert_eq!(profile.code, Some(0), "{}", profile.stderr);
-    assert_eq!(profile.files.len(), 6);
+    assert_eq!(profile.files.len(), 7);
     assert!(
         profile.stderr.contains("of 20000 records counted"),
         "{}",
         profile.stderr
     );
+
+    let groups = same_for_all(
+        &directory,
+        "profile",
+        &["-i", "many.sam", "--by", "reference"],
+        None,
+    );
+    assert_eq!(groups.code, Some(0), "{}", groups.stderr);
+    assert_eq!(groups.files.len(), 7);
+    assert!(
+        groups.stderr.contains("2 groups by reference"),
+        "{}",
+        groups.stderr
+    );
+    // More rows in the tables, and the same counts of all reads.
+    assert!(groups.files["counts.tsv"].len() > 2 * profile.files["counts.tsv"].len());
+    assert!(groups.files["counts.tsv"].starts_with(&profile.files["counts.tsv"]));
 
     // From standard input, where the end of the input cannot be looked up.
     let piped = same_for_all(
@@ -319,5 +336,5 @@ fn the_number_of_threads_has_limits() {
         .args(["-@", "256"])
         .assert()
         .success();
-    assert_eq!(tree(&out).len(), 6);
+    assert_eq!(tree(&out).len(), 7);
 }

@@ -1,15 +1,18 @@
 //! The `profile` command: this tool's own counting and output.
 //!
 //! One pass over the input with the native position convention, then the
-//! tables and the summary file of [`damageprofiler_core::profile`]. Plots, the
-//! report, strata, filters and the formats of the other tools follow in later
-//! milestones; an option that does not exist yet is an error, not ignored.
+//! tables and the summary file of [`damageprofiler_core::profile`]. With
+//! `--by` the reads are also counted per reference sequence, sample, library
+//! or read group, in the same pass. Plots, the report, filters and the formats
+//! of the other tools follow in later milestones; an option that does not
+//! exist yet is an error, not ignored.
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
+use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
     self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport, SkipReason,
@@ -40,14 +43,26 @@ pub struct Options {
           value_parser = clap::value_parser!(u32).range(1..=10_000))]
     window: u32,
 
+    /// Count the reads per group as well as all together. One or more of
+    /// reference, sample, library, read-group, separated by commas
+    #[arg(long, value_name = "KEYS", default_value = "", hide_default_value = true,
+          value_parser = |keys: &str| By::parse(keys))]
+    by: By,
+
+    /// Fewest reads a group needs to get rows in the tables. Smaller groups
+    /// are still counted and listed in strata.tsv
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    min_reads_per_stratum: u64,
+
     /// Threads to work with. The output is the same for any number
     #[arg(short = '@', long, value_name = "N", default_value_t = 1,
           value_parser = clap::value_parser!(u32).range(1..=input::MOST_THREADS as i64))]
     threads: u32,
 }
 
-/// Counts and writes. An error is a message for the user.
-fn run(options: &Options) -> Result<Profile, Failure> {
+/// Counts and writes; gives the counts and the number of groups that the
+/// tables hold. An error is a message for the user.
+fn run(options: &Options) -> Result<(Profile, usize), Failure> {
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let mut input = input::open(&input_name, true, threads)?;
@@ -67,7 +82,7 @@ fn run(options: &Options) -> Result<Profile, Failure> {
     let provider = reference
         .as_ref()
         .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
-    let counted = profile::count_with(&mut input, provider, options.window, threads);
+    let counted = profile::count_by(&mut input, provider, options.window, &options.by, threads);
     // Also when counting failed: the last read of a file that was cut off is
     // a likely place for it to fail.
     input::warn_if_cut_off(&input);
@@ -85,7 +100,9 @@ fn run(options: &Options) -> Result<Profile, Failure> {
         input: &input_name,
         reference: reference_name.as_deref(),
         version: damageprofiler_core::VERSION,
+        min_reads_per_stratum: options.min_reads_per_stratum,
     };
+    let in_tables = report.strata_in_tables();
     fs::create_dir_all(&options.outdir)
         .and_then(|()| report.write_to(&options.outdir))
         .map_err(|error| {
@@ -94,11 +111,11 @@ fn run(options: &Options) -> Result<Profile, Failure> {
                 options.outdir.display()
             ))
         })?;
-    Ok(counted)
+    Ok((counted, in_tables))
 }
 
 /// Says on standard error what was done with the reads.
-fn report(counted: &Profile, options: &Options) {
+fn report(counted: &Profile, in_tables: usize, options: &Options) {
     eprintln!(
         "{} of {} records counted; {} files written to {}",
         counted.used(),
@@ -106,6 +123,21 @@ fn report(counted: &Profile, options: &Options) {
         FILES.len(),
         options.outdir.display()
     );
+    if !counted.by.is_empty() {
+        let keys: Vec<&str> = counted.by.keys().iter().map(|key| key.name()).collect();
+        let groups = counted.strata.len();
+        eprintln!(
+            "  {groups} {} by {}; {in_tables} with at least {} {} in the tables",
+            if groups == 1 { "group" } else { "groups" },
+            keys.join(", "),
+            options.min_reads_per_stratum,
+            if options.min_reads_per_stratum == 1 {
+                "read"
+            } else {
+                "reads"
+            },
+        );
+    }
     for ((name, _), count) in EXCLUDED_FLAGS.iter().zip(counted.filtered) {
         if count > 0 {
             eprintln!("  {count} left out: {name}");
@@ -140,8 +172,8 @@ fn report(counted: &Profile, options: &Options) {
 /// Runs the command and gives its exit code.
 pub fn main(options: &Options) -> ExitCode {
     match run(options) {
-        Ok(counted) => {
-            report(&counted, options);
+        Ok((counted, in_tables)) => {
+            report(&counted, in_tables, options);
             ExitCode::SUCCESS
         }
         Err(failure) => {

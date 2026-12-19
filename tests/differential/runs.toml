@@ -116,7 +116,7 @@ copy = "tests/differential/species_jk2067.txt"
 
 [[run]]
 name = "jk2067"
-covers = "Ancient human, shotgun, bwa aln, single-end, full UDG; reads on 86 reference sequences"
+covers = "Ancient human, shotgun, bwa aln, single-end, full UDG; 86 reference sequences in the header, 76 of them with reads"
 args = ["-i", "data/jk2067/JK2067.bam"]
 
 [[run]]
