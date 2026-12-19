@@ -8,6 +8,8 @@
   "command": [
     "java",
     "-Xmx6g",
+    "-XX:+UseSerialGC",
+    "-Xmn64m",
     "EditDistanceOrderLarge.java",
     "edit_distance_order_large.txt"
   ],
@@ -20,5 +22,5 @@
   "files_stored": [
     "rows.txt"
   ],
-  "generated_utc": "2026-12-19T00:17:21Z"
+  "generated_utc": "2026-12-19T04:47:40Z"
 }
