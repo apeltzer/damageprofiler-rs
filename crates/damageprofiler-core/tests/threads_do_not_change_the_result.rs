@@ -96,8 +96,13 @@ fn legacy_result(
     let mut parts = vec![format!("cut: {cut:?}")];
     for group in &groups {
         parts.push(format!(
-            "{:?} used {} on {:?} recomputed {:?} skipped {:?}",
-            group.species, group.used_reads, group.reference, group.recomputed, group.skipped
+            "{:?} used {} on {:?} recomputed {} skipped {}: {:?}",
+            group.species,
+            group.used_reads,
+            group.reference,
+            group.recomputed,
+            group.skipped,
+            group.skipped_examples
         ));
         let report = group.report("input.bam", 25, "1.1", Compat::Java);
         parts.push(format!("order known: {}", report.order_is_known()));
@@ -306,6 +311,40 @@ fn reads_that_are_skipped_or_stop_the_run() {
     }
     let stopped = legacy_result(&path, None, false, None, Threads::new(16)).expect_err("it stops");
     assert!(stopped.contains("read100:"), "{stopped}");
+
+    // Reads for which the reference has no usable bases either: `legacy`
+    // skips them as the Java tool does. It counts them all and names ten.
+    let fixture = fs::read_to_string(fixtures().join("no_md_all_skipped.sam")).expect("a fixture");
+    let (head, reads): (Vec<&str>, Vec<&str>) =
+        fixture.lines().partition(|line| line.starts_with('@'));
+    let mut text = head.join("\n") + "\n";
+    let mut names = Vec::new();
+    for copy in 0..700 {
+        for read in &reads {
+            let name = format!("{}_{copy}", read.split('\t').next().expect("a name"));
+            text.push_str(&many_reads::with_field(read, 0, &name));
+            text.push('\n');
+            names.push(name);
+        }
+    }
+    let path = directory.join("skipped.sam");
+    fs::write(&path, text).expect("file written");
+    let masked = IndexedFasta::open(fixtures().join("masked.fa")).expect("a reference fixture");
+    let provider = Some(&masked as &dyn ReferenceProvider);
+    compare(
+        &path,
+        provider,
+        None,
+        &ways,
+        "reads without usable reference bases",
+    );
+    let mut file = AlignmentFile::open_with(&path, 0).expect("the file opens");
+    let groups = legacy::count_with(&mut file, provider, false, None, Threads::new(16))
+        .expect("the reads are skipped");
+    assert_eq!(groups[0].skipped, names.len() as u64);
+    assert_eq!(groups[0].recomputed, names.len() as u64);
+    assert_eq!(groups[0].skipped_examples, names[..10]);
+    assert_eq!(groups[0].tally.reads, 0);
 
     // No MD tag at all, in two places far apart: both commands stop at the first.
     let mut without = lines.clone();

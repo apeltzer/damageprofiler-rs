@@ -591,6 +591,11 @@ description = "Subsamples of motala12 at 1, 10 and the full 94.8 million reads"
 uses = ["benchmark: size scaling"]
 
 [[derived]]
+id = "jk2067-replicated"
+description = "The records of jk2067 17,141 times over as one BAM stream of 2,147,510,185 records, put together by `cargo xtask scale` while the tool reads it; never stored"
+uses = ["more than 2^31 records: every count and peak memory, recorded in tests/scale/record.md"]
+
+[[derived]]
 id = "loschbour-replicated"
 description = "loschbour concatenated until it holds more than 2^31 records"
 uses = ["edge case of nf-core/eager issue 942"]

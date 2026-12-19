@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 mod data;
 mod differential;
 mod golden;
+mod scale;
 
 /// Developer tasks for damageprofiler-rs.
 #[derive(Parser)]
@@ -33,6 +34,18 @@ enum Task {
         record: bool,
         /// Only runs whose name contains this text
         filter: Option<String>,
+    },
+    /// Give the tool more than 2^31 records as one stream and check every count
+    Scale {
+        /// Copies of the input; without it, the fewest that pass 2^31 records
+        #[arg(long)]
+        copies: Option<u64>,
+        /// Threads of the tool
+        #[arg(long, default_value_t = 8)]
+        threads: usize,
+        /// Write the record `tests/scale/record.md`
+        #[arg(long)]
+        record: bool,
     },
     /// List, validate or download the datasets named in `data/datasets.toml`
     Data {
@@ -81,6 +94,15 @@ fn main() -> ExitCode {
         Task::Differential { record, filter } => {
             report(differential::run(filter.as_deref(), record))
         }
+        Task::Scale {
+            copies,
+            threads,
+            record,
+        } => report(scale::run(&scale::Options {
+            copies,
+            threads,
+            record,
+        })),
         Task::Data { action } => report(data::run(match action {
             DataAction::List => data::Action::List,
             DataAction::Check => data::Action::Check,

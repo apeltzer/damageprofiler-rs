@@ -47,7 +47,7 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | | bwa mem, minimap2 and STAR on modern data, as the files come | `modern-bwa-mem`, `modern-bwa-mem-duplicates`, `sarscov2-minimap2`, `modern-star-rna` (`N` operators) |
 | | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others are produced in M7-03 |
 | Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM conversions of `jk2067` and `hg00096-chr20` |
-| Size | Very large; more than 2^31 records | `loschbour`; `loschbour` replicated |
+| Size | Very large; more than 2^31 records | `loschbour`; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md); `loschbour` replicated as a file, for the benchmarks |
 
 Format variants and edge cases that need a hand-built input (IUPAC codes, hard clips, truncated files, a header without reads) are fixtures, not downloads.
 

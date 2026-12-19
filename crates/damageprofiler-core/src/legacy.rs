@@ -615,13 +615,51 @@ pub struct LegacyCounts {
     /// The `Chr` column: the reference name if those reads are on exactly one
     /// reference sequence, and empty otherwise.
     pub reference: String,
-    /// Reads whose `MD` tag could not be used and was computed from the
-    /// reference instead.
-    pub recomputed: Vec<String>,
-    /// Reads left out because the reference gave no usable bases either.
-    pub skipped: Vec<String>,
+    /// Number of reads whose `MD` tag could not be used, so that one was
+    /// computed from the reference instead. The skipped reads are among them.
+    pub recomputed: u64,
+    /// Number of reads left out because the reference gave no usable bases
+    /// either.
+    pub skipped: u64,
+    /// The first skipped reads by name, at most [`EXAMPLES`]. All of them
+    /// would be a list that grows with the input.
+    pub skipped_examples: Vec<String>,
     /// Reference sequences the used reads are on.
-    references: Vec<Option<u32>>,
+    references: Placement,
+}
+
+/// How many skipped reads are kept by name for the user to look at.
+pub const EXAMPLES: usize = 10;
+
+/// Whether the reads of a group are on one reference sequence, and on which.
+/// That is all the `Chr` column needs; a list of the sequences would grow with
+/// the number of sequences in the reference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Placement {
+    /// No read yet.
+    #[default]
+    Nowhere,
+    /// All reads on this one; `None` is a read that is not placed.
+    One(Option<u32>),
+    Several,
+}
+
+impl Placement {
+    fn add(&mut self, reference: Option<u32>) {
+        *self = match *self {
+            Self::Nowhere => Self::One(reference),
+            Self::One(only) if only == reference => return,
+            _ => Self::Several,
+        };
+    }
+
+    fn merge(&mut self, other: Self) {
+        match other {
+            Self::Nowhere => {}
+            Self::One(reference) => self.add(reference),
+            Self::Several => *self = Self::Several,
+        }
+    }
 }
 
 impl LegacyCounts {
@@ -632,9 +670,10 @@ impl LegacyCounts {
             first_seen: FirstSeen::new(),
             used_reads: 0,
             reference: String::new(),
-            recomputed: Vec::new(),
-            skipped: Vec::new(),
-            references: Vec::new(),
+            recomputed: 0,
+            skipped: 0,
+            skipped_examples: Vec::new(),
+            references: Placement::Nowhere,
         }
     }
 
@@ -719,14 +758,16 @@ pub enum LegacyError {
 struct Sums {
     tally: Tally,
     used_reads: u64,
-    references: Vec<Option<u32>>,
+    recomputed: u64,
+    skipped: u64,
+    references: Placement,
 }
 
 /// What one batch adds to a group and has to be joined in the order of the input.
 #[derive(Default)]
 struct InOrder {
     first_seen: FirstSeen,
-    recomputed: Vec<String>,
+    /// The first skipped reads of the batch, at most [`EXAMPLES`].
     skipped: Vec<String>,
 }
 
@@ -765,18 +806,18 @@ impl Counter for LegacyCounter<'_> {
             let sums = self.sums[index].get_or_insert_with(|| Sums {
                 tally: Tally::dp11(),
                 used_reads: 0,
-                references: Vec::new(),
+                recomputed: 0,
+                skipped: 0,
+                references: Placement::Nowhere,
             });
             let ordered = &mut ordered[index];
             sums.used_reads += 1;
-            if !sums.references.contains(&record.reference_id) {
-                sums.references.push(record.reference_id);
-            }
+            sums.references.add(record.reference_id);
             let read = || record.to_string();
             match self.resolver.htsjdk(record) {
                 Ok((aligned, origin)) => {
                     if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                        ordered.recomputed.push(read());
+                        sums.recomputed += 1;
                     }
                     let mut sinks = (&mut sums.tally, &mut ordered.first_seen);
                     Dp11View
@@ -787,8 +828,12 @@ impl Counter for LegacyCounter<'_> {
                         })?;
                 }
                 Err(ResolveError::Unusable { .. }) => {
-                    ordered.recomputed.push(read());
-                    ordered.skipped.push(read());
+                    sums.recomputed += 1;
+                    sums.skipped += 1;
+                    // No batch can add more to the list than the list takes.
+                    if ordered.skipped.len() < EXAMPLES {
+                        ordered.skipped.push(read());
+                    }
                 }
                 Err(source) => {
                     return Err(LegacyError::Reference {
@@ -856,8 +901,10 @@ pub fn count_with<S: RecordSource + ?Sized>(
         |batch: Vec<InOrder>| {
             for (group, part) in groups.iter_mut().zip(batch) {
                 group.first_seen.append(&part.first_seen);
-                group.recomputed.extend(part.recomputed);
-                group.skipped.extend(part.skipped);
+                let room = EXAMPLES - group.skipped_examples.len();
+                group
+                    .skipped_examples
+                    .extend(part.skipped.into_iter().take(room));
             }
         },
     )
@@ -871,15 +918,13 @@ pub fn count_with<S: RecordSource + ?Sized>(
             let Some(sums) = sums else { continue };
             group.tally.merge(&sums.tally);
             group.used_reads += sums.used_reads;
-            for id in sums.references {
-                if !group.references.contains(&id) {
-                    group.references.push(id);
-                }
-            }
+            group.recomputed += sums.recomputed;
+            group.skipped += sums.skipped;
+            group.references.merge(sums.references);
         }
     }
     for group in &mut groups {
-        if let [id] = group.references[..] {
+        if let Placement::One(id) = group.references {
             group.reference = header.reference(id).map_or_else(
                 || "*".into(),
                 |r| String::from_utf8_lossy(&r.name).into_owned(),
@@ -900,6 +945,39 @@ mod tests {
         assert_eq!(sample_name("/data/basic.sam"), "basic.sam");
         assert_eq!(sample_name("data/dir/"), "dir");
         assert_eq!(sample_name(""), "");
+    }
+
+    #[test]
+    fn one_reference_sequence_is_told_from_several() {
+        let mut placement = Placement::default();
+        assert_eq!(placement, Placement::Nowhere);
+        placement.add(Some(3));
+        placement.add(Some(3));
+        assert_eq!(placement, Placement::One(Some(3)));
+        // A read that is not placed counts as a place of its own.
+        let mut unplaced = Placement::One(None);
+        unplaced.add(None);
+        assert_eq!(unplaced, Placement::One(None));
+        unplaced.add(Some(0));
+        assert_eq!(unplaced, Placement::Several);
+
+        // What two threads saw, put together.
+        let merged = |a: Placement, b: Placement| {
+            let mut both = a;
+            both.merge(b);
+            both
+        };
+        let (three, four) = (Placement::One(Some(3)), Placement::One(Some(4)));
+        assert_eq!(merged(Placement::Nowhere, three), three);
+        assert_eq!(merged(three, Placement::Nowhere), three);
+        assert_eq!(merged(three, three), three);
+        assert_eq!(merged(three, four), Placement::Several);
+        assert_eq!(merged(Placement::Several, three), Placement::Several);
+        assert_eq!(merged(three, Placement::Several), Placement::Several);
+        assert_eq!(
+            merged(Placement::Nowhere, Placement::Nowhere),
+            Placement::Nowhere
+        );
     }
 
     #[test]
