@@ -1114,6 +1114,132 @@ fn groups_and_the_fewest_reads_a_group_needs() {
     assert_eq!(none.json()["strata_counted"], 0);
 }
 
+/// `--max-reads`, `--subsample` and `--seed`: what the summary file and the
+/// messages say. That the right reads are counted is tested in the library
+/// (`tests/fewer_reads.rs`). All 60 reads of the fixture are counted when
+/// nothing is asked for.
+#[test]
+fn fewer_reads() {
+    let reads = |run: &Run| run.json()["reads"].clone();
+    let settings = |run: &Run| run.json()["settings"].clone();
+
+    let all = profile("fewer-all", "basic.sam", &[]);
+    assert!(all.output.status.success(), "{}", all.stderr());
+    assert!(settings(&all)["subsample"].is_null());
+    assert!(settings(&all)["seed"].is_null());
+    assert!(settings(&all)["max_reads"].is_null());
+    assert_eq!(reads(&all)["records"], 60);
+    assert_eq!(reads(&all)["used"], 60);
+    assert_eq!(reads(&all)["not_sampled"], 0);
+    assert_eq!(reads(&all)["stopped_at_max_reads"], false);
+    assert!(!all.stderr().contains("--max-reads") && !all.stderr().contains("--subsample"));
+
+    // The first ten reads: the input is read up to the tenth and no further.
+    let ten = profile("fewer-ten", "basic.sam", &["--max-reads", "10"]);
+    assert!(ten.output.status.success(), "{}", ten.stderr());
+    assert_eq!(settings(&ten)["max_reads"], 10);
+    assert_eq!(reads(&ten)["records"], 10);
+    assert_eq!(reads(&ten)["used"], 10);
+    assert_eq!(reads(&ten)["stopped_at_max_reads"], true);
+    assert_eq!(ten.json()["strata"][0]["reads"], 10);
+    assert!(
+        ten.stderr().contains("10 of 10 records counted")
+            && ten
+                .stderr()
+                .contains("stopped at 10 reads (--max-reads); the rest of the input was not read"),
+        "{}",
+        ten.stderr()
+    );
+    let lengths = |run: &Run| -> u64 {
+        run.table("lengths.tsv")
+            .iter()
+            .map(|row| row["count"].parse::<u64>().expect("a count"))
+            .sum()
+    };
+    assert_eq!(lengths(&ten), 10);
+
+    // More than there are: everything is counted and nothing is said.
+    let more = profile("fewer-more", "basic.sam", &["--max-reads", "61"]);
+    assert!(more.output.status.success(), "{}", more.stderr());
+    assert_eq!(reads(&more)["used"], 60);
+    assert_eq!(reads(&more)["stopped_at_max_reads"], false);
+    assert!(!more.stderr().contains("stopped"), "{}", more.stderr());
+    for name in ["counts.tsv", "lengths.tsv", "composition.tsv"] {
+        assert_eq!(more.text(name), all.text(name), "{name}");
+    }
+
+    // A share of the reads. Every record is either counted or not sampled.
+    let half = profile(
+        "fewer-half",
+        "basic.sam",
+        &["--subsample", "0.5", "--seed", "4"],
+    );
+    assert!(half.output.status.success(), "{}", half.stderr());
+    assert_eq!(settings(&half)["subsample"], 0.5);
+    assert_eq!(settings(&half)["seed"], 4);
+    assert!(settings(&half)["max_reads"].is_null());
+    let left_out = reads(&half)["not_sampled"].as_u64().expect("a number");
+    let used = reads(&half)["used"].as_u64().expect("a number");
+    assert_eq!(reads(&half)["records"], 60);
+    assert_eq!(used + left_out, 60);
+    // Sixty draws of one half: fewer than 10 or more than 50 is one in 10^8.
+    assert!((10..=50).contains(&used), "{used}");
+    assert_eq!(lengths(&half), used);
+    assert!(
+        half.stderr().contains(&format!(
+            "{left_out} left out: not in the share of 0.5 (--subsample, seed 4)"
+        )),
+        "{}",
+        half.stderr()
+    );
+
+    // The same again gives the same, another seed gives other reads, and the
+    // seed is 0 if none is given.
+    let again = profile(
+        "fewer-again",
+        "basic.sam",
+        &["--subsample", "0.5", "--seed", "4"],
+    );
+    let other = profile(
+        "fewer-other",
+        "basic.sam",
+        &["--subsample", "0.5", "--seed", "5"],
+    );
+    let unseeded = profile("fewer-unseeded", "basic.sam", &["--subsample", "0.5"]);
+    let zero = profile(
+        "fewer-zero",
+        "basic.sam",
+        &["--subsample", "0.5", "--seed", "0"],
+    );
+    assert_eq!(again.text("counts.tsv"), half.text("counts.tsv"));
+    assert_ne!(other.text("counts.tsv"), half.text("counts.tsv"));
+    assert_eq!(settings(&unseeded)["seed"], 0);
+    assert_eq!(unseeded.text("counts.tsv"), zero.text("counts.tsv"));
+
+    // All of them is a share too, and a seed alone changes nothing.
+    let whole = profile("fewer-whole", "basic.sam", &["--subsample", "1"]);
+    assert_eq!(reads(&whole)["not_sampled"], 0);
+    assert_eq!(whole.text("counts.tsv"), all.text("counts.tsv"));
+    let seed_only = profile("fewer-seed", "basic.sam", &["--seed", "9"]);
+    assert!(seed_only.output.status.success(), "{}", seed_only.stderr());
+    assert!(settings(&seed_only)["seed"].is_null());
+    assert_eq!(seed_only.text("counts.tsv"), all.text("counts.tsv"));
+
+    // Both: the first five of the share.
+    let both = profile(
+        "fewer-both",
+        "basic.sam",
+        &["--subsample", "0.5", "--seed", "4", "--max-reads", "5"],
+    );
+    assert!(both.output.status.success(), "{}", both.stderr());
+    assert_eq!(reads(&both)["used"], 5);
+    assert_eq!(reads(&both)["stopped_at_max_reads"], true);
+    let seen = reads(&both)["records"].as_u64().expect("a number");
+    let passed_over = reads(&both)["not_sampled"].as_u64().expect("a number");
+    assert_eq!(seen, 5 + passed_over);
+    assert!(seen < 60, "{seen}");
+}
+
 #[test]
 fn errors() {
     let run = |arguments: &[&str]| -> Output {
@@ -1150,6 +1276,18 @@ fn errors() {
             "--min-reads-per-stratum",
             "-1",
         ],
+        // A share that is none, a number of reads that is none, and a seed
+        // that is no whole number.
+        vec!["-i", basic, "-o", "profile/_errors", "--subsample", "0"],
+        vec!["-i", basic, "-o", "profile/_errors", "--subsample", "1.5"],
+        vec!["-i", basic, "-o", "profile/_errors", "--subsample", "-0.1"],
+        vec!["-i", basic, "-o", "profile/_errors", "--subsample", "half"],
+        vec!["-i", basic, "-o", "profile/_errors", "--subsample", "nan"],
+        vec!["-i", basic, "-o", "profile/_errors", "--max-reads", "0"],
+        vec!["-i", basic, "-o", "profile/_errors", "--max-reads", "-3"],
+        vec!["-i", basic, "-o", "profile/_errors", "--max-reads", "1.5"],
+        vec!["-i", basic, "-o", "profile/_errors", "--seed", "-1"],
+        vec!["-i", basic, "-o", "profile/_errors", "--seed", "x"],
     ] {
         let output = run(&arguments);
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");

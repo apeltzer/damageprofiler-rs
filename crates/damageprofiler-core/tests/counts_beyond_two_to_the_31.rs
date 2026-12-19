@@ -134,6 +134,7 @@ fn the_tables_of_profile() {
     let many = Profile {
         tally: multiplied(&single.tally),
         records: single.records * FACTOR,
+        not_sampled: 0,
         filtered: single.filtered.map(|count| count * FACTOR),
         skipped: single.skipped.map(|count| count * FACTOR),
         skipped_examples: single.skipped_examples.clone(),
@@ -150,6 +151,7 @@ fn the_tables_of_profile() {
         reference: None,
         version: "test",
         min_reads_per_stratum: 1,
+        sampling: damageprofiler_core::sampling::Sampling::ALL,
     };
     let (single_report, many_report) = (report(&single), report(&many));
     for (name, counts) in [

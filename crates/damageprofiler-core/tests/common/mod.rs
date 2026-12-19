@@ -15,6 +15,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use damageprofiler_core::record::{CigarKind, Flags, Record, parse_cigar};
+use noodles::sam::alignment::io::Write as _;
+use noodles::{bam, sam};
 
 /// Root of the repository.
 pub fn repository() -> PathBuf {
@@ -22,6 +24,20 @@ pub fn repository() -> PathBuf {
         .join("../..")
         .canonicalize()
         .expect("repository root")
+}
+
+/// Writes SAM text as a BAM file.
+pub fn write_bam(path: &Path, text: &str) {
+    let mut reader = sam::io::Reader::new(text.as_bytes());
+    let header = reader.read_header().expect("a header");
+    let mut writer = bam::io::Writer::new(fs::File::create(path).expect("a new file"));
+    writer.write_header(&header).expect("header written");
+    for record in reader.record_bufs(&header) {
+        writer
+            .write_alignment_record(&header, &record.expect("a record"))
+            .expect("record written");
+    }
+    writer.try_finish().expect("file finished");
 }
 
 /// A fixture SAM file: reference names in header order and the records.

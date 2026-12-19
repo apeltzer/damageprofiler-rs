@@ -12,7 +12,9 @@ use std::io::Cursor;
 use std::path::Path;
 
 use damageprofiler_core::record::Record;
-use damageprofiler_core::source::{AlignmentFile, Header, ReadError, RecordSource};
+use damageprofiler_core::source::{
+    AlignmentFile, BatchSize, Header, RawRecords, ReadError, RecordSource,
+};
 
 fn fixtures() -> std::path::PathBuf {
     common::repository().join("tests/fixtures")
@@ -89,6 +91,55 @@ fn bam_records_equal_sam_records() {
             assert_eq!(bam, sam, "{name}: {sam}");
         }
     }
+}
+
+/// A record can be asked for its name before it is decoded, and the name is
+/// the one that decoding gives: in every fixture, as SAM and as BAM, and for
+/// a record that has none.
+#[test]
+fn the_name_of_a_record_is_known_before_it_is_decoded() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("names");
+    fs::create_dir_all(&directory).expect("directory");
+    let nameless = "@SQ\tSN:chr1\tLN:1000\n\
+                    first\t0\tchr1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4\n\
+                    *\t0\tchr1\t5\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4\n\
+                    *\t16\tchr1\t9\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4\n";
+    let sam = directory.join("nameless.sam");
+    fs::write(&sam, nameless).expect("file written");
+    let bam = directory.join("nameless.bam");
+    common::write_bam(&bam, nameless);
+
+    let mut paths = sam_fixtures();
+    paths.extend(
+        fs::read_dir(fixtures().join("bam"))
+            .expect("fixture directory")
+            .map(|entry| entry.expect("entry").path())
+            .filter(|path| path.extension().is_some_and(|e| e == "bam")),
+    );
+    paths.extend([sam, bam.clone()]);
+    let mut seen = 0;
+    for path in &paths {
+        let Ok(mut file) = AlignmentFile::open(path) else {
+            // A fixture that is no alignment file is not this test's matter.
+            continue;
+        };
+        let mut raw = <AlignmentFile as RecordSource>::Raw::default();
+        let mut record = Record::default();
+        // Small batches, so that the buffers of one are used for the next.
+        while let Ok(true) = file.read_raw(&mut raw, BatchSize::of_records(3)) {
+            for index in 0..raw.len() {
+                let before = raw.name(index).to_vec();
+                if raw.decode(index, &mut record).is_ok() {
+                    assert_eq!(before, record.name, "{}", path.display());
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 400, "{seen}");
+    let (_, records) = read_all(&bam);
+    let names: Vec<&[u8]> = records.iter().map(|record| &record.name[..]).collect();
+    assert_eq!(names, [&b"first"[..], b"*", b"*"]);
 }
 
 #[test]

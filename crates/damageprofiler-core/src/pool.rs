@@ -18,6 +18,26 @@
 //!
 //! The number of records in flight is bounded: the reading thread waits when
 //! the workers do not keep up, so memory does not grow with the input.
+//!
+//! # A limit on the records that are counted
+//!
+//! [`run_up_to`] stops once a given number of records has been counted. Not
+//! every record is counted by a counter, and only the worker that has decoded
+//! a record knows whether it was. So the reading thread hands out no more
+//! records than could all be counted without passing the limit: the limit,
+//! less what was counted in the batches that have come back, less the records
+//! of the batches that are still out. When that is nothing it waits for a
+//! batch to come back. The run ends when the limit is reached and no batch is
+//! out.
+//!
+//! Every record that was handed out is counted or looked at, and what was
+//! handed out is a beginning of the input. It ends exactly with the record
+//! that reached the limit: when the last batch was handed out, the limit was
+//! only reached in the end if every record that was out at that moment was
+//! counted, the last one too. So the result is that of an input that ends
+//! there, for any number of workers and any batch size. Towards the end fewer
+//! batches are out at a time, the fewer the more records of the input are
+//! passed over by the counter.
 
 use std::collections::BTreeMap;
 use std::num::NonZero;
@@ -36,9 +56,26 @@ pub trait Counter: Send {
     /// Why a record stops the run.
     type Error: Send;
 
+    /// Whether the record at `index` of `raw` is to be decoded and counted.
+    /// This is asked before the record is decoded, so a record that is not
+    /// wanted costs little. Every record is wanted unless a counter says
+    /// otherwise.
+    fn wants<R: RawRecords>(&mut self, raw: &R, index: usize) -> bool {
+        let _ = (raw, index);
+        true
+    }
+
     /// Counts one record. Sums stay in the counter; what depends on the order
     /// of the input goes into `ordered`.
     fn count(&mut self, record: &Record, ordered: &mut Self::Ordered) -> Result<(), Self::Error>;
+
+    /// How many records this counter has counted towards the limit of
+    /// [`run_up_to`]. The number never goes down, and one record adds at most
+    /// one to it. A counter that leaves it at zero is never stopped by a
+    /// limit.
+    fn counted(&self) -> u64 {
+        0
+    }
 }
 
 /// Why a run stopped.
@@ -140,18 +177,34 @@ impl Threads {
     }
 }
 
-/// Decodes and counts the records of one batch.
+/// Decodes and counts the records of one batch. Gives what the counter put
+/// aside for the batch, and how many of its records count towards a limit.
 fn count_batch<R: RawRecords, C: Counter>(
     raw: &R,
     counter: &mut C,
     record: &mut Record,
-) -> Result<C::Ordered, Stop<C::Error>> {
+) -> Result<(C::Ordered, u64), Stop<C::Error>> {
     let mut ordered = C::Ordered::default();
+    let before = counter.counted();
     for index in 0..raw.len() {
+        if !counter.wants(raw, index) {
+            continue;
+        }
         raw.decode(index, record).map_err(Stop::Read)?;
         counter.count(record, &mut ordered).map_err(Stop::Count)?;
     }
-    Ok(ordered)
+    let counted = counter.counted() - before;
+    debug_assert!(counted <= raw.len() as u64, "a record counts once");
+    Ok((ordered, counted))
+}
+
+/// The size of the next batch when at most `room` records may still be handed
+/// out.
+fn within(batch: BatchSize, room: u64) -> BatchSize {
+    BatchSize {
+        records: usize::try_from(room).map_or(batch.records, |room| room.min(batch.records)),
+        ..batch
+    }
 }
 
 /// Sends every record of `source` through a counter.
@@ -170,28 +223,55 @@ pub fn run<S, C>(
     source: &mut S,
     threads: Threads,
     counter: impl Fn() -> C + Sync,
+    in_order: impl FnMut(C::Ordered),
+) -> Result<Vec<C>, Stop<C::Error>>
+where
+    S: RecordSource + ?Sized,
+    C: Counter,
+{
+    run_up_to(source, threads, None, counter, in_order)
+}
+
+/// [`run`], which stops after the record with which the counters have
+/// [counted](Counter::counted) `most` records, if `most` is given. The input
+/// is not read beyond that record, and the result is the one that [`run`]
+/// gives for an input that ends with it.
+///
+/// # Panics
+///
+/// If a counter panics.
+pub fn run_up_to<S, C>(
+    source: &mut S,
+    threads: Threads,
+    most: Option<u64>,
+    counter: impl Fn() -> C + Sync,
     mut in_order: impl FnMut(C::Ordered),
 ) -> Result<Vec<C>, Stop<C::Error>>
 where
     S: RecordSource + ?Sized,
     C: Counter,
 {
+    let most = most.unwrap_or(u64::MAX);
     let workers = threads.workers();
     if workers == 0 {
         let mut only = counter();
         let mut record = Record::default();
         let mut raw = S::Raw::default();
-        loop {
+        let mut counted = 0u64;
+        while counted < most {
             // What was read before an error is counted first: an error in it
             // comes earlier in the input.
-            let read = source.read_raw(&mut raw, threads.batch);
+            let read = source.read_raw(&mut raw, within(threads.batch, most - counted));
             if !raw.is_empty() {
-                in_order(count_batch(&raw, &mut only, &mut record)?);
+                let (ordered, of_batch) = count_batch(&raw, &mut only, &mut record)?;
+                counted += of_batch;
+                in_order(ordered);
             }
             if !read.map_err(Stop::Read)? {
-                return Ok(vec![only]);
+                break;
             }
         }
+        return Ok(vec![only]);
     }
 
     // The earliest batch with an error. Later batches are not counted.
@@ -219,14 +299,29 @@ where
             if collected.error.is_some() {
                 break;
             }
+            // Records that can still be handed out without the limit being
+            // passed, if every one of those that are out is counted.
+            let room = most.saturating_sub(collected.counted + collected.out);
+            if room == 0 {
+                if collected.out == 0 {
+                    break;
+                }
+                // Fails only if no worker is left, which a panic of theirs explains.
+                match done.recv() {
+                    Ok(result) => collected.take(result),
+                    Err(_) => break,
+                }
+                continue;
+            }
             let mut raw = collected.spare.pop().unwrap_or_default();
             let more = source
-                .read_raw(&mut raw, threads.batch)
+                .read_raw(&mut raw, within(threads.batch, room))
                 .unwrap_or_else(|error| {
                     read_error = Some(error);
                     false
                 });
             if !raw.is_empty() {
+                collected.out += raw.len() as u64;
                 // Fails only if no worker is left, which a panic of theirs explains.
                 if to_workers.send((sent, raw)).is_err() {
                     break;
@@ -259,11 +354,12 @@ where
     })
 }
 
-/// A batch that a worker is done with: its place in the input, what it gave,
-/// and its buffers.
+/// A batch that a worker is done with: its place in the input, what it gave
+/// with the number of its records that count towards a limit, and its
+/// buffers.
 type Done<R, C> = (
     u64,
-    Result<<C as Counter>::Ordered, Stop<<C as Counter>::Error>>,
+    Result<(<C as Counter>::Ordered, u64), Stop<<C as Counter>::Error>>,
     R,
 );
 
@@ -280,7 +376,7 @@ fn work<R: RawRecords, C: Counter>(
         // failed batch is already being counted; what comes after it is not
         // needed any more.
         let result = if index > failed.load(Ordering::Relaxed) {
-            Ok(C::Ordered::default())
+            Ok((C::Ordered::default(), 0))
         } else {
             count_batch(&raw, &mut counter, &mut record)
         };
@@ -305,9 +401,13 @@ struct Collected<'a, R, C: Counter, F> {
     error: Option<(u64, Stop<C::Error>)>,
     /// Buffers for the batches to come.
     spare: Vec<R>,
+    /// Records of the batches that have not come back.
+    out: u64,
+    /// Records that count towards a limit, in the batches that have come back.
+    counted: u64,
 }
 
-impl<'a, R, C: Counter, F: FnMut(C::Ordered)> Collected<'a, R, C, F> {
+impl<'a, R: RawRecords, C: Counter, F: FnMut(C::Ordered)> Collected<'a, R, C, F> {
     fn new(in_order: &'a mut F) -> Self {
         Self {
             in_order,
@@ -315,13 +415,17 @@ impl<'a, R, C: Counter, F: FnMut(C::Ordered)> Collected<'a, R, C, F> {
             next: 0,
             error: None,
             spare: Vec::new(),
+            out: 0,
+            counted: 0,
         }
     }
 
     fn take(&mut self, (index, result, raw): Done<R, C>) {
+        self.out -= raw.len() as u64;
         self.spare.push(raw);
         match result {
-            Ok(ordered) => {
+            Ok((ordered, counted)) => {
+                self.counted += counted;
                 self.waiting.insert(index, ordered);
             }
             Err(error) => {
@@ -382,6 +486,10 @@ mod tests {
             self.len()
         }
 
+        fn name(&self, index: usize) -> &[u8] {
+            &self[index].name
+        }
+
         fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
             record.clone_from(&self[index]);
             Ok(())
@@ -420,11 +528,35 @@ mod tests {
         sum: u64,
         records: u64,
         fails_at: &'a [(u64, Duration)],
+        /// Records whose name ends with one of these digits are not wanted.
+        unwanted: &'a [u8],
+        /// A record counts towards a limit if its position is a multiple of
+        /// this. With zero none does.
+        every: u64,
+        counted: u64,
+    }
+
+    impl<'a> Adder<'a> {
+        fn new(fails_at: &'a [(u64, Duration)]) -> Self {
+            Self {
+                sum: 0,
+                records: 0,
+                fails_at,
+                unwanted: &[],
+                every: 0,
+                counted: 0,
+            }
+        }
     }
 
     impl Counter for Adder<'_> {
         type Ordered = Vec<String>;
         type Error = u64;
+
+        fn wants<R: RawRecords>(&mut self, raw: &R, index: usize) -> bool {
+            let last = raw.name(index).last();
+            last.is_none_or(|last| !self.unwanted.contains(last))
+        }
 
         fn count(&mut self, record: &Record, names: &mut Vec<String>) -> Result<(), u64> {
             let position = record.position.expect("the list gives every record one");
@@ -434,15 +566,22 @@ mod tests {
             }
             self.sum += position;
             self.records += 1;
+            if self.every > 0 && position.is_multiple_of(self.every) {
+                self.counted += 1;
+            }
             names.push(String::from_utf8(record.name.clone()).expect("a number"));
             Ok(())
+        }
+
+        fn counted(&self) -> u64 {
+            self.counted
         }
     }
 
     type Outcome = Result<(u64, u64, Vec<String>, usize), Stop<u64>>;
 
     /// What a worker makes of one batch.
-    type Batch = Result<Vec<String>, Stop<u64>>;
+    type Batch = Result<(Vec<String>, u64), Stop<u64>>;
 
     /// One run: sum, number of records, the names in the order they were
     /// handed over, and the number of counters.
@@ -451,11 +590,7 @@ mod tests {
         let counters = run(
             &mut list,
             threads,
-            || Adder {
-                sum: 0,
-                records: 0,
-                fails_at,
-            },
+            || Adder::new(fails_at),
             |batch: Vec<String>| names.extend(batch),
         )?;
         Ok((
@@ -574,11 +709,7 @@ mod tests {
             let result = run(
                 &mut list,
                 threads,
-                || Adder {
-                    sum: 0,
-                    records: 0,
-                    fails_at: &[(400, Duration::ZERO)],
-                },
+                || Adder::new(&[(400, Duration::ZERO)]),
                 |batch: Vec<String>| names.extend(batch),
             );
             assert!(result.is_err(), "{threads:?}");
@@ -611,16 +742,7 @@ mod tests {
         // Another worker has found an error in batch 5 already.
         let failed = AtomicU64::new(5);
         let fails_at = [(35, Duration::ZERO), (75, Duration::ZERO)];
-        let counter = work(
-            &jobs,
-            &to_reader,
-            Adder {
-                sum: 0,
-                records: 0,
-                fails_at: &fails_at,
-            },
-            &failed,
-        );
+        let counter = work(&jobs, &to_reader, Adder::new(&fails_at), &failed);
         drop(to_reader);
         let results: Vec<(u64, Batch)> = done
             .iter()
@@ -634,14 +756,132 @@ mod tests {
         assert_eq!(failed.load(Ordering::Relaxed), 3);
         // Batches 5 and 7 come after it and are passed over.
         assert!(
-            matches!(&results[1], (5, Ok(names)) if names.is_empty()),
+            matches!(&results[1], (5, Ok((names, 0))) if names.is_empty()),
             "{results:?}"
         );
         assert!(
-            matches!(&results[2], (7, Ok(names)) if names.is_empty()),
+            matches!(&results[2], (7, Ok((names, 0))) if names.is_empty()),
             "{results:?}"
         );
         assert_eq!(counter.records, 5);
+    }
+
+    /// The names that a run with a limit hands over, and the records that
+    /// were read from the input.
+    fn up_to(
+        count: usize,
+        threads: Threads,
+        most: Option<u64>,
+        every: u64,
+        fails_at: &[(u64, Duration)],
+    ) -> Result<(Vec<String>, usize, u64), Stop<u64>> {
+        let mut list = List::of(count);
+        let mut names = Vec::new();
+        let counters = run_up_to(
+            &mut list,
+            threads,
+            most,
+            || Adder {
+                every,
+                ..Adder::new(fails_at)
+            },
+            |batch: Vec<String>| names.extend(batch),
+        )?;
+        let counted = counters.iter().map(Counter::counted).sum();
+        Ok((names, list.at, counted))
+    }
+
+    /// Every seventh record counts, the first one too. The run ends with the
+    /// record that makes the limit, and the input is read no further.
+    #[test]
+    fn a_limit_ends_the_run_with_the_record_that_reaches_it() {
+        let count = 3000usize;
+        for threads in ways() {
+            for most in [1u64, 2, 3, 64, 65, 300, 428] {
+                let (names, read, counted) =
+                    up_to(count, threads, Some(most), 7, &[]).expect("no error");
+                let last = (most - 1) * 7;
+                let expected: Vec<String> = (0..=last).map(|n| n.to_string()).collect();
+                assert_eq!(names, expected, "{threads:?}, {most}");
+                assert_eq!(read as u64, last + 1, "{threads:?}, {most}");
+                assert_eq!(counted, most, "{threads:?}, {most}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_limit_that_is_not_reached_changes_nothing() {
+        let count = 3000usize;
+        let all: Vec<String> = (0..count).map(|n| n.to_string()).collect();
+        for threads in ways() {
+            // 429 records count. No limit, one that is not reached, and one
+            // that no record counts towards.
+            for (most, every) in [(None, 7), (Some(430), 7), (Some(u64::MAX), 7), (Some(5), 0)] {
+                let (names, read, counted) =
+                    up_to(count, threads, most, every, &[]).expect("no error");
+                assert_eq!(names, all, "{threads:?}, {most:?}");
+                assert_eq!(read, count, "{threads:?}, {most:?}");
+                assert_eq!(counted, if every == 0 { 0 } else { 429 });
+            }
+            // The limit is reached with the last record but one: the last one
+            // is not read.
+            let (names, read, _) = up_to(2997, threads, Some(428), 7, &[]).expect("no error");
+            assert_eq!((names.len(), read), (2990, 2990), "{threads:?}");
+        }
+    }
+
+    #[test]
+    fn with_a_limit_of_nothing_nothing_is_read() {
+        for threads in ways() {
+            let (names, read, counted) = up_to(100, threads, Some(0), 1, &[]).expect("no error");
+            assert_eq!((names.len(), read, counted), (0, 0, 0), "{threads:?}");
+        }
+    }
+
+    /// An error is found if it comes before the record that reaches the
+    /// limit, and not if it comes after it.
+    #[test]
+    fn a_limit_hides_the_errors_behind_it_and_no_other() {
+        for threads in ways() {
+            // The limit is reached with record 693.
+            let fails_at = [(600, Duration::from_millis(20)), (601, Duration::ZERO)];
+            match up_to(3000, threads, Some(100), 7, &fails_at) {
+                Err(Stop::Count(600)) => {}
+                other => panic!("{threads:?}: {other:?}"),
+            }
+            let (names, read, _) =
+                up_to(3000, threads, Some(100), 7, &[(694, Duration::ZERO)]).expect("no error");
+            assert_eq!((names.len(), read), (694, 694), "{threads:?}");
+            match up_to(3000, threads, Some(100), 7, &[(693, Duration::ZERO)]) {
+                Err(Stop::Count(693)) => {}
+                other => panic!("{threads:?}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_record_that_is_not_wanted_is_not_counted() {
+        for threads in ways() {
+            let mut list = List::of(1000);
+            let mut names = Vec::new();
+            let counters = run(
+                &mut list,
+                threads,
+                || Adder {
+                    unwanted: b"37",
+                    ..Adder::new(&[(33, Duration::ZERO), (707, Duration::ZERO)])
+                },
+                |batch: Vec<String>| names.extend(batch),
+            )
+            .unwrap_or_else(|_| panic!("{threads:?}: the records that fail are not wanted"));
+            let expected: Vec<String> = (0..1000)
+                .filter(|n| n % 10 != 3 && n % 10 != 7)
+                .map(|n| n.to_string())
+                .collect();
+            assert_eq!(names, expected, "{threads:?}");
+            let records: u64 = counters.iter().map(|counter| counter.records).sum();
+            assert_eq!(records, 800, "{threads:?}");
+        }
     }
 
     struct Panics;

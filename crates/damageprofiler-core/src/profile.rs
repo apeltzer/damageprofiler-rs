@@ -36,9 +36,21 @@
 //! [`ProfileReport::min_reads_per_stratum`] is counted, is part of `all` and
 //! is listed in `strata.tsv`, but has no rows in the other tables and no
 //! entry in the summary file.
+//!
+//! # Fewer reads
+//!
+//! With a [`Sampling`], only a random share of the records is looked at, or
+//! counting stops with the read that makes a given number, or both: then the
+//! first so many of the share are counted. A record that is not part of the
+//! share is not decoded, so nothing is known about it but that it was there:
+//! it is one of [`Profile::records`] and of [`Profile::not_sampled`] and is
+//! in no other number. When counting stops, the input is read no further, and
+//! every number is the one of an input that ends with the last read that was
+//! counted.
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
+use std::num::NonZero;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -49,7 +61,8 @@ use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
-use crate::source::{ReadError, RecordSource};
+use crate::sampling::{Sampling, Subsample};
+use crate::source::{RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
 use crate::tally::{Accumulator, Tally};
@@ -167,8 +180,12 @@ pub struct Profile {
     /// The groups, in the order of the output; empty if the reads were not
     /// grouped. Every counted read is in exactly one of them.
     pub strata: Vec<ProfileStratum>,
-    /// Records in the input.
+    /// Records that were read from the input: all of them, unless counting
+    /// stopped at a given number of reads.
     pub records: u64,
+    /// Records that were not looked at because they are not part of the
+    /// random share that was asked for.
+    pub not_sampled: u64,
     /// Reads left out for a flag, in the order of [`EXCLUDED_FLAGS`].
     pub filtered: [u64; 5],
     /// Reads skipped for want of reference bases, in the order of
@@ -187,6 +204,7 @@ impl Profile {
             by: By::NOTHING,
             strata: Vec::new(),
             records: 0,
+            not_sampled: 0,
             filtered: [0; 5],
             skipped: [0; 3],
             skipped_examples: Vec::new(),
@@ -198,6 +216,7 @@ impl Profile {
     fn add(&mut self, other: &Self) {
         self.tally.merge(&other.tally);
         self.records += other.records;
+        self.not_sampled += other.not_sampled;
         for (mine, theirs) in self.filtered.iter_mut().zip(other.filtered) {
             *mine += theirs;
         }
@@ -226,6 +245,10 @@ struct ProfileCounter<'a> {
     sums: Profile,
     /// The groups of this thread, if the reads are grouped.
     groups: Option<(&'a Stratifier, Local<'a, Stratum>)>,
+    /// The share of the records that is looked at, if not all of them.
+    subsample: Option<Subsample>,
+    /// Reads that this thread has counted.
+    used: u64,
 }
 
 impl ProfileCounter<'_> {
@@ -248,6 +271,21 @@ impl Counter for ProfileCounter<'_> {
     /// The skipped reads of the batch, for the examples.
     type Ordered = Vec<String>;
     type Error = ProfileError;
+
+    fn wants<R: RawRecords>(&mut self, raw: &R, index: usize) -> bool {
+        let wanted = self
+            .subsample
+            .is_none_or(|subsample| subsample.keeps(raw.name(index)));
+        if !wanted {
+            self.sums.records += 1;
+            self.sums.not_sampled += 1;
+        }
+        wanted
+    }
+
+    fn counted(&self) -> u64 {
+        self.used
+    }
 
     fn count(&mut self, record: &Record, examples: &mut Vec<String>) -> Result<(), ProfileError> {
         self.sums.records += 1;
@@ -292,6 +330,7 @@ impl Counter for ProfileCounter<'_> {
                     read: read(),
                     source,
                 })?;
+                self.used += 1;
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
                     self.sums.md_replaced += 1;
                 }
@@ -338,11 +377,8 @@ pub fn count_with<S: RecordSource + ?Sized>(
     count_by(source, reference, window, &By::NOTHING, threads)
 }
 
-/// Counts the reads of `source` for the `profile` command.
-///
-/// `window` is the number of positions counted from each end. With keys in
-/// `by`, the reads are also counted per group; the tally of all reads is then
-/// the sum of the groups. The result does not depend on `threads` ([`pool`]).
+/// Counts all reads of `source` for the `profile` command, in groups if `by`
+/// has keys. See [`count_sampled`].
 pub fn count_by<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
@@ -350,20 +386,40 @@ pub fn count_by<S: RecordSource + ?Sized>(
     by: &By,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
+    count_sampled(source, reference, window, by, &Sampling::ALL, threads)
+}
+
+/// Counts the reads of `source` for the `profile` command.
+///
+/// `window` is the number of positions counted from each end. With keys in
+/// `by`, the reads are also counted per group; the tally of all reads is then
+/// the sum of the groups. `sampling` says which reads are counted, if not all
+/// of them. The result does not depend on `threads` ([`pool`]).
+pub fn count_sampled<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: u32,
+    by: &By,
+    sampling: &Sampling,
+    threads: Threads,
+) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
     let mut profile = Profile::new(window);
     let mut examples = Vec::new();
     let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
     let shared = Shared::new(threads);
-    let counters = pool::run(
+    let counters = pool::run_up_to(
         source,
         threads,
+        sampling.max_reads.map(NonZero::get),
         || ProfileCounter {
             resolver: ReferenceResolver::new(&header, reference),
             sums: Profile::new(window),
             groups: stratifier
                 .as_ref()
                 .map(|stratifier| (stratifier, shared.local())),
+            subsample: sampling.subsample,
+            used: 0,
         },
         |batch: Vec<String>| {
             let room = EXAMPLES - examples.len();
@@ -413,6 +469,8 @@ pub struct ProfileReport<'a> {
     /// The fewest reads a group needs to get rows in the tables and an entry
     /// in the summary file. `all` is written whatever it holds.
     pub min_reads_per_stratum: u64,
+    /// Which reads were to be counted, as [`count_sampled`] was told.
+    pub sampling: Sampling,
 }
 
 const STRANDS: [(Strand, char); 2] = [(Strand::Forward, '+'), (Strand::Reverse, '-')];
@@ -601,6 +659,15 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
 }
 
 impl ProfileReport<'_> {
+    /// Whether counting stopped because as many reads were counted as were
+    /// asked for at most. The input was then read no further, and whether it
+    /// has more reads is not known.
+    pub fn stopped_at_max_reads(&self) -> bool {
+        self.sampling
+            .max_reads
+            .is_some_and(|most| self.profile.used() >= most.get())
+    }
+
     fn window(&self) -> u32 {
         self.profile.window()
     }
@@ -720,9 +787,14 @@ impl ProfileReport<'_> {
                 "excluded_flags": flag_names,
                 "by": by,
                 "min_reads_per_stratum": self.min_reads_per_stratum,
+                "subsample": self.sampling.subsample.map(|subsample| subsample.fraction()),
+                "seed": self.sampling.subsample.map(|subsample| subsample.seed()),
+                "max_reads": self.sampling.max_reads,
             },
             "reads": {
                 "records": profile.records,
+                "stopped_at_max_reads": self.stopped_at_max_reads(),
+                "not_sampled": profile.not_sampled,
                 "used": profile.used(),
                 "filtered": named(&flag_names, &profile.filtered),
                 "skipped": named(&skip_names, &profile.skipped),

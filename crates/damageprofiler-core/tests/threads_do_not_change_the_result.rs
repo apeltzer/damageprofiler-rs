@@ -15,15 +15,13 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::many_reads;
+use common::{many_reads, write_bam};
 use damageprofiler_core::legacy::{self, Compat, FILES};
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile;
 use damageprofiler_core::record::Record;
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::source::{AlignmentFile, BatchSize, RawRecords, RecordSource};
-use noodles::sam::alignment::io::Write as _;
-use noodles::{bam, sam};
 
 fn fixtures() -> PathBuf {
     common::repository().join("tests/fixtures")
@@ -228,20 +226,6 @@ fn every_fixture_with_every_reference() {
         "only {} runs without an error",
         runs - errors
     );
-}
-
-/// Writes SAM text as a BAM file.
-fn write_bam(path: &Path, text: &str) {
-    let mut reader = sam::io::Reader::new(text.as_bytes());
-    let header = reader.read_header().expect("a header");
-    let mut writer = bam::io::Writer::new(fs::File::create(path).expect("a new file"));
-    writer.write_header(&header).expect("header written");
-    for record in reader.record_bufs(&header) {
-        writer
-            .write_alignment_record(&header, &record.expect("a record"))
-            .expect("record written");
-    }
-    writer.try_finish().expect("file finished");
 }
 
 /// 20,000 made-up reads as record lines.

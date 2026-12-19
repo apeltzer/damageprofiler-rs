@@ -14,6 +14,7 @@
 //!
 //! 6. [`profile`] is the `profile` command's own counting and its files.
 //! 7. [`pool`] runs the pass on one thread or on many, with the same result.
+//! 8. [`sampling`] says which reads are counted when not all of them are.
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
@@ -32,6 +33,7 @@ pub mod profile;
 pub mod record;
 pub mod reference;
 pub mod resolve;
+pub mod sampling;
 pub mod source;
 pub mod statistics;
 pub mod strata;
