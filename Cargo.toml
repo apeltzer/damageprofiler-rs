@@ -24,7 +24,9 @@ all = { level = "warn", priority = -1 }
 [profile.release]
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# Panics unwind (the default): the library that reads CRAM gives up on some
+# damaged files by panicking, and that has to end as an input error and not as
+# a crash (crates/damageprofiler-core/src/source/cram.rs).
 strip = true
 
 [profile.bench]

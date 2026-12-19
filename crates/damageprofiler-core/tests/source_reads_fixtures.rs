@@ -227,7 +227,10 @@ fn errors_say_where_reading_failed() {
     assert!(matches!(missing, ReadError::Open { .. }), "{missing}");
 
     let cram = AlignmentFile::from_reader(Cursor::new(b"CRAM\x03\x01".to_vec())).unwrap_err();
-    assert!(matches!(cram, ReadError::Cram), "{cram}");
+    assert!(
+        matches!(&cram, ReadError::Truncated { what } if what == "the header"),
+        "{cram}"
+    );
 
     // A BAM file cut off in the middle of its records.
     let bam = fs::read(fixtures().join("bam/md_shapes.bam")).unwrap();

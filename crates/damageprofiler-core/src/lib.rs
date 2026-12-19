@@ -3,7 +3,8 @@
 //! The engine is built up through milestone M1 of `PLAN.md`. So far it can take
 //! a record from a file to alignment columns:
 //!
-//! 1. [`source`] reads SAM and BAM into the format-independent [`record`] model.
+//! 1. [`source`] reads SAM, BAM and CRAM into the format-independent [`record`]
+//!    model.
 //! 2. [`resolve`] finds the reference bases under each record, from its `MD` tag
 //!    ([`md`]) or from a FASTA file ([`mod@reference`]).
 //! 3. [`view`] turns record and reference into per-position events in molecule

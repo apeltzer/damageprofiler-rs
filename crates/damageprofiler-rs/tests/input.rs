@@ -167,16 +167,41 @@ fn gzip_that_is_not_bam() {
     }
 }
 
-/// CRAM is a valid input that this version cannot read: exit code 3.
+/// A CRAM file of a version before 3.0, or of one that is to come, is a valid
+/// input that this version cannot read: exit code 3.
 #[test]
-fn cram_is_not_supported_yet() {
-    for (command, run) in both("cram", "reads.cram", b"CRAM\x03\x01 and more bytes", &[]) {
-        assert_eq!(run.code(), Some(3), "{command}: {}", run.stderr());
-        assert!(
-            run.stderr().contains("CRAM input is not supported yet"),
-            "{command}"
+fn cram_versions_that_are_not_read() {
+    // A file of version 2.1 that scramble wrote, and files of version 3.0
+    // that say they are of another.
+    let of_version = |version: &[u8; 2]| {
+        let mut content = fs::read(fixture("cram/basic.v30.cram")).expect("fixture");
+        content[4..6].copy_from_slice(version);
+        content
+    };
+    let written = fs::read(fixture("cram/others/basic.scramble-2.1.cram")).expect("fixture");
+    for (case, content, name) in [
+        ("written", written, "2.1"),
+        ("2.1", of_version(b"\x02\x01"), "2.1"),
+        ("4.0", of_version(b"\x04\x00"), "4.0"),
+    ] {
+        for (command, run) in both(&format!("cram-{case}"), "reads.cram", &content, &[]) {
+            assert_eq!(run.code(), Some(3), "{command}: {}", run.stderr());
+            assert!(
+                run.stderr().contains(&format!(
+                    "reads.cram: CRAM version {name} is not supported, only 3.0 and 3.1"
+                )),
+                "{command}: {}",
+                run.stderr()
+            );
+            assert!(!run.out.exists(), "{command}");
+        }
+    }
+    // The first bytes of a CRAM file and nothing else.
+    for (command, run) in both("cram-start", "reads.cram", b"CRAM\x03\x01", &[]) {
+        run.is_input_error(
+            "the input is truncated: it ends in the middle of the header",
+            command,
         );
-        assert!(!run.out.exists(), "{command}");
     }
 }
 
@@ -190,12 +215,12 @@ fn files_that_are_not_alignments() {
         (
             "fasta.bam",
             fasta,
-            "neither SAM nor BAM; it looks like a FASTA file",
+            "neither SAM nor BAM nor CRAM; it looks like a FASTA file",
         ),
         (
             "fastq.sam",
             fastq,
-            "neither SAM nor BAM; it looks like a FASTQ file",
+            "neither SAM nor BAM nor CRAM; it looks like a FASTQ file",
         ),
         ("bytes.bam", bytes, "neither SAM nor BAM"),
         (

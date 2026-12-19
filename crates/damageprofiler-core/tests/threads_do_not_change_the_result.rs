@@ -14,8 +14,9 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use common::{many_reads, write_bam};
+use common::{many_reads, write_bam, write_cram, write_reference};
 use damageprofiler_core::legacy::{self, Compat, FILES};
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile;
@@ -42,12 +43,21 @@ fn files_of(directory: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     files
 }
 
-/// Every SAM and BAM fixture.
+/// Every SAM, BAM and CRAM fixture.
 fn alignment_fixtures() -> Vec<PathBuf> {
     let mut files = files_of(&fixtures(), &["sam"]);
     files.extend(files_of(&fixtures().join("bam"), &["bam"]));
-    assert!(files.len() > 25, "only {} fixtures", files.len());
+    files.extend(files_of(&fixtures().join("cram"), &["cram"]));
+    assert!(files.len() > 50, "only {} fixtures", files.len());
     files
+}
+
+/// A reference as the runs take it: the input gets it too, which a CRAM file
+/// needs.
+type Reference = Arc<dyn ReferenceProvider>;
+
+fn reference(path: &Path) -> Reference {
+    Arc::new(IndexedFasta::open(path).expect("a reference"))
 }
 
 /// A fresh directory for one test.
@@ -81,13 +91,17 @@ fn other_ways(small_batches: bool) -> Vec<Threads> {
 /// its name, the ten files and what is reported about its reads; or the error.
 fn legacy_result(
     path: &Path,
-    reference: Option<&dyn ReferenceProvider>,
+    reference: Option<&Reference>,
     only_merged: bool,
     species: Option<&[String]>,
     threads: Threads,
 ) -> Result<Vec<String>, String> {
     let mut file =
         AlignmentFile::open_with(path, threads.unpackers()).map_err(|error| error.to_string())?;
+    if let Some(reference) = reference {
+        file.set_reference(Arc::clone(reference));
+    }
+    let reference = reference.map(|reference| &**reference);
     let counted = legacy::count_with(&mut file, reference, only_merged, species, threads);
     let cut = file.sign_of_a_cut();
     let groups = counted.map_err(|error| format!("{error}; cut: {cut:?}"))?;
@@ -113,11 +127,15 @@ fn legacy_result(
 
 fn profile_result(
     path: &Path,
-    reference: Option<&dyn ReferenceProvider>,
+    reference: Option<&Reference>,
     threads: Threads,
 ) -> Result<(profile::Profile, Option<&'static str>), String> {
     let mut file =
         AlignmentFile::open_with(path, threads.unpackers()).map_err(|error| error.to_string())?;
+    if let Some(reference) = reference {
+        file.set_reference(Arc::clone(reference));
+    }
+    let reference = reference.map(|reference| &**reference);
     let counted = profile::count_with(&mut file, reference, 25, threads);
     let cut = file.sign_of_a_cut();
     counted
@@ -129,7 +147,7 @@ fn profile_result(
 /// Returns how many of the runs on one thread ended with an error.
 fn compare(
     path: &Path,
-    reference: Option<&dyn ReferenceProvider>,
+    reference: Option<&Reference>,
     species: Option<&[String]>,
     ways: &[Threads],
     what: &str,
@@ -200,14 +218,10 @@ fn every_fixture_with_every_reference() {
         let mut names = reference_names(&path);
         names.push("not in the header".to_owned());
         names.reverse();
-        let mut references: Vec<Option<IndexedFasta>> = vec![None];
-        references.extend(
-            fastas
-                .iter()
-                .map(|fasta| Some(IndexedFasta::open(fasta).expect("a reference fixture"))),
-        );
+        let mut references: Vec<Option<Reference>> = vec![None];
+        references.extend(fastas.iter().map(|fasta| Some(reference(fasta))));
         for (index, fasta) in references.iter().enumerate() {
-            let provider = fasta.as_ref().map(|fasta| fasta as &dyn ReferenceProvider);
+            let provider = fasta.as_ref();
             for species in [None, Some(names.as_slice())] {
                 let what = format!(
                     "{} with reference {index}, species {}",
@@ -259,6 +273,84 @@ fn a_file_of_many_batches() {
     assert_eq!(of(&bam), of(&sam));
     let lengths = of(&bam)[3].lines().count();
     assert!(lengths > 200, "only {lengths} lines in lgdistribution.txt");
+}
+
+/// 12,000 reads in two containers of a CRAM file, as noodles writes them
+/// against a made-up reference, which most of their bases do not agree with.
+/// The reads have no `MD` and `NM`, which CRAM writers leave out as a rule, so
+/// every base of the reference comes from the FASTA file, for the BAM file of
+/// the same reads as well.
+#[test]
+fn a_cram_file_of_several_containers() {
+    let directory = scratch("cram");
+    let fasta = directory.join("reference.fa");
+    write_reference(&fasta, &many_reads::REFERENCES);
+    let lines: Vec<String> = many_reads::records(12_000)
+        .iter()
+        .map(|line| {
+            let line = line.rsplitn(3, '\t').nth(2).expect("two tags").to_owned();
+            // The writer of noodles cannot write a read that reaches beyond
+            // the end of its reference sequence; such reads are in the
+            // fixtures, written by samtools.
+            let fields: Vec<&str> = line.split('\t').collect();
+            let length = many_reads::REFERENCES
+                .iter()
+                .find(|(name, _)| *name == fields[2])
+                .expect("a reference of the header")
+                .1;
+            let position: u64 = fields[3].parse().expect("a position");
+            if position + fields[9].len() as u64 + 2 > length {
+                many_reads::with_field(&line, 3, "1000")
+            } else {
+                line
+            }
+        })
+        .collect();
+    let text = many_reads::sam(&lines);
+    let cram = directory.join("many.cram");
+    write_cram(&cram, &text, &fasta);
+    let bam = directory.join("many.bam");
+    write_bam(&bam, &text);
+
+    let reference = reference(&fasta);
+    // With a thread kept for unpacking blocks, of which there are none, and
+    // without, as the program runs it.
+    let ways = [
+        Threads::new(2),
+        Threads::new(3).all_counting(),
+        Threads::new(16).all_counting(),
+    ];
+    assert_eq!(compare(&cram, Some(&reference), None, &ways, "CRAM"), 0);
+    let species: Vec<String> = ["chrB", "chrA"].map(str::to_owned).into();
+    let groups = |threads| {
+        legacy_result(&cram, Some(&reference), false, Some(&species), threads).expect("a result")
+    };
+    assert_eq!(
+        groups(Threads::new(16).all_counting()),
+        groups(Threads::ONE)
+    );
+    // Both formats give the same result, and there is something to compare.
+    let legacy = |path: &Path| {
+        legacy_result(path, Some(&reference), false, None, Threads::ONE).expect("a result")
+    };
+    assert_eq!(legacy(&cram), legacy(&bam));
+    let profile = |path: &Path| {
+        profile_result(path, Some(&reference), Threads::new(16).all_counting()).expect("a result")
+    };
+    let (counted, cut) = profile(&cram);
+    assert_eq!((&counted, cut), (&profile(&bam).0, None));
+    assert!(counted.used() > 10_000, "{} reads", counted.used());
+
+    // Without the reference there is no first record, on any number of threads.
+    assert_eq!(
+        compare(&cram, None, None, &ways, "CRAM without reference"),
+        3
+    );
+    let stopped = profile_result(&cram, None, Threads::new(16)).expect_err("it stops");
+    assert!(
+        stopped.contains("cannot read record 1: the CRAM file stores"),
+        "{stopped}"
+    );
 }
 
 #[test]
@@ -313,8 +405,8 @@ fn reads_that_are_skipped_or_stop_the_run() {
     }
     let path = directory.join("skipped.sam");
     fs::write(&path, text).expect("file written");
-    let masked = IndexedFasta::open(fixtures().join("masked.fa")).expect("a reference fixture");
-    let provider = Some(&masked as &dyn ReferenceProvider);
+    let masked = reference(&fixtures().join("masked.fa"));
+    let provider = Some(&masked);
     compare(
         &path,
         provider,
@@ -323,7 +415,7 @@ fn reads_that_are_skipped_or_stop_the_run() {
         "reads without usable reference bases",
     );
     let mut file = AlignmentFile::open_with(&path, 0).expect("the file opens");
-    let groups = legacy::count_with(&mut file, provider, false, None, Threads::new(16))
+    let groups = legacy::count_with(&mut file, Some(&*masked), false, None, Threads::new(16))
         .expect("the reads are skipped");
     assert_eq!(groups[0].skipped, names.len() as u64);
     assert_eq!(groups[0].recomputed, names.len() as u64);
@@ -464,6 +556,7 @@ fn batches_of_raw_records_decode_to_the_records_read_one_by_one() {
                 BatchSize {
                     records: 1000,
                     bytes: 300,
+                    most: usize::MAX,
                 },
             ] {
                 let (records, error, _) = in_batches(path, unpackers, size);
@@ -490,6 +583,7 @@ fn batches_of_raw_records_decode_to_the_records_read_one_by_one() {
         BatchSize {
             records: 1000,
             bytes: 300,
+            most: usize::MAX,
         },
     );
     assert!(batches > records.len() / 3 && batches < records.len());

@@ -10,8 +10,10 @@
 //! it, so
 //!
 //! * the same reads are kept for any number of threads, in any order of the
-//!   records, from SAM or BAM, on any platform and in any version of this
-//!   tool that follows this rule;
+//!   records, from SAM, BAM or CRAM, on any platform and in any version of
+//!   this tool that follows this rule. (A CRAM file can be written without
+//!   the names of its reads. Its reads then have other names than they had,
+//!   and other reads are kept.)
 //! * records of one name are kept or left out together: the two reads of a
 //!   pair, and the secondary and supplementary alignments of a read;
 //! * with one seed, the reads of a smaller fraction are among those of a

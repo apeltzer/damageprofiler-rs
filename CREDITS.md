@@ -28,7 +28,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 | Library | Role | Licence |
 | --- | --- | --- |
-| [noodles](https://github.com/zaeleus/noodles) by Michael Macias and contributors | Reads SAM, BAM, BGZF and indexed FASTA | MIT |
+| [noodles](https://github.com/zaeleus/noodles) by Michael Macias and contributors | Reads SAM, BAM, CRAM, BGZF and indexed FASTA | MIT |
 | [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) by the Crossbeam project developers | Passes batches of records from the reading thread to the counting threads | MIT or Apache-2.0 |
 | [serde_json](https://github.com/serde-rs/json) by David Tolnay, Erick Tryzelaar and contributors | Writes `damageprofiler-rs.json` | MIT or Apache-2.0 |
 | SipHash by Jean-Philippe Aumasson and Daniel J. Bernstein | Not a dependency. `profile --subsample` chooses reads by SipHash-2-4 of their names, implemented in `crates/damageprofiler-core/src/sampling.rs` from the paper and checked against its test values. Aumasson J-P, Bernstein DJ. SipHash: a fast short-input PRF. *INDOCRYPT 2012*, LNCS 7668:489-508. doi:[10.1007/978-3-642-34931-7_28](https://doi.org/10.1007/978-3-642-34931-7_28) | Own code; the reference implementation is CC0-1.0 |
@@ -38,7 +38,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 ## Tools used for testing and benchmarking
 
-[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks: it reads the output of DamageProfiler 1.1 and of this tool in `cargo xtask differential`; [samtools](https://github.com/samtools/samtools) to build test inputs from the downloaded files.
+[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks: it reads the output of DamageProfiler 1.1 and of this tool in `cargo xtask differential`; [samtools](https://github.com/samtools/samtools) to build test inputs from the downloaded files and to write the CRAM test files; [Picard](https://github.com/broadinstitute/picard), scramble of [io_lib](https://github.com/jkbonfield/io_lib) and [cramtools](https://github.com/enasequence/cramtools) to write CRAM test files as other programs write them.
 
 ## Data
 

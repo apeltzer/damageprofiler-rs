@@ -21,14 +21,13 @@ use damageprofiler_core::profile::{
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
-use damageprofiler_core::source::RecordSource;
 
 use crate::input::{self, Failure};
 
 /// Options of `profile`.
 #[derive(Args, Debug)]
 pub struct Options {
-    /// Alignments to profile: a SAM or BAM file, or - for standard input
+    /// Alignments to profile: a SAM, BAM or CRAM file, or - for standard input
     #[arg(short, long, value_name = "FILE")]
     input: PathBuf,
 
@@ -36,8 +35,8 @@ pub struct Options {
     #[arg(short, long, value_name = "DIR")]
     outdir: PathBuf,
 
-    /// Reference the reads were aligned to, as FASTA. Needed for reads without
-    /// an MD tag
+    /// Reference the reads were aligned to, as FASTA. Needed for CRAM input
+    /// and for reads without an MD tag
     #[arg(short, long, value_name = "FASTA")]
     reference: Option<PathBuf>,
 
@@ -105,7 +104,8 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let mut input = input::open(&input_name, true, threads)?;
-    let reference = input::open_reference(options.reference.as_deref(), input.header())?;
+    let threads = input::threads_for(&input, threads);
+    let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     if let Some((_, check)) = &reference {
         // A reference of another length is another reference: bases taken from
         // it would be wrong without any sign of it (PLAN.md, exit code 2).
@@ -120,7 +120,7 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
     }
     let provider = reference
         .as_ref()
-        .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
+        .map(|(fasta, _)| &**fasta as &dyn ReferenceProvider);
     let sampling = options.sampling();
     let counted = profile::count_sampled(
         &mut input,

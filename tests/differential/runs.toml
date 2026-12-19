@@ -106,6 +106,24 @@ tool = "samtools"
 args = ["view", "-h", "--no-PG", "-o", "derived/jk2067_downsampled.sam", "data/jk2067-downsampled/JK2067_downsampled_s0.1.bam"]
 
 [[derived]]
+name = "jk2782.v30.cram"
+description = "jk2782-mammoth-mt as CRAM 3.0, the version that the htsjdk of DamageProfiler 1.1 reads"
+tool = "samtools"
+args = ["view", "-C", "--no-PG", "--output-fmt-option", "version=3.0", "-T", "derived/Mammoth_MT_Krause.fasta", "-o", "derived/jk2782.v30.cram", "data/jk2782-mammoth-mt/JK2782.mapped.bam"]
+
+[[derived]]
+name = "jk2067.chr21.v30.cram"
+description = "The reads of jk2067 on chromosome 21 as CRAM 3.0"
+tool = "samtools"
+args = ["view", "-C", "--no-PG", "--output-fmt-option", "version=3.0", "-T", "derived/chr21.fa", "-e", "rname==\"21\"", "-o", "derived/jk2067.chr21.v30.cram", "data/jk2067/JK2067.bam"]
+
+[[derived]]
+name = "hg00096.v30.cram"
+description = "hg00096-chr20 as CRAM 3.0"
+tool = "samtools"
+args = ["view", "-C", "--no-PG", "--output-fmt-option", "version=3.0", "-T", "derived/chr20.fa", "-o", "derived/hg00096.v30.cram", "data/hg00096-chr20/HG00096.chrom20.bam"]
+
+[[derived]]
 name = "species_jk2067.txt"
 description = "Four reference names for -sf: two plain, one with spaces around it, one without reads"
 copy = "tests/differential/species_jk2067.txt"
@@ -217,6 +235,21 @@ args = ["-i", "derived/jk2067_downsampled.sam"]
 name = "jk2134-by-name"
 covers = "Another order of the reads, which changes the order of the Java tool's hash maps (D-19)"
 args = ["-i", "derived/jk2134.by_name.bam"]
+
+[[run]]
+name = "jk2782-cram"
+covers = "CRAM 3.0 instead of BAM: no MD and NM tags, and seven of eight records unmapped"
+args = ["-i", "derived/jk2782.v30.cram", "-r", "derived/Mammoth_MT_Krause.fasta"]
+
+[[run]]
+name = "jk2067-chr21-cram"
+covers = "CRAM 3.0 against a chromosome with long runs of N"
+args = ["-i", "derived/jk2067.chr21.v30.cram", "-r", "derived/chr21.fa"]
+
+[[run]]
+name = "hg00096-cram"
+covers = "CRAM 3.0 of 2.9 million reads in 294 containers, with pairs, soft clips, insertions and deletions"
+args = ["-i", "derived/hg00096.v30.cram", "-r", "derived/chr20.fa"]
 
 # ---------------------------------------------------------------------------
 # Runs: other mappers

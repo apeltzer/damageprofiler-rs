@@ -6,10 +6,10 @@ Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input 
 
 ## Result
 
-- 22 runs, 260 files of DamageProfiler 1.1 compared, **260 identical**. The runs counted 9,710,267 reads together; a file that several runs use counts in each.
+- 25 runs, 290 files of DamageProfiler 1.1 compared, **290 identical**. The runs counted 12,637,196 reads together; a file that several runs use counts in each.
 - `jk2067-species-file` shows the registered deviation D-11 ([docs/deviations.md](../../docs/deviations.md)): this tool also writes 10 files in `GL000207.1/`, which DamageProfiler 1.1 does not write. The files both write are identical.
 - Every run was repeated with `--threads 8`: this tool wrote the same files and the same messages as with one thread.
-- MultiQC read the 21 output folders without a registered deviation from both tools and reported 23 samples for each. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
+- MultiQC read the 24 output folders without a registered deviation from both tools and reported 26 samples for each. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
 
 ## Tools
 
@@ -44,6 +44,9 @@ The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments 
 | `hg00096-no-md` | 2.9 million reads without MD tags, with soft clips, insertions and deletions, against the FASTA | `-i derived/hg00096.no_md.bam -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
 | `jk2067-downsampled-sam` | SAM text instead of BAM | `-i derived/jk2067_downsampled.sam` | 12,473 | 10 | 10 |
 | `jk2134-by-name` | Another order of the reads, which changes the order of the Java tool's hash maps (D-19) | `-i derived/jk2134.by_name.bam` | 204,658 | 10 | 10 |
+| `jk2782-cram` | CRAM 3.0 instead of BAM: no MD and NM tags, and seven of eight records unmapped | `-i derived/jk2782.v30.cram -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
+| `jk2067-chr21-cram` | CRAM 3.0 against a chromosome with long runs of N | `-i derived/jk2067.chr21.v30.cram -r derived/chr21.fa` | 1,479 | 10 | 10 |
+| `hg00096-cram` | CRAM 3.0 of 2.9 million reads in 294 containers, with pairs, soft clips, insertions and deletions | `-i derived/hg00096.v30.cram -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
 | `bwa-mem` | bwa mem: three quarters of the reads longer than 100 bases, hard clips, secondary alignments | `-i data/modern-bwa-mem/test.paired_end.sorted.bam` | 5,642 | 10 | 10 |
 | `bwa-mem-duplicates` | Flagged duplicates, which DamageProfiler 1.1 counts like other reads (D-08) | `-i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam` | 5,642 | 10 | 10 |
 | `star-rna` | STAR: N operators for introns, soft clips, secondary alignments, no MD tags | `-i data/modern-star-rna/test.rna.paired_end.sorted.bam -r derived/chr22_40kb.fasta` | 8,828 | 10 | 10 |
@@ -83,4 +86,7 @@ The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments 
 | `derived/hg00096.no_md.bam` | `c7820a63a043c0b4f67e062367019a13767899dfd5522b59e9aa10a18834e5f5` | `samtools view -b --no-PG -x MD -o derived/hg00096.no_md.bam data/hg00096-chr20/HG00096.chrom20.bam` |
 | `derived/jk2134.by_name.bam` | `fdb6b09d44a0229dc72da279166a44d9ce78f8cfa8d6553c16394afa5ce42f98` | `samtools sort -n --no-PG -o derived/jk2134.by_name.bam data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` |
 | `derived/jk2067_downsampled.sam` | `54aec32f12651f81b8f6c5a751c4ec4bade769383ddf10d19d3ccf223fc7a3bb` | `samtools view -h --no-PG -o derived/jk2067_downsampled.sam data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` |
+| `derived/jk2782.v30.cram` | `f6aa0e1f177e4e5357ee506039c11c1695a6d3deffd4ab9d49e21b8cadcb04fc` | `samtools view -C --no-PG --output-fmt-option version=3.0 -T derived/Mammoth_MT_Krause.fasta -o derived/jk2782.v30.cram data/jk2782-mammoth-mt/JK2782.mapped.bam` |
+| `derived/jk2067.chr21.v30.cram` | `b5e828ea63090016cad4d5354a083e83c5a28a96f9bd77ad4dc30127574beec1` | `samtools view -C --no-PG --output-fmt-option version=3.0 -T derived/chr21.fa -e rname=="21" -o derived/jk2067.chr21.v30.cram data/jk2067/JK2067.bam` |
+| `derived/hg00096.v30.cram` | `4f0ad929f04075d36df18094c60c96fc7103eb6cbf1ce5d92a82f28518281122` | `samtools view -C --no-PG --output-fmt-option version=3.0 -T derived/chr20.fa -o derived/hg00096.v30.cram data/hg00096-chr20/HG00096.chrom20.bam` |
 | `derived/species_jk2067.txt` | `08a17d79f3b134d11cf1738c9c9d62c914d948acb4d199caf3cf0bd889bc8436` | copying `tests/differential/species_jk2067.txt` |

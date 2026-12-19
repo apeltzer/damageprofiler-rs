@@ -46,7 +46,7 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | Mapper | bwa aln, bwa mem, bowtie2, minimap2 with `=`/`X` | `jk2134` with the four commands of the paper |
 | | bwa mem, minimap2 and STAR on modern data, as the files come | `modern-bwa-mem`, `modern-bwa-mem-duplicates`, `sarscov2-minimap2`, `modern-star-rna` (`N` operators) |
 | | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others are produced in M7-03 |
-| Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM conversions of `jk2067` and `hg00096-chr20` |
+| Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM 3.0 conversions of `jk2782-mammoth-mt`, of chromosome 21 of `jk2067` and of `hg00096-chr20`, which are derived files of `runs.toml`. DamageProfiler 1.1 does not read CRAM 3.1, so that version has no run against it |
 | Size | Very large; more than 2^31 records | `loschbour`; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md); `loschbour` replicated as a file, for the benchmarks |
 
 Format variants and edge cases that need a hand-built input (IUPAC codes, hard clips, truncated files, a header without reads) are fixtures, not downloads.
@@ -58,10 +58,10 @@ The differential runs of [tests/differential/runs.toml](../tests/differential/ru
 - ancient human shotgun data, two mitochondrial captures with and without UDG treatment, and a modern genome;
 - single-end reads, merged pairs and unmerged pairs;
 - bwa aln, bwa mem, minimap2 and STAR;
-- SAM and BAM, reads with `MD` tags and reads whose bases come from a FASTA file, soft clips, hard clips, `N` operators, secondary alignments, flagged duplicates, reads longer than 100 bases, coordinate order and name order;
+- SAM, BAM and CRAM 3.0, reads with `MD` tags and reads whose bases come from a FASTA file, soft clips, hard clips, `N` operators, secondary alignments, flagged duplicates, reads longer than 100 bases, coordinate order and name order;
 - from 197 to 2.9 million reads per file.
 
-Not compared on real data yet, because the files have to be mapped first (M7-03) or the format cannot be read yet: a bacterial pathogen, a plant genome, a metagenome, UDG-half and single-stranded libraries, two-colour chemistry and BGISEQ data, bowtie2, MALT, strobealign, mapAD, CRAM (M2-05), and inputs of several gigabytes. Each becomes an entry in `runs.toml` when its file exists.
+Not compared on real data yet, because the files have to be mapped or written first (M7-03): a bacterial pathogen, a plant genome, a metagenome, UDG-half and single-stranded libraries, two-colour chemistry and BGISEQ data, bowtie2, MALT, strobealign, mapAD, CRAM files of other writers than samtools, and inputs of several gigabytes. Each becomes an entry in `runs.toml` when its file exists.
 
 ## The paper's five benchmark files
 
