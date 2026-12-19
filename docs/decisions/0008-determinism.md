@@ -26,9 +26,9 @@ Integers are counted the same way everywhere. What could differ is arithmetic on
 
 `min` and `max` "may return either input non-deterministically" when +0.0 and −0.0 are compared. The code uses neither on floating-point numbers; it clamps one number, the share of the work that unpacking is estimated to be, which is turned into an integer and does not reach the output.
 
-**Fused multiplication and addition.** A processor that can multiply and add with one rounding gives a different last digit than one that rounds twice. Rust compiles `a * b + c` as two operations, each rounded, and fuses them only where the code calls `mul_add`. The code does not call it.
+**Fused multiplication and addition.** A multiplication and an addition with one rounding can give a different last digit than with two. Rust compiles `a * b + c` as two operations, each rounded, and fuses them only where the code calls `mul_add`. The code does not call it.
 
-**Printing numbers.** The program prints numbers with its own code: Java's formatting for `legacy` ([`java_format.rs`](../../crates/damageprofiler-core/src/java_format.rs)) and Rust's formatting from the standard library for `profile`. Neither calls the C library's `printf`.
+**Printing numbers.** No number is printed by the C library's `printf`. `legacy` prints them with Java's formatting, in code of this project ([`java_format.rs`](../../crates/damageprofiler-core/src/java_format.rs)). The tables of `profile` use the formatting of Rust's standard library. Its JSON file is written by `serde_json`, which prints floating-point numbers with the crate `zmij` (1.0.23 at the time of writing). `zmij` has code of its own for x86_64 with SSE2 and for aarch64 with NEON, so the digits of the JSON file come from different code on the two architectures. The lists compare 201 of these files.
 
 **Order.** Rows whose order came from a hash map with a random seed, or from which thread finished first, would differ between two runs on the same machine. The tests since M2-01 compare runs with 1, 2, 3 and 16 threads, and the list above includes runs with four threads.
 
@@ -42,25 +42,27 @@ Four test files and a unit test used `powi` or `log2` to compute values to compa
 
 ## The test
 
-`cargo xtask determinism` builds the release binary, or takes the one given with `--binary`, and writes the list to `target/determinism/checksums.tsv` or to the path given with `--out`. A line is the run, what is described, and the exit code or the checksum:
+`cargo xtask determinism` builds the release binary, or takes the one given with `--binary`, and writes the list to `target/determinism/checksums.tsv` or to the path given with `--out`. A line is the run, what is described, and the exit code or the checksum, separated by tabs:
 
 ```text
-profile -i tests/fixtures/bam/basic.sam.gz	exit	0
-profile -i tests/fixtures/bam/basic.sam.gz	stdout	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-profile -i tests/fixtures/bam/basic.sam.gz	stderr	a09ae79bc9bc1df2e27f4fce6df2ca899fb4e50dccd0e9e5843d14b283d23e42
-profile -i tests/fixtures/bam/basic.sam.gz	file composition.tsv	9f1481cf250118b1177f31c411eacd498d956ad7ec09e953d9ac942005fc75fa
-profile -i tests/fixtures/bam/basic.sam.gz	file counts.tsv	99c5d8e76c4554f331e4c7f42cc03f03124c79085819a03469c824b559cc6518
+profile -i tests/fixtures/bam/basic.sam.gz  exit  0
+profile -i tests/fixtures/bam/basic.sam.gz  stdout  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+profile -i tests/fixtures/bam/basic.sam.gz  stderr  a09ae79bc9bc1df2e27f4fce6df2ca899fb4e50dccd0e9e5843d14b283d23e42
+profile -i tests/fixtures/bam/basic.sam.gz  file composition.tsv  9f1481cf250118b1177f31c411eacd498d956ad7ec09e953d9ac942005fc75fa
+profile -i tests/fixtures/bam/basic.sam.gz  file counts.tsv  99c5d8e76c4554f331e4c7f42cc03f03124c79085819a03469c824b559cc6518
 ```
 
 Paths in the runs are relative and the output folders are numbered, so that the list does not depend on where the repository lies. The output folders and the messages stay in `target/determinism/out`, to look at what differs when a checksum does.
 
-Of the 964 runs, 496 end with exit code 0 and 468 with exit code 2. 388 of the second kind are runs with a FASTA file that does not belong to the reads, and the rest are fixtures that are damaged on purpose; for them the list compares the messages and the exit code. The 914 runs take about four seconds on the machine below, after the build.
+Of the 964 runs, 496 end with exit code 0 and 468 with exit code 2, an input error. Most of these were given a FASTA file that does not belong to the reads; the others are CRAM files and files without `MD` tags given no reference, and fixtures damaged on purpose. For them the list compares the messages and the exit code. The 914 runs take about four seconds on the machine below, after the build.
 
 In CI, the job `output` runs the list on each of the three platforms and keeps it with the output folders for seven days. The job `same-output` compares the three lists and fails if they differ, showing the lines that do.
 
 ## The comparison
 
 On an Apple M3 Max with macOS 27.2.1 and rustc 1.100.1, the build for `aarch64-apple-darwin` and a build for `x86_64-apple-darwin`, run under Rosetta 2, each ran the 964 runs. The two lists are identical, 7,310 lines. The build of the commit before this issue, which has M2-07, gives the same list as this build.
+
+In CI, on the pull request of this issue, the lists of Linux x86_64, Linux aarch64 and macOS arm64 were identical, 914 runs and 6,685 lines each, and identical to the list of the Mac without the runs on real data. The three jobs took one to two minutes each, the build included.
 
 ## Not done
 
