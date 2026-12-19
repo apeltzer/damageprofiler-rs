@@ -247,8 +247,7 @@ type Done = (Profile, usize, Option<PathBuf>);
 fn run(options: &Options) -> Result<Done, Failure> {
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
-    let mut input = input::open(&input_name, true, threads)?;
-    let threads = input::threads_for(&input, threads);
+    let (mut input, threads) = input::open(&input_name, true, threads)?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     if let Some((_, check)) = &reference {
         // A reference of another length is another reference: bases taken from

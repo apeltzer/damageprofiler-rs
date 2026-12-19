@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/damageprofiler-core", "crates/damageprofiler-rs", "xtask"]
+members = ["crates/damageprofiler-core", "crates/damageprofiler-rs", "benches", "xtask"]
 exclude = ["spikes"]
 default-members = ["crates/damageprofiler-core", "crates/damageprofiler-rs"]
 

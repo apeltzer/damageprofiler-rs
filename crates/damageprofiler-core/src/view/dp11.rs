@@ -1,8 +1,8 @@
 //! The alignment as DamageProfiler 1.1 sees it.
 
 use super::{
-    AlignedReference, AlignmentView, CLIP, Column, ColumnKind, Context, EventSink, GAP, Shape,
-    WalkError,
+    AlignedReference, AlignmentView, CLIP, Column, ColumnKind, Context, EventSink, GAP, Reach,
+    Shape, WalkError,
 };
 use crate::record::{CigarKind, Record};
 
@@ -51,6 +51,20 @@ const fn complement(base: u8) -> u8 {
     }
 }
 
+/// What a byte of a forward-strand and of a reverse-strand read is reported
+/// as. A table and not a branch, because which base comes next cannot be
+/// foreseen.
+const REPORTED: [[u8; 256]; 2] = {
+    let mut reported = [[0; 256]; 2];
+    let mut byte = 0;
+    while byte < 256 {
+        reported[0][byte] = byte as u8;
+        reported[1][byte] = complement(byte as u8);
+        byte += 1;
+    }
+    reported
+};
+
 impl AlignmentView for Dp11View {
     fn walk<S: EventSink>(
         &self,
@@ -59,13 +73,17 @@ impl AlignmentView for Dp11View {
         sink: &mut S,
     ) -> Result<(), WalkError> {
         let shape = Shape::check(record, reference)?;
-        let last = record.sequence.len().saturating_sub(1) as u32;
+        let length = record.sequence.len() as u32;
+        let last = length.saturating_sub(1);
         let reverse = record.flags.is_reverse();
         let strand = record.strand();
+        let reported = &REPORTED[usize::from(reverse)];
+        let reach = Reach::new(sink.window(), length);
         let (mut read_index, mut reference_index) = (0usize, 0usize);
         let mut differing = 0u32;
 
         for op in &record.cigar {
+            let len = op.len as usize;
             let (kind, facing) = match op.kind {
                 CigarKind::Match | CigarKind::SequenceMatch | CigarKind::SequenceMismatch => {
                     (ColumnKind::Aligned, None)
@@ -73,20 +91,34 @@ impl AlignmentView for Dp11View {
                 CigarKind::Insertion => (ColumnKind::Insertion, Some(GAP)),
                 CigarKind::SoftClip => (ColumnKind::SoftClip, Some(CLIP)),
                 CigarKind::Deletion => {
-                    reference_index += op.len as usize;
+                    reference_index += len;
                     continue;
                 }
                 CigarKind::Skip | CigarKind::HardClip | CigarKind::Pad => continue,
             };
-            for _ in 0..op.len {
-                let read = record.sequence[read_index];
-                let reference_base = facing.unwrap_or_else(|| {
-                    let base = reference.bases[reference_index];
-                    reference_index += 1;
-                    base
-                });
-                differing += u32::from(read != reference_base);
-                let index = read_index as u32;
+            let read = &record.sequence[read_index..read_index + len];
+            let bases = match facing {
+                None => &reference.bases[reference_index..reference_index + len],
+                Some(_) => &[][..],
+            };
+            let under = |j: usize| facing.unwrap_or_else(|| bases[j]);
+            let (head, tail) = reach.of(read_index as u32, op.len);
+            // Out of reach of both ends, a column is only compared.
+            differing += match facing {
+                None => read[head..tail]
+                    .iter()
+                    .zip(&bases[head..tail])
+                    .map(|(read, base)| u32::from(read != base))
+                    .sum::<u32>(),
+                Some(facing) => read[head..tail]
+                    .iter()
+                    .map(|&read| u32::from(read != facing))
+                    .sum::<u32>(),
+            };
+            for j in (0..head).chain(tail..len) {
+                let (read_base, reference_base) = (read[j], under(j));
+                differing += u32::from(read_base != reference_base);
+                let index = (read_index + j) as u32;
                 let (pos5, pos3) = if reverse {
                     (last - index, index)
                 } else {
@@ -97,20 +129,19 @@ impl AlignmentView for Dp11View {
                     kind,
                     pos5,
                     pos3,
-                    reference: if reverse {
-                        complement(reference_base)
-                    } else {
-                        reference_base
-                    },
-                    read: if reverse { complement(read) } else { read },
-                    quality: record.qualities.get(read_index).copied(),
+                    reference: reported[reference_base as usize],
+                    read: reported[read_base as usize],
+                    quality: record.qualities.get(read_index + j).copied(),
                     context: Context::None,
                 });
-                read_index += 1;
+            }
+            read_index += len;
+            if facing.is_none() {
+                reference_index += len;
             }
         }
 
-        sink.read(&shape.summary(record.strand(), record.sequence.len() as u32, differing));
+        sink.read(&shape.summary(record.strand(), length, differing));
         Ok(())
     }
 }

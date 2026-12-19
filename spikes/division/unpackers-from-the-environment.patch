@@ -1,0 +1,28 @@
+--- a/crates/damageprofiler-core/src/pool.rs
++++ b/crates/damageprofiler-core/src/pool.rs
+@@ -194,7 +194,15 @@
+     /// The share of the threads that unpacking is of the work
+     /// ([`Threads::unpacking`]), to the nearest whole thread, and one at
+     /// least; one at least is left to count.
+-    pub const fn unpackers(self) -> usize {
++    pub fn unpackers(self) -> usize {
++        // For the measurement only: DPRS_UNPACKERS sets the number of
++        // threads that unpack, if there are any.
++        let forced = std::env::var("DPRS_UNPACKERS").ok().and_then(|n| n.parse::<usize>().ok());
++        if let Some(n) = forced {
++            if !self.all_count && self.total.get() > 1 {
++                return n.clamp(1, self.total.get() - 1);
++            }
++        }
+         match self.total.get() {
+             _ if self.all_count => 0,
+             1 => 0,
+@@ -212,7 +220,7 @@
+     }
+ 
+     /// Threads that decode and count; zero if the calling thread does it.
+-    pub const fn workers(self) -> usize {
++    pub fn workers(self) -> usize {
+         match self.total.get() {
+             1 => 0,
+             total => total - self.unpackers(),

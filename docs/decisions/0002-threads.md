@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-19 |
+| Status | Accepted on 2026-12-19. The division of threads between unpacking and counting is replaced by [0007](0007-speed.md) |
 | Issue | M2-01 |
 | Question | [PLAN.md](../../PLAN.md), section 9: "Threads: `rayon` or `crossbeam-channel`, decided in M2-01 by measurement" |
 | Code | [`damageprofiler_core::pool`](../../crates/damageprofiler-core/src/pool.rs) |

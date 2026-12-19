@@ -331,6 +331,8 @@ As built with M2-05 ([decision record](docs/decisions/0005-cram.md)): a batch of
 
 As built with M2-06 ([decision record](docs/decisions/0006-places.md)): a selection is asked about a record before the record is decoded, from its flags, sequence, position and CIGAR string alone, as the share of `--subsample` is. An index does not answer that question; it only leaves out parts of the file. For BAM the index gives stretches of the file, which are read in the order of the file and never backwards, so every record comes once whatever the index says; stretches closer than a block (a megabyte, when threads of their own unpack) are read as one. For CRAM it gives containers, which are handed to the reader as if they were the whole file. What an index says of a slice is not taken for more than it is: a slice that reaches the end of its sequence counts as open-ended, because samtools cuts it there when a read goes further.
 
+As built with M2-07 ([decision record](docs/decisions/0007-speed.md)): the division of threads of M2-01 is replaced. Before a run on a BAM file with more than one thread, the first megabyte of its records is read, and the threads are divided by the share of the work that unpacking is estimated to be, from the packed bytes and the bases of a record: 0.42 for `HG00096.chrom20`, 0.27 to 0.30 for the ancient files. A stream, under any name, gets a third. A sink says how far from the ends of a read it counts (`EventSink::window`), and the views report no other columns. The bases and the `MD`, `RG` and `NM` tags of a BAM record are read by code of this project; anything it does not expect is left to noodles, which then says what is wrong. The summary statistics of `dp-1.1` add a run of equal terms at once, to the bit what one addition after another gives. Micro-benchmarks with criterion are in the crate `benches`, which is not published.
+
 ## 9. Libraries and tooling
 
 Versions are pinned in `Cargo.lock`; the list below names the choice and the reason.
@@ -512,7 +514,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M2-04 `--max-reads`, `--subsample`, `--seed`
 - [x] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [x] M2-06 Region and reference restriction, using the index when present
-- [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks. Candidate from M1-05: the `dp-1.1` summary statistics repeat one floating-point addition per read, four times over; runs of equal terms can be stepped through without changing a bit
+- [x] M2-07 Profiling and optimisation; criterion micro-benchmarks. Candidate from M1-05: the `dp-1.1` summary statistics repeat one floating-point addition per read, four times over; runs of equal terms can be stepped through without changing a bit
 - [ ] M2-08 aarch64 build and determinism test across architectures
 
 ### M3: plots, report, JSON

@@ -15,14 +15,19 @@
 //!
 //! It prints the phase, the unpacking threads, the number of records (bytes
 //! for `inflate`) and the seconds. The figures in
-//! `docs/decisions/0002-threads.md` were taken with it.
+//! `docs/decisions/0002-threads.md` and `docs/decisions/0007-speed.md` were
+//! taken with it.
+//!
+//! `sizes` instead prints what the first megabyte of records says about the
+//! file: packed bytes and bases per record, and the share of the work that
+//! unpacking is estimated to be, which divides the threads of a run.
 use std::fs::File;
 use std::num::NonZero;
 use std::time::Instant;
 
 use damageprofiler_core::record::Record;
 use damageprofiler_core::resolve::ReferenceResolver;
-use damageprofiler_core::source::{AlignmentFile, RecordSource};
+use damageprofiler_core::source::{AlignmentFile, RecordSizes, RecordSource};
 use damageprofiler_core::statistics::FirstSeen;
 use damageprofiler_core::tally::Tally;
 use damageprofiler_core::view::{AlignmentView, Dp11View, NativeView};
@@ -33,6 +38,16 @@ fn main() {
     let path = std::env::args().nth(1).unwrap();
     let phase = std::env::args().nth(2).unwrap();
     let workers: usize = std::env::args().nth(3).map_or(0, |n| n.parse().unwrap());
+    if phase == "sizes" {
+        let sizes = RecordSizes::at_the_start_of(&path).expect("a BAM file of some blocks");
+        println!(
+            "{path}\t{:.1} packed bytes\t{:.1} bases\t{:.3} unpacking",
+            sizes.packed,
+            sizes.bases,
+            sizes.share_of_unpacking()
+        );
+        return;
+    }
     let start = Instant::now();
     let mut n = 0u64;
     match phase.as_str() {

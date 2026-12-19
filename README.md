@@ -55,7 +55,7 @@ Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and
 
 ## Validation status
 
-No comparison of speed or memory with the original tools has been measured yet. How this tool's own time changes with the number of threads, on one file and one machine, is in [docs/decisions/0002-threads.md](docs/decisions/0002-threads.md). This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+No comparison of speed or memory with the original tools has been measured yet. How this tool's own time changes with the number of threads, on three files and one machine, is in [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md), and how it was before that work in [docs/decisions/0002-threads.md](docs/decisions/0002-threads.md). This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
 
 | Feature | Compared with | Data | Result | Date |
 | --- | --- | --- | --- | --- |
