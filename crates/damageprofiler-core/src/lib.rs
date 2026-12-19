@@ -35,6 +35,7 @@ pub mod record;
 pub mod reference;
 pub mod resolve;
 pub mod sampling;
+pub mod selection;
 pub mod source;
 pub mod statistics;
 pub mod strata;

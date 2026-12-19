@@ -34,6 +34,7 @@ use self::raw::Start;
 use super::{Input, NO_NAME, ReadError, cigar_op, id, position, tag};
 use crate::record::{CigarOp, Flags, Record};
 use crate::reference::{ReferenceError, ReferenceProvider};
+use crate::selection::Place;
 
 /// What every CRAM file begins with; the two bytes of the version follow.
 pub(super) const MAGIC: &[u8] = b"CRAM";
@@ -442,6 +443,23 @@ impl Packed {
         (index < unpacked.entries.len()).then(|| unpacked.name(index))
     }
 
+    /// Where the record at `index` is aligned, if the record can be had.
+    pub(super) fn place(&self, index: usize) -> Option<Place> {
+        let unpacked = self.unpacked();
+        let entry = unpacked.entries.get(index)?;
+        let span = unpacked.cigars[entry.cigar..entry.cigar + entry.operations]
+            .iter()
+            .filter(|op| op.kind.consumes_reference())
+            .map(|op| u64::from(op.len))
+            .sum();
+        Some(Place::new(
+            entry.flags,
+            entry.reference_id,
+            entry.position,
+            span,
+        ))
+    }
+
     /// Copies the record at `index` into `record`, which is empty.
     pub(super) fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
         self.unpack(index)?;
@@ -670,6 +688,14 @@ impl Containers {
 
     pub(super) fn set_reference(&mut self, reference: Arc<dyn ReferenceProvider>) {
         self.reference = Arc::new(Reference::new(Some(reference)));
+    }
+
+    /// Reads the containers of `input` from here on, which begins with a
+    /// container and holds nothing but containers, in place of what is left
+    /// of the file.
+    pub(super) fn read_from(&mut self, input: Input) {
+        self.reader = cram::io::Reader::new(Copied::new(input));
+        self.current = None;
     }
 
     /// Makes sure that there is a container with records left to hand out, if

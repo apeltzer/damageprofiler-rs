@@ -38,7 +38,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 ## Tools used for testing and benchmarking
 
-[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks: it reads the output of DamageProfiler 1.1 and of this tool in `cargo xtask differential`; [samtools](https://github.com/samtools/samtools) to build test inputs from the downloaded files and to write the CRAM test files; [Picard](https://github.com/broadinstitute/picard), scramble of [io_lib](https://github.com/jkbonfield/io_lib) and [cramtools](https://github.com/enasequence/cramtools) to write CRAM test files as other programs write them.
+[gargammel](https://github.com/grenaud/gargammel) for simulated data with known damage; [bam2prof](https://github.com/grenaud/bam2prof) and [pmdshodh](https://github.com/dpatel511/pmdshodh) as benchmark comparisons; [MultiQC](https://github.com/MultiQC/MultiQC) for downstream compatibility checks: it reads the output of DamageProfiler 1.1 and of this tool in `cargo xtask differential`; [samtools](https://github.com/samtools/samtools) to build test inputs from the downloaded files, to write the CRAM test files and the indexes, and to say which reads overlap a region, which the tests of `--regions` are held against; [Picard](https://github.com/broadinstitute/picard), scramble of [io_lib](https://github.com/jkbonfield/io_lib) and [cramtools](https://github.com/enasequence/cramtools) to write CRAM test files as other programs write them.
 
 ## Data
 

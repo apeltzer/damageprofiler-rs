@@ -12,6 +12,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use damageprofiler_core::record::Record;
+use damageprofiler_core::selection::Place;
 use damageprofiler_core::source::{
     AlignmentFile, BatchSize, Header, RawRecords, ReadError, RecordSource,
 };
@@ -90,6 +91,83 @@ fn bam_records_equal_sam_records() {
         for (bam, sam) in bam.iter().zip(&sam) {
             assert_eq!(bam, sam, "{name}: {sam}");
         }
+    }
+}
+
+/// A record can be asked where it is aligned before it is decoded, and the
+/// answer is what the decoded record says: in every fixture, as SAM and as
+/// BAM, with every kind of CIGAR operation, for reads on no sequence and for
+/// reads whose alignment covers nothing.
+#[test]
+fn the_place_of_a_record_is_known_before_it_is_decoded() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("places");
+    fs::create_dir_all(&directory).expect("directory");
+    let odd = "@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:chr2\tLN:1000\n\
+               every_op\t0\tchr2\t11\t30\t2H3S4M1I2D5=1X3N2M1P2S\t*\t0\t0\t\
+               ACGTACGTACGTACGTAC\t*\n\
+               no_cigar\t0\tchr1\t7\t30\t*\t*\t0\t0\tACGT\t*\n\
+               only_clips\t0\tchr1\t7\t30\t4S\t*\t0\t0\tACGT\t*\n\
+               placed_unmapped\t4\tchr2\t20\t0\t*\t*\t0\t0\tACGT\t*\n\
+               no_position\t0\tchr1\t0\t30\t4M\t*\t0\t0\tACGT\t*\n\
+               nowhere\t4\t*\t0\t0\t*\t*\t0\t0\tACGT\t*\n";
+    let sam = directory.join("odd.sam");
+    fs::write(&sam, odd).expect("file written");
+    let bam = directory.join("odd.bam");
+    common::write_bam(&bam, odd);
+
+    let mut paths = sam_fixtures();
+    paths.extend(
+        fs::read_dir(fixtures().join("bam"))
+            .expect("fixture directory")
+            .map(|entry| entry.expect("entry").path())
+            .filter(|path| path.extension().is_some_and(|e| e == "bam")),
+    );
+    paths.extend([sam.clone(), bam.clone()]);
+    let mut seen = 0;
+    for path in &paths {
+        let Ok(mut file) = AlignmentFile::open(path) else {
+            continue;
+        };
+        let mut raw = <AlignmentFile as RecordSource>::Raw::default();
+        let mut record = Record::default();
+        while let Ok(true) = file.read_raw(&mut raw, BatchSize::of_records(3)) {
+            for index in 0..raw.len() {
+                let before = raw.place(index);
+                if raw.decode(index, &mut record).is_ok() {
+                    assert_eq!(
+                        before,
+                        Some(Place::of(&record)),
+                        "{}: {record}",
+                        path.display()
+                    );
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 400, "{seen}");
+    let on = |reference_id, start, end| Place::On {
+        reference_id,
+        start,
+        end,
+    };
+    for path in [&sam, &bam] {
+        let (_, records) = read_all(path);
+        let places: Vec<Place> = records.iter().map(Place::of).collect();
+        assert_eq!(
+            places,
+            [
+                // 4M 2D 5= 1X 3N 2M: 17 positions from the eleventh.
+                on(1, 10, 27),
+                on(0, 6, 7),
+                on(0, 6, 7),
+                on(1, 19, 20),
+                Place::Nowhere,
+                Place::Nowhere,
+            ],
+            "{}",
+            path.display()
+        );
     }
 }
 

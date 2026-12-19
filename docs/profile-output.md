@@ -3,6 +3,7 @@
 ```sh
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] \
     [--by reference,library] [--min-reads-per-stratum 1] \
+    [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
     [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1]
 ```
 
@@ -53,6 +54,47 @@ With several keys there is a group for every combination that has a read: `--by 
 **Memory.** At a window of 25, a group takes 1 to 5 kB while it has up to a few hundred reads, about 15 kB from then on, and about 50 kB once one of its counts has passed 65,535. The two larger figures are four times that at a window of 100. A group has to be counted before its size is known, so `--min-reads-per-stratum` does not change this. The measurements are in [decisions/0003-strata.md](decisions/0003-strata.md).
 
 The groups do not depend on `--threads`.
+
+## Reads of some places
+
+Three options count only the reads at some places of the reference. With one of them, the reads elsewhere are as if they were not in the input: they are in no table, in no group, and in no number of the summary file.
+
+### `--references NAMES` and `--references-file FILE`: whole sequences
+
+`--references chrM` counts the reads on the reference sequence `chrM`, and `--references chr1,chr2,chrM` those on any of the three. `--references-file names.txt` takes the names from a file, one on a line, which is the way for a name with a comma in it. Unmapped reads that are placed on a sequence with their mates belong to it; they are left out afterwards for being unmapped, as always.
+
+### `--regions BED`: reads that overlap a region
+
+`--regions targets.bed` counts the reads that overlap a region of the BED file. A line of it is the name of a sequence, the first position counted from 0, and the position after the last, separated by tabs or blanks; further columns are not read, and lines that are empty or begin with `#`, `track` or `browser` are passed over.
+
+A read overlaps a region if its alignment and the region share at least one position of the reference. These are the reads that `samtools view -L targets.bed` gives:
+
+- Deleted and skipped positions (`D` and `N` in the CIGAR string) belong to the alignment. Clipped and inserted bases do not.
+- A read is counted whole, also the part of it that lies outside the region. `--regions` chooses reads; it does not cut them.
+- A read that ends at the position before a region, or begins at the position after it, does not overlap it.
+- An unmapped read that is placed with its mate is at the one position it is placed at, also when it has kept a CIGAR string. A mapped read without a CIGAR string likewise.
+- A line whose start and end are equal is the place between two positions. Reads whose alignment covers the position before it and the one after it overlap it.
+- Regions that overlap or touch count as one. The summary file gives their number and the positions in them.
+
+With both `--references` and `--regions`, a read has to be on one of the named sequences and overlap a region.
+
+### Names that the input does not have
+
+A name that is not a reference sequence of the input chooses nothing. The run says how many such names there are and shows the first ten. If not one name of a list is known, or a list is empty, the run ends with exit code 2: the usual reason is a list for another reference, `1` where the input has `chr1`.
+
+### The index
+
+A BAM or CRAM file with an index next to it is not read whole: the index says which parts of the file can hold reads of the places, and only these are read. For `reads.bam` the index is the first of `reads.bam.csi`, `reads.csi`, `reads.bam.bai` and `reads.bai` that exists; for `reads.cram` it is `reads.cram.crai` or `reads.crai`. Standard input and SAM text are read whole.
+
+The files are the same with an index and without one, byte for byte. The index only saves time, and the run says on standard error when it was used. Three things follow from reading less:
+
+- A record that cannot be read in a part that is left out is not noticed, where reading the whole file would end with an error.
+- The number of a record in an error message counts the records that were read, not the records of the file. The message says so.
+- An index is taken at its word. An index of another file, or of the file as it was before it was changed, leads to the wrong places, and reads are missed without a sign of it. If the index is older than the input the run warns and uses it, as samtools does for a BAM file. An index that cannot be read, or that names more reference sequences or bytes than the input has, is not used; the run says so and reads the whole file.
+
+`--no-index` reads the whole file whatever lies next to it.
+
+How much an index saves depends on how the places are spread. An index of a BAM file knows the file by stretches of 16,384 positions, and one of a CRAM file by slices of some thousands of reads, so a region costs at least the reading of such a stretch or slice. On a BAM file of 2.9 million records on one chromosome, one thread took 0.07 s with the index for a region of a million positions and 0.96 s without, 0.49 s and 0.94 s for 2,000 regions of 120 positions spread over the chromosome, and 1.05 s either way for 25,000 single positions, which touch every stretch. A sequence without reads took 0.003 s and 0.88 s. With sixteen threads only places that are megabytes of the file apart are had sooner: 0.02 s for the one region, against 0.22 s for the whole file and for the spread regions. The same from CRAM, where the 2,000 regions already touch every slice, and the rest are in the [decision record](decisions/0006-places.md).
 
 ## Fewer reads
 
@@ -181,8 +223,8 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
 | `input`, `reference` | The files as they were named on the command line; `reference` is `null` without `-r` |
-| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags`, `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`) |
-| `reads.records` | Records that were read from the input: all of them, unless the run stopped at `--max-reads` |
+| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags`, `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
+| `reads.records` | Records of the input: all of them, unless the run stopped at `--max-reads`. With `--references` or `--regions`, the records at the chosen places |
 | `reads.stopped_at_max_reads` | `true` if the run stopped because `--max-reads` reads were counted, `false` otherwise |
 | `reads.not_sampled` | Records outside the share of `--subsample`; 0 without it |
 | `reads.used` | Reads that were counted |
@@ -197,4 +239,4 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 
 ## Exit codes
 
-0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit, a CRAM file without its reference. 3 for a CRAM file of a version other than 3.0 and 3.1.
+0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit, a CRAM file without its reference, a BED file with a line that is no region, a list of places of which the input has none. 3 for a CRAM file of a version other than 3.0 and 3.1.

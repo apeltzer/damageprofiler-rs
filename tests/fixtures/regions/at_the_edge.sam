@@ -1,0 +1,25 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:c	LN:1000
+@CO	Reads at the edges of the region c:100-200 of at_the_edge.bed (from 0, end not included), unmapped reads with a CIGAR string at its region c:325-335, and reads around its region without a position, c:400-400. Written by make_regions.sh.
+skip_over	0	c	50	30	10M300N10M	*	0	0	ACGTACGTACGTACGTACGT	*	MD:Z:20	NM:i:0
+deletion_reaches	0	c	81	30	10M10D5M	*	0	0	ACGTACGTACGTACG	*	MD:Z:10^ACGTACGTAC5	NM:i:10
+insertion_does_not_reach	0	c	86	30	10M5I5M	*	0	0	ACGTACGTACGTACGTACGT	*	MD:Z:15	NM:i:5
+ends_one_before	0	c	90	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+ends_at_the_start	0	c	91	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+only_clips_reach	0	c	91	30	10M20S	*	0	0	ACGTACGTACGTACGTACGTACGTACGTAC	*	MD:Z:10	NM:i:0
+overlaps_by_one	0	c	92	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+no_cigar_inside	0	c	151	30	*	*	0	0	ACGTACGTAC	*
+only_clips_inside	0	c	151	30	10S	*	0	0	ACGTACGTAC	*
+unmapped_inside	4	c	151	0	*	*	0	0	ACGTACGTAC	*
+starts_at_the_last	0	c	200	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+no_cigar_at_the_last	0	c	200	30	*	*	0	0	ACGTACGTAC	*
+starts_one_after	0	c	201	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+no_cigar_one_after	0	c	201	30	*	*	0	0	ACGTACGTAC	*
+unmapped_outside	4	c	301	0	*	*	0	0	ACGTACGTAC	*
+unmapped_with_cigar_before	4	c	320	0	10M	*	0	0	ACGTACGTAC	*
+unmapped_with_cigar_inside	4	c	330	0	10M	*	0	0	ACGTACGTAC	*
+ends_before_the_place_between	0	c	391	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+spans_the_place_between	0	c	392	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+no_cigar_before_the_place_between	0	c	400	30	*	*	0	0	ACGTACGTAC	*
+starts_after_the_place_between	0	c	401	30	10M	*	0	0	ACGTACGTAC	*	MD:Z:10	NM:i:0
+nowhere	4	*	0	0	*	*	0	0	ACGT	*

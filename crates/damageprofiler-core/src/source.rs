@@ -20,8 +20,18 @@
 //! therefore one container, which the thread that takes the batch unpacks
 //! ([`RawRecords::unpack`]). Versions 3.0 and 3.1 are read
 //! (`docs/decisions/0005-cram.md`).
+//!
+//! # Reads of some places
+//!
+//! When only the reads of some places are counted
+//! ([`Selection`]), a BAM or CRAM file with an index
+//! next to it need not be read whole: [`AlignmentFile::read_only`] leaves
+//! out the parts that hold no such read. What is read then still holds other
+//! reads, so the selection is asked about every record all the same, and the
+//! counts are those of the whole file.
 
 mod cram;
+mod index;
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -36,6 +46,7 @@ use noodles::{bam, bgzf, sam};
 
 use crate::record::{CigarKind, CigarOp, Flags, Record};
 use crate::reference::ReferenceProvider;
+use crate::selection::{Place, Selection};
 
 pub use self::cram::ReferenceProblem;
 
@@ -182,6 +193,19 @@ pub trait RawRecords: Default + Send {
         Ok(())
     }
 
+    /// Where the record at `index` is aligned, as the record that
+    /// [`decode`](RawRecords::decode) gives says it
+    /// ([`Place::of`]), without decoding the record. `None` if that cannot be
+    /// told without decoding it.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is not below [`len`](RawRecords::len).
+    fn place(&self, index: usize) -> Option<Place> {
+        let _ = index;
+        None
+    }
+
     /// Lets go of the records, which are not needed any more, and keeps the
     /// buffers that the next batch can use. The length stays what it was.
     fn release(&mut self) {}
@@ -286,42 +310,129 @@ pub trait RecordSource {
     fn read_raw(&mut self, raw: &mut Self::Raw, size: BatchSize) -> Result<bool, ReadError>;
 }
 
-/// A BGZF stream, unpacked on this thread or on others.
+/// A BGZF stream, unpacked on this thread or on others. That of a file can
+/// be read from another place on.
 enum Blocks {
     Here(bgzf::io::Reader<Input>),
     Elsewhere(bgzf::io::MultithreadedReader<Input>),
+    FileHere(bgzf::io::Reader<BufReader<File>>),
+    FileElsewhere(bgzf::io::MultithreadedReader<File>),
+}
+
+/// The same for the reader of each kind.
+macro_rules! blocks {
+    ($blocks:expr, $reader:ident => $what:expr) => {
+        match $blocks {
+            Blocks::Here($reader) => $what,
+            Blocks::Elsewhere($reader) => $what,
+            Blocks::FileHere($reader) => $what,
+            Blocks::FileElsewhere($reader) => $what,
+        }
+    };
+}
+
+impl Blocks {
+    /// Where the next byte comes from: the block and the place in it.
+    fn at(&self) -> bgzf::VirtualPosition {
+        blocks!(self, reader => reader.virtual_position())
+    }
+
+    /// Reads on from another place of the file.
+    fn go_to(&mut self, place: bgzf::VirtualPosition) -> io::Result<()> {
+        use bgzf::io::Seek as _;
+        match self {
+            Self::FileHere(reader) => reader.seek_to_virtual_position(place).map(drop),
+            Self::FileElsewhere(reader) => reader.seek_to_virtual_position(place).map(drop),
+            Self::Here(_) | Self::Elsewhere(_) => {
+                unreachable!("only a file is read in parts")
+            }
+        }
+    }
 }
 
 impl Read for Blocks {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Here(reader) => reader.read(buffer),
-            Self::Elsewhere(reader) => reader.read(buffer),
-        }
+        blocks!(self, reader => reader.read(buffer))
     }
 
     fn read_exact(&mut self, buffer: &mut [u8]) -> io::Result<()> {
-        match self {
-            Self::Here(reader) => reader.read_exact(buffer),
-            Self::Elsewhere(reader) => reader.read_exact(buffer),
-        }
+        blocks!(self, reader => reader.read_exact(buffer))
     }
 }
 
 impl BufRead for Blocks {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        match self {
-            Self::Here(reader) => reader.fill_buf(),
-            Self::Elsewhere(reader) => reader.fill_buf(),
-        }
+        blocks!(self, reader => reader.fill_buf())
     }
 
     fn consume(&mut self, amount: usize) {
-        match self {
-            Self::Here(reader) => reader.consume(amount),
-            Self::Elsewhere(reader) => reader.consume(amount),
+        blocks!(self, reader => reader.consume(amount));
+    }
+}
+
+/// The stretches of a BAM file that are read, when not all of it is.
+struct Parts {
+    chunks: std::vec::IntoIter<index::Chunk>,
+    /// Where the stretch that is being read ends.
+    end: Option<bgzf::VirtualPosition>,
+}
+
+impl Parts {
+    /// Puts the reader where the next record is to be read from. `false`
+    /// when there is none.
+    ///
+    /// The reader only ever goes forward, so no record is read twice and
+    /// all come in the order of the file, whatever the index says. A record
+    /// that begins before the end of a stretch is read; if the place after
+    /// the last byte of a block is written as the place before the first of
+    /// the next, that is one record more than the stretch has, and the next
+    /// stretch may begin with it.
+    fn next(&mut self, blocks: &mut Blocks) -> io::Result<bool> {
+        loop {
+            let at = blocks.at();
+            if let Some(end) = self.end
+                && at < end
+            {
+                return Ok(true);
+            }
+            let Some((start, end)) = self.chunks.next() else {
+                self.end = None;
+                return Ok(false);
+            };
+            if start > at {
+                blocks.go_to(start)?;
+            }
+            self.end = Some(end);
         }
     }
+}
+
+/// Two stretches of a BAM file that are closer than this many bytes are read
+/// as one, with what lies between them: a block at most, which is unpacked
+/// sooner than another place is gone to. With two blocks, 2,000 regions
+/// spread over a chromosome took 0.79 s in place of 0.49 s
+/// (`docs/decisions/0006-places.md`).
+const GAP: u64 = 1 << 16;
+
+/// The same when threads of their own unpack. Going elsewhere stops their
+/// reader and starts it again, which costs far more than on one thread. The
+/// 2,000 regions took 0.22 s on sixteen threads with this gap, as long as
+/// the whole file; 0.27 s with a quarter of it and 1.65 s with a sixteenth.
+const GAP_WITH_UNPACKERS: u64 = 1 << 20;
+
+/// Reads the next record of a BAM file, of the parts that are read if not
+/// all of it is. Gives the number of bytes, 0 at the end.
+fn read_bam(
+    reader: &mut bam::io::Reader<Blocks>,
+    parts: Option<&mut Parts>,
+    record: &mut bam::Record,
+) -> io::Result<usize> {
+    if let Some(parts) = parts
+        && !parts.next(reader.get_mut())?
+    {
+        return Ok(0);
+    }
+    reader.read_record(record)
 }
 
 type Input = Box<dyn BufRead + Send>;
@@ -429,10 +540,38 @@ fn header_error(source: io::Error) -> ReadError {
     }
 }
 
+// One of these is kept for an open file, so the room that the largest of
+// them takes is taken once.
+#[allow(clippy::large_enum_variant)]
 enum Format {
     Sam(sam::io::Reader<Input>, sam::Record),
-    Bam(bam::io::Reader<Blocks>, bam::Record),
+    Bam(bam::io::Reader<Blocks>, bam::Record, Option<Parts>),
     Cram(cram::Containers),
+}
+
+/// What became of the index of a file when only the reads of some places
+/// were asked for ([`AlignmentFile::read_only`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexUse {
+    /// There is none to use: the input is a stream or SAM text, or no index
+    /// lies next to it. The whole input is read.
+    NoIndex,
+    /// Only the parts of the file that the index names are read.
+    Used {
+        /// The index.
+        index: PathBuf,
+        /// Whether the index was written before the file was last changed.
+        /// If the file is another since, the index leads to the wrong places
+        /// and reads are missed.
+        older: bool,
+    },
+    /// There is an index and it cannot be used. The whole file is read.
+    NotUsed {
+        /// The index.
+        index: PathBuf,
+        /// Why not; completes "the index ...".
+        why: String,
+    },
 }
 
 /// How a complete input ends.
@@ -504,6 +643,32 @@ impl RawRecords for RawBatch {
         }
     }
 
+    fn place(&self, index: usize) -> Option<Place> {
+        assert!(index < self.len, "record {index} of {}", self.len);
+        match &self.stored {
+            Stored::Nothing => unreachable!("an empty batch has no record to place"),
+            Stored::Sam(lines, header) => {
+                let line = &lines[index];
+                place(
+                    line.flags().map(|flags| Flags(flags.bits())),
+                    id(line.reference_sequence_id(header)),
+                    position(line.alignment_start()),
+                    line.cigar().iter().map(cigar_op),
+                )
+            }
+            Stored::Bam(records) => {
+                let record = &records[index];
+                place(
+                    Ok(Flags(record.flags().bits())),
+                    id(record.reference_sequence_id()),
+                    position(record.alignment_start()),
+                    record.cigar().iter().map(cigar_op),
+                )
+            }
+            Stored::Cram(packed, start) => packed.place(start + index),
+        }
+    }
+
     fn release(&mut self) {
         if matches!(self.stored, Stored::Cram(..)) {
             self.stored = Stored::Nothing;
@@ -567,6 +732,8 @@ pub struct AlignmentFile {
     /// The file the input is read from, if it is one.
     path: Option<PathBuf>,
     end: End,
+    /// How many threads of their own unpack the blocks of BGZF.
+    unpackers: usize,
 }
 
 impl std::fmt::Debug for AlignmentFile {
@@ -623,6 +790,25 @@ where
     let op = op.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let len = u32::try_from(op.len()).map_err(|_| invalid("CIGAR operation too long"))?;
     Ok(CigarOp::new(cigar_kind(op.kind()), len))
+}
+
+/// The place of a record from its fields as they are decoded, or `None` if
+/// one of them cannot be.
+fn place(
+    flags: io::Result<Flags>,
+    reference_id: io::Result<Option<u32>>,
+    position: io::Result<Option<u64>>,
+    cigar: impl Iterator<Item = io::Result<CigarOp>>,
+) -> Option<Place> {
+    let (flags, reference_id, position) = (flags.ok()?, reference_id.ok()?, position.ok()?);
+    let mut span = 0;
+    for op in cigar {
+        let op = op.ok()?;
+        if op.kind.consumes_reference() {
+            span += u64::from(op.len);
+        }
+    }
+    Some(Place::new(flags, reference_id, position, span))
 }
 
 /// Keeps the three tags the engine reads; everything else is skipped.
@@ -804,7 +990,7 @@ impl AlignmentFile {
             if is_bam {
                 let mut reader = bam::io::Reader::from(blocks);
                 let header = reader.read_header().map_err(header_error)?;
-                (Format::Bam(reader, bam::Record::default()), header)
+                (Format::Bam(reader, bam::Record::default(), None), header)
             } else {
                 check_sam_text(blocks.fill_buf().map_err(header_error)?)?;
                 let text: Input = Box::new(blocks);
@@ -849,7 +1035,98 @@ impl AlignmentFile {
             tail,
             path: None,
             end,
+            unpackers,
         })
+    }
+
+    /// Leaves out the parts of the file that hold no read of `selection`,
+    /// if an index next to the file says which they are. To be called before
+    /// the first record is read.
+    ///
+    /// The records that are read then are still not only those of the
+    /// selection, and whoever reads them has to ask it about each. They come
+    /// in the order of the file, each once. Their numbers in a
+    /// [`ReadError`] count from the first record that is read, not from the
+    /// first of the file, and a record that cannot be read in a part that is
+    /// left out is not found.
+    ///
+    /// The index of `reads.bam` is the first of `reads.bam.csi`,
+    /// `reads.csi`, `reads.bam.bai` and `reads.bai` that there is; that of
+    /// `reads.cram` is `reads.cram.crai` or `reads.crai`. An index is taken
+    /// at its word: one that is not that of this file leads to other places
+    /// than those of the reads. Whether it was written before the file was
+    /// last changed is told ([`IndexUse::Used`]).
+    ///
+    /// # Panics
+    ///
+    /// If records were read already.
+    pub fn read_only(&mut self, selection: &Selection) -> IndexUse {
+        assert_eq!(self.number, 0, "records were read already");
+        let Some(path) = self.path.clone() else {
+            return IndexUse::NoIndex;
+        };
+        let cram = match &self.format {
+            Format::Sam(..) => return IndexUse::NoIndex,
+            Format::Bam(..) => false,
+            Format::Cram(_) => true,
+        };
+        let Some((index, kind)) = index::find(&path, cram) else {
+            return IndexUse::NoIndex;
+        };
+        let older = index::is_older(&index, &path);
+        match self.read_parts(&path, &index, kind, selection, None) {
+            Ok(()) => IndexUse::Used { index, older },
+            Err(why) => IndexUse::NotUsed { index, why },
+        }
+    }
+
+    /// Reads the parts of the file that `index` names for `selection` in
+    /// place of the whole of it. An error says why the index cannot be used,
+    /// and nothing is changed then. `gap` is how far apart two stretches of
+    /// a BAM file are read as two, if not as far as is quickest.
+    fn read_parts(
+        &mut self,
+        path: &Path,
+        index: &Path,
+        kind: index::Kind,
+        selection: &Selection,
+        gap: Option<u64>,
+    ) -> Result<(), String> {
+        let open = || File::open(path).map_err(|error| format!("is of no use: {error}"));
+        match &mut self.format {
+            Format::Sam(..) => unreachable!("SAM text has no index"),
+            Format::Bam(reader, _, parts) => {
+                let gap = gap.unwrap_or(if self.unpackers == 0 {
+                    GAP
+                } else {
+                    GAP_WITH_UNPACKERS
+                });
+                let chunks = index::chunks(index, kind, &self.header, selection, gap)?;
+                let file = open()?;
+                let blocks = match NonZero::new(self.unpackers) {
+                    None => Blocks::FileHere(bgzf::io::Reader::new(BufReader::with_capacity(
+                        1 << 16,
+                        file,
+                    ))),
+                    Some(unpackers) => Blocks::FileElsewhere(
+                        bgzf::io::MultithreadedReader::with_worker_count(unpackers, file),
+                    ),
+                };
+                *reader = bam::io::Reader::from(blocks);
+                *parts = Some(Parts {
+                    chunks: chunks.into_iter(),
+                    end: None,
+                });
+            }
+            Format::Cram(containers) => {
+                let length = std::fs::metadata(path)
+                    .map_err(|error| format!("is of no use: {error}"))?
+                    .len();
+                let ranges = index::ranges(index, length, &self.header, selection)?;
+                containers.read_from(Box::new(index::Ranges::new(open()?, ranges)));
+            }
+        }
+        Ok(())
     }
 
     /// Gives the file the reference that its reads were mapped to, before the
@@ -870,7 +1147,10 @@ impl AlignmentFile {
     /// only ones at work.
     pub fn has_unpackers(&self) -> bool {
         match &self.format {
-            Format::Bam(reader, _) => matches!(reader.get_ref(), Blocks::Elsewhere(_)),
+            Format::Bam(reader, ..) => matches!(
+                reader.get_ref(),
+                Blocks::Elsewhere(_) | Blocks::FileElsewhere(_)
+            ),
             Format::Sam(..) | Format::Cram(_) => false,
         }
     }
@@ -946,12 +1226,13 @@ impl RecordSource for AlignmentFile {
                 }
                 Ok(n > 0)
             }),
-            Format::Bam(reader, buffer) => reader.read_record(buffer).and_then(|n| {
-                if n > 0 {
-                    from_bam(buffer, record)?;
-                }
-                Ok(n > 0)
-            }),
+            Format::Bam(reader, buffer, parts) => read_bam(reader, parts.as_mut(), buffer)
+                .and_then(|n| {
+                    if n > 0 {
+                        from_bam(buffer, record)?;
+                    }
+                    Ok(n > 0)
+                }),
             Format::Cram(containers) => {
                 let read = containers.read_record(&self.hts_header, self.number, record);
                 self.number += u64::from(matches!(read, Ok(true)));
@@ -1006,11 +1287,11 @@ impl RecordSource for AlignmentFile {
                     }
                     reader.read_record(&mut lines[raw.len])
                 }
-                (Format::Bam(reader, _), Stored::Bam(records)) => {
+                (Format::Bam(reader, _, parts), Stored::Bam(records)) => {
                     if raw.len == records.len() {
                         records.push(bam::Record::default());
                     }
-                    reader.read_record(&mut records[raw.len])
+                    read_bam(reader, parts.as_mut(), &mut records[raw.len])
                 }
                 _ => unreachable!("the batch was given the format of the input above"),
             };
@@ -1031,6 +1312,210 @@ impl RecordSource for AlignmentFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::selection::Region;
+
+    /// A file of the fixtures for the reads of some places.
+    fn of_regions(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/regions")
+            .join(name)
+    }
+
+    /// Numbers from a fixed sequence.
+    struct Numbers(u64);
+
+    impl Numbers {
+        /// A number below `n`.
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    /// Every record of a file as text, with its place.
+    fn records(file: &mut AlignmentFile) -> Vec<(Place, String)> {
+        let mut record = Record::default();
+        let mut all = Vec::new();
+        while file.read_record(&mut record).expect("a record") {
+            all.push((Place::of(&record), record.to_string()));
+        }
+        all
+    }
+
+    /// Some places of a file that has reads at `places`: regions around
+    /// reads and anywhere, with and without a list of sequences.
+    fn some_places(numbers: &mut Numbers, header: &Header, places: &[Place]) -> Selection {
+        let mut regions = Vec::new();
+        for _ in 0..numbers.below(7) {
+            let length = [0, 1, 1, 10, 300, 20_000, 400_000][numbers.below(7) as usize];
+            let (id, start) = match places[numbers.below(places.len() as u64) as usize] {
+                Place::On {
+                    reference_id,
+                    start,
+                    end,
+                } if numbers.below(10) < 6 => {
+                    // At a read: before it, in it or after it.
+                    let from = [start, end][numbers.below(2) as usize];
+                    (reference_id, (from + numbers.below(40)).saturating_sub(20))
+                }
+                _ => {
+                    let id = numbers.below(header.references.len() as u64) as u32;
+                    (id, numbers.below(header.references[id as usize].length))
+                }
+            };
+            regions.push(Region {
+                name: header.references[id as usize].name.clone(),
+                start,
+                end: start + length,
+            });
+        }
+        let names: Vec<Vec<u8>> = header
+            .references
+            .iter()
+            .filter(|_| numbers.below(3) == 0)
+            .map(|reference| reference.name.clone())
+            .collect();
+        let references = (!names.is_empty() && (regions.is_empty() || numbers.below(4) == 0))
+            .then_some(&names[..]);
+        let regions = (!regions.is_empty()).then_some(&regions[..]);
+        match (references, regions) {
+            (None, None) => {
+                Selection::new(header, Some(&[header.references[2].name.clone()]), None)
+            }
+            _ => Selection::new(header, references, regions),
+        }
+        .expect("a selection")
+    }
+
+    /// For many selections and each kind of index: the parts of the file
+    /// that the index names hold every read of the selection, once and in
+    /// the order of the file. However close two stretches have to be to be
+    /// read as one, and whoever unpacks.
+    #[test]
+    fn the_parts_that_an_index_names_hold_the_reads_of_a_selection() {
+        let mut numbers = Numbers(20_261_219);
+        let (mut read, mut there) = (0, 0);
+        for (name, index, kind) in [
+            ("reads.blocks.bam", "reads.blocks.bam.bai", index::Kind::Bai),
+            ("reads.blocks.bam", "reads.blocks.bam.csi", index::Kind::Csi),
+            ("reads.bam", "reads.bam.bai", index::Kind::Bai),
+            ("reads.cram", "reads.cram.crai", index::Kind::Crai),
+            (
+                "reads.slices.cram",
+                "reads.slices.cram.crai",
+                index::Kind::Crai,
+            ),
+        ] {
+            let (path, index) = (of_regions(name), of_regions(index));
+            let mut whole = AlignmentFile::open(&path).expect("the fixture");
+            let header = whole.header().clone();
+            let all = records(&mut whole);
+            assert!(all.len() > 1000, "{name}");
+            let places: Vec<Place> = all.iter().map(|(place, _)| *place).collect();
+            for round in 0..250 {
+                let selection = some_places(&mut numbers, &header, &places);
+                let expected: Vec<&String> = all
+                    .iter()
+                    .filter(|(place, _)| selection.holds(*place))
+                    .map(|(_, record)| record)
+                    .collect();
+                let gap = [Some(0), Some(1), Some(600), Some(4000), None][round % 5];
+                let unpackers = if round % 10 < 7 { 0 } else { 2 };
+                let mut file = AlignmentFile::open_with(&path, unpackers).expect("the fixture");
+                file.read_parts(&path, &index, kind, &selection, gap)
+                    .expect("the index is used");
+                let parts = records(&mut file);
+                // No record twice, and in the order of the file.
+                let mut left = all.iter();
+                for record in &parts {
+                    assert!(
+                        left.any(|of_all| of_all == record),
+                        "{name}, {index:?}, round {round}: {} is read twice or out of order",
+                        record.1
+                    );
+                }
+                let held: Vec<&String> = parts
+                    .iter()
+                    .filter(|(place, _)| selection.holds(*place))
+                    .map(|(_, record)| record)
+                    .collect();
+                assert_eq!(held, expected, "{name}, {index:?}, round {round}");
+                read += parts.len();
+                there += all.len();
+            }
+        }
+        // And an index is of use: most of the records were not read.
+        assert!(read * 2 < there, "{read} of {there} records read");
+    }
+
+    /// A read is found by its first position and by its last: by a region
+    /// of that one position, and by a region that begins or ends with it.
+    /// That is where one position more or less in what is looked up in an
+    /// index loses a read: at the border of two bins of a BAM index, which
+    /// is every 16,384 positions, and at the ends of a slice of a CRAM file.
+    #[test]
+    fn a_read_is_found_by_its_first_and_by_its_last_position() {
+        for (name, index, kind) in [
+            ("reads.blocks.bam", "reads.blocks.bam.bai", index::Kind::Bai),
+            ("reads.blocks.bam", "reads.blocks.bam.csi", index::Kind::Csi),
+            ("reads.cram", "reads.cram.crai", index::Kind::Crai),
+            (
+                "reads.slices.cram",
+                "reads.slices.cram.crai",
+                index::Kind::Crai,
+            ),
+        ] {
+            let (path, index) = (of_regions(name), of_regions(index));
+            let mut whole = AlignmentFile::open(&path).expect("the fixture");
+            let header = whole.header().clone();
+            let all = records(&mut whole);
+            let (mut at_a_border, mut looked_up) = (0, 0);
+            for (number, (place, record)) in all.iter().enumerate() {
+                let Place::On {
+                    reference_id,
+                    start,
+                    end,
+                } = *place
+                else {
+                    continue;
+                };
+                let near = (start + 2) % 16_384 <= 4 || (end + 2) % 16_384 <= 4;
+                at_a_border += u32::from(near);
+                // In a CRAM file the reads at the ends of a slice are not
+                // known from outside, so every third read is looked up.
+                if !(near || (kind == index::Kind::Crai && number % 3 == 0)) {
+                    continue;
+                }
+                for (from, to) in [
+                    (start, start + 1),
+                    (end - 1, end),
+                    (start.saturating_sub(50), start + 1),
+                    (end - 1, end + 50),
+                ] {
+                    let region = Region {
+                        name: header.references[reference_id as usize].name.clone(),
+                        start: from,
+                        end: to,
+                    };
+                    let selection =
+                        Selection::new(&header, None, Some(&[region])).expect("a selection");
+                    let mut file = AlignmentFile::open(&path).expect("the fixture");
+                    file.read_parts(&path, &index, kind, &selection, Some(0))
+                        .expect("the index is used");
+                    assert!(
+                        records(&mut file).iter().any(|(_, read)| read == record),
+                        "{name}, {index:?}: the positions {from} to {to} do not lead to {record}"
+                    );
+                    looked_up += 1;
+                }
+            }
+            assert!(at_a_border > 60, "{name}: {at_a_border} reads at a border");
+            assert!(looked_up > 100, "{name}: {looked_up} looked up");
+        }
+    }
 
     #[test]
     fn bgzf_is_told_from_other_gzip() {
