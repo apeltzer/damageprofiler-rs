@@ -43,6 +43,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- `damageprofiler-rs.json` has format version 1.0, described by the JSON Schema `schema/damageprofiler-rs-1.0.schema.json`. For all reads and each group it now also holds the numbers of `counts.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`. Arrays of numbers are written on one line. A key added will raise the second number of the version, anything else the first.
 - Both commands take about half the time, and write and say the same. On a BAM file of 2.9 million reads of 100 bases, `profile` takes 1.85 s on one thread where it took 3.97 s, and 0.163 s on sixteen where it took 0.341 s; `legacy` 1.95 s and 0.175 s where it took 3.68 s and 0.343 s. Measured on one machine; [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md) has each step, and the figures for short ancient reads and for CRAM.
 - With more than one thread, the threads are divided between unpacking a BAM file and counting its reads by what its first megabyte of records says, instead of a quarter of them unpacking. Standard input and other streams get a third.
 - `profile` writes a seventh file, `strata.tsv`, also without `--by`; it then has the one row `all`.

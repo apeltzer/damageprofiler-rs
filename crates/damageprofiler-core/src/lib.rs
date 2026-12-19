@@ -27,6 +27,7 @@ pub mod grouping;
 pub mod histogram;
 pub mod java_format;
 pub mod java_hash;
+mod json_layout;
 pub mod legacy;
 pub mod md;
 pub mod pool;
