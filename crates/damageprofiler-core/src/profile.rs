@@ -65,6 +65,7 @@ use serde_json::{Map, Value, json};
 
 use crate::counts::{Counts, End, Symbol};
 use crate::grouping::{By, Stratifier};
+use crate::json_layout;
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
@@ -80,9 +81,10 @@ use crate::view::{AlignmentView, Context, NativeView, WalkError};
 /// Positions counted from each end unless the caller says otherwise.
 pub const DEFAULT_WINDOW: u32 = 25;
 
-/// Version of the layout of `damageprofiler-rs.json`. It stays below 1 and may
-/// change without notice until the schema is published (milestone M3).
-pub const FORMAT_VERSION: &str = "0.1";
+/// Version of the layout of `damageprofiler-rs.json`, described by the schema
+/// `schema/damageprofiler-rs-1.0.schema.json` of the repository. A key added
+/// raises the second number, anything else that changes the first.
+pub const FORMAT_VERSION: &str = "1.0";
 
 pub use crate::grouping::ALL;
 
@@ -576,6 +578,19 @@ fn frequency(
     (covered > 0).then(|| pair(counts, end, position, reference, read) as f64 / covered as f64)
 }
 
+/// The contexts that a reference symbol is counted in, with their names.
+const fn contexts(reference: Symbol) -> &'static [(Context, &'static str)] {
+    if matches!(reference, Symbol::C | Symbol::G) {
+        &[
+            (Context::CpG, "CpG"),
+            (Context::NonCpG, "nonCpG"),
+            (Context::Unknown, "unknown"),
+        ]
+    } else {
+        &[(Context::None, ".")]
+    }
+}
+
 /// The rows of one stratum in `counts.tsv`.
 fn counts_rows(out: &mut String, name: &str, tally: &Tally) {
     let counts = &tally.counts;
@@ -583,18 +598,8 @@ fn counts_rows(out: &mut String, name: &str, tally: &Tally) {
         for (strand, strand_name) in STRANDS {
             for position in 0..counts.window() {
                 for reference in Symbol::ALL {
-                    let contexts: &[(Context, &str)] = if matches!(reference, Symbol::C | Symbol::G)
-                    {
-                        &[
-                            (Context::CpG, "CpG"),
-                            (Context::NonCpG, "nonCpG"),
-                            (Context::Unknown, "unknown"),
-                        ]
-                    } else {
-                        &[(Context::None, ".")]
-                    };
                     for read in Symbol::ALL {
-                        for &(context, context_name) in contexts {
+                        for &(context, context_name) in contexts(reference) {
                             let count = counts
                                 .get_in_context(end, strand, position, reference, read, context);
                             if count > 0 {
@@ -676,6 +681,70 @@ fn curve(counts: &Counts, end: End, reference: Symbol, read: Symbol) -> Value {
         .collect()
 }
 
+/// A histogram as `[value, count]` pairs, smallest value first: the rows of
+/// `lengths.tsv` or `edit_distance.tsv`.
+fn pairs(histogram: impl Iterator<Item = (u32, u64)>) -> Value {
+    histogram
+        .map(|(value, count)| json!([value, count]))
+        .collect()
+}
+
+/// `counts.tsv` in the summary file: one entry for every end, strand,
+/// reference symbol, read symbol and context that was seen at a position of
+/// the window, with its count at every position. In the order of the rows of
+/// the table.
+fn counts_json(counts: &Counts) -> Value {
+    let mut entries = Vec::new();
+    for (end, end_name) in ENDS {
+        for (strand, strand_name) in STRANDS {
+            for reference in Symbol::ALL {
+                for read in Symbol::ALL {
+                    for &(context, context_name) in contexts(reference) {
+                        let along: Vec<u64> = (0..counts.window())
+                            .map(|position| {
+                                counts
+                                    .get_in_context(end, strand, position, reference, read, context)
+                            })
+                            .collect();
+                        if along.iter().any(|&count| count > 0) {
+                            entries.push(json!({
+                                "end": end_name,
+                                "strand": strand_name.to_string(),
+                                "reference": reference.to_char().to_string(),
+                                "read": read.to_char().to_string(),
+                                "context": context_name,
+                                "counts": along,
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Value::Array(entries)
+}
+
+/// `composition.tsv` in the summary file: by end and strand, the number of
+/// each read base at every position of the window.
+fn composition_json(counts: &Counts) -> Value {
+    let mut ends = Map::new();
+    for (end, end_name) in ENDS {
+        let mut strands = Map::new();
+        for (strand, strand_name) in STRANDS {
+            let mut bases = Map::new();
+            for read in READ_BASES {
+                let along: Vec<u64> = (0..counts.window())
+                    .map(|position| counts.read_total(end, strand, position, read))
+                    .collect();
+                bases.insert(read.to_char().to_string(), json!(along));
+            }
+            strands.insert(strand_name.to_string(), Value::Object(bases));
+        }
+        ends.insert(end_name.to_owned(), Value::Object(strands));
+    }
+    Value::Object(ends)
+}
+
 /// The entry of one stratum in the summary file.
 fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
     let all_lengths = || tally.lengths.iter();
@@ -714,6 +783,17 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
     );
     entry.insert("length".to_owned(), length);
     entry.insert("damage".to_owned(), Value::Object(damage));
+    let mut lengths = Map::new();
+    for (strand, strand_name) in STRANDS {
+        lengths.insert(strand_name.to_string(), pairs(tally.lengths(strand).iter()));
+    }
+    entry.insert("lengths".to_owned(), Value::Object(lengths));
+    entry.insert(
+        "edit_distance".to_owned(),
+        pairs(tally.edit_distances.iter()),
+    );
+    entry.insert("counts".to_owned(), counts_json(&tally.counts));
+    entry.insert("composition".to_owned(), composition_json(&tally.counts));
     Value::Object(entry)
 }
 
@@ -818,7 +898,8 @@ impl ProfileReport<'_> {
     }
 
     /// `damageprofiler-rs.json`: what was run, what happened to the reads, and
-    /// a summary of `all` and of every group that the tables hold.
+    /// for `all` and every group that the tables hold, a summary and the
+    /// numbers of the tables. Laid out as [`crate::json_layout`] says.
     fn write_json(&self, out: &mut dyn io::Write) -> io::Result<()> {
         let profile = self.profile;
         let named = |names: &[&str], counts: &[u64]| -> Value {
@@ -876,13 +957,15 @@ impl ProfileReport<'_> {
         });
         // The entries of the strata are written one by one into the place of
         // the empty list, so that many of them never exist at the same time.
-        let text = serde_json::to_string_pretty(&document).expect("a value of strings and numbers");
+        let mut text = String::new();
+        json_layout::write(&mut text, &document, 0, false);
         let (before, after) = text
             .rsplit_once("[]")
             .expect("the list of strata is the last thing in the document");
         out.write_all(before.as_bytes())?;
         out.write_all(b"[")?;
         let mut first = true;
+        let mut entry = String::new();
         self.for_each(|name, stratum, tally| {
             let keys = stratum.map(|stratum| {
                 let map: Map<String, Value> = by
@@ -892,18 +975,11 @@ impl ProfileReport<'_> {
                     .collect();
                 Value::Object(map)
             });
-            let entry = serde_json::to_string_pretty(&stratum_json(name, keys, tally))
-                .expect("a value of strings and numbers");
-            out.write_all(if first { b"\n" } else { b",\n" })?;
+            entry.clear();
+            entry.push_str(if first { "\n    " } else { ",\n    " });
             first = false;
-            for (index, line) in entry.lines().enumerate() {
-                if index > 0 {
-                    out.write_all(b"\n")?;
-                }
-                out.write_all(b"    ")?;
-                out.write_all(line.as_bytes())?;
-            }
-            Ok(())
+            json_layout::write(&mut entry, &stratum_json(name, keys, tally), 4, true);
+            out.write_all(entry.as_bytes())
         })?;
         out.write_all(b"\n  ]")?;
         out.write_all(after.as_bytes())?;

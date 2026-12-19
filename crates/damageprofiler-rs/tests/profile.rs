@@ -637,7 +637,15 @@ fn reads_without_md_tags() {
     ] {
         assert_eq!(from_reference.text(file), from_md.text(file), "{file}");
     }
-    assert_eq!(from_reference.json()["strata"], from_md.json()["strata"]);
+    // The summary file holds `counts.tsv` too, which is compared below.
+    let without_counts = |run: &Run| -> Value {
+        let mut strata = run.json()["strata"].clone();
+        for stratum in strata.as_array_mut().expect("strata") {
+            stratum.as_object_mut().expect("a stratum").remove("counts");
+        }
+        strata
+    };
+    assert_eq!(without_counts(&from_reference), without_counts(&from_md));
 
     // The counts are the same once the context is left aside. The context is
     // not: an MD tag says nothing about the bases next to the alignment, so a
@@ -803,7 +811,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "0.1");
+    assert_eq!(json["format_version"], "1.0");
     assert!(
         json["input"]
             .as_str()

@@ -26,3 +26,5 @@ assert_cmd = "2.2.2"
 predicates = "3.1.4"
 # float_roundtrip: without it serde_json may read a number one unit in the last place off.
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+# Checks the summary file against its published schema; no fetching over the network.
+jsonschema = { version = "0.66.1", default-features = false }

@@ -9,7 +9,7 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 
 
 writes seven files into the output directory. This page says what is in them.
 
-The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay; the summary file `damageprofiler-rs.json` has format version 0.1 and may change until its schema is published.
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.0, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
 ## Which reads are counted
 
@@ -219,6 +219,8 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 
 ## `damageprofiler-rs.json`
 
+What was run, what happened to the reads, and for all reads and each group a summary and the numbers of `counts.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`. A program that reads this file needs no table.
+
 | Key | Content |
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
@@ -236,6 +238,18 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 | `strata[].keys` | For a group, its value for each key, written as in the name. `all` has no such entry |
 | `strata[].length` | `mean`, `median`, `std_dev` (with n − 1 in the denominator; 0 for one read), `min`, `max` of the molecule lengths; `null` without reads |
 | `strata[].damage` | For `5p` and `3p`, the curves `C>T` and `G>A` of `frequencies.tsv` as arrays, position 1 first; `null` where the table has `NA` |
+| `strata[].lengths` | `lengths.tsv`: for the strands `+` and `-`, `[length, count]` pairs, shortest first |
+| `strata[].edit_distance` | `edit_distance.tsv`: `[edit distance, count]` pairs, smallest first |
+| `strata[].counts` | `counts.tsv`: one entry for every `end`, `strand`, `reference`, `read` and `context` that was seen at a position of the window, with `counts`, its count at each position, position 1 first. The entries are ordered by end, strand, reference, read and context, as the rows of the table are at each position |
+| `strata[].composition` | `composition.tsv`: for `5p` and `3p` and the strands `+` and `-`, the number of each read base `A`, `C`, `G`, `T` and `N` at each position |
+
+The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
+
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.0.schema.json`](../schema/damageprofiler-rs-1.0.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.0.schema.json. The schema refuses every key that it does not describe.
+
+**Versions.** `format_version` says which layout a file has. A key added raises the second number, and a program written for the first can pass over keys it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`. A file of 1.1 would not fit the schema of 1.0, which refuses its new key.
+
+**Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
 
 ## Exit codes
 
