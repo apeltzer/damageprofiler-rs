@@ -58,6 +58,10 @@ Nothing is stored as expected output; the Java tool runs every time. A run that 
 
 The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the pinned tools or the datasets.
 
+## Benchmark
+
+`cargo xtask bench` times this tool and DamageProfiler 1.1 on two files with hyperfine and compares the result with the last record in `benchmarks/small-history.tsv`. Run `cargo xtask bench --check` before a change to the reading or counting code is merged, and `cargo xtask bench --record` after it, from a clean working tree. [benchmarks/README.md](benchmarks/README.md) says what is measured and how to read it.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).
