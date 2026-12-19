@@ -877,7 +877,7 @@ pub fn run(options: &Options) -> Result<()> {
         if original_id.is_none() {
             writeln!(
                 latest,
-                "\nThe original tool was left out of this record (`--without-original`), so there is nothing to set this tool's times against."
+                "\nThe original tool was left out of this record (`--without-original`): there is nothing to set this tool's times against, and the output of `legacy` was not compared with the original's in this run."
             )?;
         }
         if !time_peaks.is_empty() {
