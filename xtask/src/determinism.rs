@@ -1,0 +1,367 @@
+//! `cargo xtask determinism`: what the program writes and says, as checksums,
+//! to compare between platforms.
+//!
+//! Every output has to be the same on every platform, byte for byte
+//! (`docs/decisions/0008-determinism.md`). This runs both commands of the
+//! release build on every alignment file of the fixtures, without a reference
+//! and with each FASTA file there, and on generated reads with the options that
+//! change what is counted. It writes one line for every file of every output
+//! folder, for the messages and for the exit code, with the SHA-256 of what
+//! was written. CI runs it on each platform and compares the lists; a list made
+//! on one machine can be compared with one from another with `diff`.
+//!
+//! Paths are relative and the folders numbered, so that nothing in the output
+//! depends on where the repository lies.
+
+#[path = "../../crates/damageprofiler-core/tests/common/many_reads.rs"]
+mod many_reads;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
+
+use crate::{differential, golden};
+
+/// What `cargo xtask determinism` is asked for.
+pub struct Options {
+    /// The program to run; built with `cargo build --release` if not given.
+    pub binary: Option<PathBuf>,
+    /// Where the list goes.
+    pub out: PathBuf,
+    /// Also the runs of `tests/differential/runs.toml` on real data, as far as
+    /// their inputs are there.
+    pub real: bool,
+}
+
+/// One start of the program.
+struct Run {
+    /// What it is, for the list.
+    name: String,
+    /// Its arguments, without `-o`.
+    args: Vec<String>,
+    /// The directory it is started in, from which its paths are relative.
+    directory: PathBuf,
+}
+
+/// Fewer runs than this means that the fixtures were not found.
+const LEAST_RUNS: usize = 500;
+
+/// Where the program writes, below the working directory of a run: the
+/// repository, or for the runs on real data their own directory.
+const OUT: &str = "target/determinism/out";
+const OUT_REAL: &str = "out";
+
+/// The alignment files of the fixtures, relative to the repository.
+fn fixture_inputs(root: &Path) -> Result<Vec<String>> {
+    let mut inputs = Vec::new();
+    for directory in [
+        "tests/fixtures",
+        "tests/fixtures/bam",
+        "tests/fixtures/cram",
+        "tests/fixtures/regions",
+    ] {
+        for entry in fs::read_dir(root.join(directory)).with_context(|| directory.to_owned())? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if [".sam", ".sam.gz", ".bam", ".cram"]
+                .iter()
+                .any(|end| name.ends_with(end))
+            {
+                inputs.push(format!("{directory}/{name}"));
+            }
+        }
+    }
+    inputs.sort();
+    Ok(inputs)
+}
+
+/// The FASTA files of the fixtures, relative to the repository.
+fn fixture_references(root: &Path) -> Result<Vec<String>> {
+    let mut references: Vec<String> = fs::read_dir(root.join("tests/fixtures"))?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|name| name.ends_with(".fa"))
+        .map(|name| format!("tests/fixtures/{name}"))
+        .collect();
+    references.sort();
+    Ok(references)
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|&arg| arg.to_owned()).collect()
+}
+
+/// Every fixture through both commands, without a reference and with each.
+fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    let references = fixture_references(root)?;
+    for input in fixture_inputs(root)? {
+        for reference in std::iter::once(None).chain(references.iter().map(Some)) {
+            for command in ["profile", "legacy"] {
+                let mut args = strings(&[command, "-i", &input]);
+                if let Some(reference) = reference {
+                    args.extend(strings(&["-r", reference]));
+                }
+                runs.push(Run {
+                    name: args.join(" "),
+                    args,
+                    directory: root.to_path_buf(),
+                });
+            }
+        }
+    }
+    let regions = "tests/fixtures/regions";
+    for bed in [
+        "at_the_edge.bed",
+        "edges.bed",
+        "scattered.bed",
+        "sites.bed",
+        "wide.bed",
+    ] {
+        for input in ["reads.bam", "reads.cram", "reads.sam.gz"] {
+            // Written with their MD tags, so no reference is needed.
+            let args = strings(&[
+                "profile",
+                "-i",
+                &format!("{regions}/{input}"),
+                "--regions",
+                &format!("{regions}/{bed}"),
+            ]);
+            runs.push(Run {
+                name: args.join(" "),
+                args,
+                directory: root.to_path_buf(),
+            });
+        }
+    }
+    Ok(runs)
+}
+
+/// Generated reads, with the options that change what is counted and with
+/// several threads.
+fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
+    let file = work.join("many.sam");
+    fs::write(&file, many_reads::sam(&many_reads::records(20_000)))?;
+    let input = "target/determinism/many.sam";
+    let mut runs = Vec::new();
+    for options in [
+        &["profile"][..],
+        &["profile", "--threads", "4"],
+        &["profile", "--window", "7"],
+        &["profile", "--window", "300"],
+        &["profile", "--by", "reference"],
+        &[
+            "profile",
+            "--subsample",
+            "0.3",
+            "--seed",
+            "2",
+            "--max-reads",
+            "1500",
+        ],
+        &["legacy"],
+        &["legacy", "--threads", "4"],
+        &["legacy", "--compat", "fixed"],
+        &["legacy", "-s", "chrB,chrA", "-only_merged"],
+        &["legacy", "-t", "30"],
+    ] {
+        let mut args = strings(options);
+        args.extend(strings(&["-i", input]));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    }
+    Ok(runs)
+}
+
+/// The runs on real data of the differential suite whose inputs are there:
+/// `legacy` with the arguments of the run, and `profile` with its input and
+/// reference. They are started where `cargo xtask differential` left its
+/// derived files.
+fn real_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
+    let directory = work.join("real");
+    fs::create_dir_all(&directory)?;
+    let data = root.join("data/cache/datasets");
+    let derived = root.join("target/differential/derived");
+    for (name, target) in [("data", &data), ("derived", &derived)] {
+        let link = directory.join(name);
+        if fs::symlink_metadata(&link).is_err() {
+            differential::link(target, &link)?;
+        }
+    }
+    let mut runs = Vec::new();
+    let mut missing = 0;
+    for (name, args) in differential::runs(root)? {
+        let there = args
+            .iter()
+            .filter(|arg| arg.starts_with("data/") || arg.starts_with("derived/"))
+            .all(|path| directory.join(path).exists());
+        if !there {
+            missing += 1;
+            continue;
+        }
+        let mut legacy = strings(&["legacy"]);
+        legacy.extend(args.iter().cloned());
+        runs.push(Run {
+            name: format!("{name}: {}", legacy.join(" ")),
+            args: legacy,
+            directory: directory.clone(),
+        });
+        let mut profile = strings(&["profile"]);
+        for pair in args.windows(2) {
+            if pair[0] == "-i" || pair[0] == "-r" {
+                profile.extend(pair.iter().cloned());
+            }
+        }
+        runs.push(Run {
+            name: format!("{name}: {}", profile.join(" ")),
+            args: profile,
+            directory: directory.clone(),
+        });
+    }
+    if missing > 0 {
+        eprintln!(
+            "{missing} runs on real data left out: their inputs are not there \
+             (`cargo xtask data fetch` and `cargo xtask differential` make them)"
+        );
+    }
+    Ok(runs)
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    golden::hex(&Sha256::digest(bytes))
+}
+
+/// Every file below `directory`, by its path from there with `/` between the
+/// parts, and its checksum.
+fn checksums(directory: &Path) -> Result<BTreeMap<String, String>> {
+    let mut files = BTreeMap::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&next) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let name = path
+                    .strip_prefix(directory)?
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                files.insert(name, sha256(&fs::read(&path)?));
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Runs one, and gives its lines of the list.
+fn execute(binary: &Path, number: usize, run: &Run) -> Result<Vec<String>> {
+    let base = if run.directory.ends_with("real") {
+        OUT_REAL
+    } else {
+        OUT
+    };
+    let out = format!("{base}/{number:04}");
+    let folder = run.directory.join(&out);
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
+    let output = Command::new(binary)
+        .current_dir(&run.directory)
+        .args(&run.args)
+        .args(["-o", &out])
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| format!("starting {}", binary.display()))?;
+    // Kept next to the folder, to see what differs when the checksums do.
+    let messages = run.directory.join(base).join(format!("{number:04}.stderr"));
+    fs::create_dir_all(run.directory.join(base))?;
+    fs::write(messages, &output.stderr)?;
+    let mut lines = vec![
+        format!(
+            "{}\texit\t{}",
+            run.name,
+            output
+                .status
+                .code()
+                .map_or("signal".to_owned(), |code| code.to_string())
+        ),
+        format!("{}\tstdout\t{}", run.name, sha256(&output.stdout)),
+        format!("{}\tstderr\t{}", run.name, sha256(&output.stderr)),
+    ];
+    for (file, checksum) in checksums(&folder)? {
+        lines.push(format!("{}\tfile {file}\t{checksum}", run.name));
+    }
+    Ok(lines)
+}
+
+pub fn run(options: &Options) -> Result<()> {
+    let root = golden::repo_root()?;
+    let binary = match &options.binary {
+        Some(binary) => {
+            fs::canonicalize(binary).with_context(|| format!("the program {}", binary.display()))?
+        }
+        None => {
+            let status = Command::new(env!("CARGO"))
+                .current_dir(&root)
+                .args(["build", "--release", "--package", "damageprofiler-rs"])
+                .status()
+                .context("building damageprofiler-rs")?;
+            ensure!(status.success(), "building damageprofiler-rs failed");
+            root.join("target/release")
+                .join(format!("damageprofiler-rs{}", std::env::consts::EXE_SUFFIX))
+        }
+    };
+    let work = root.join("target/determinism");
+    for old in [work.join("out"), work.join("real").join(OUT_REAL)] {
+        if old.exists() {
+            fs::remove_dir_all(old)?;
+        }
+    }
+    fs::create_dir_all(&work)?;
+
+    let mut runs = fixture_runs(&root)?;
+    runs.extend(generated_runs(&root, &work)?);
+    ensure!(
+        runs.len() >= LEAST_RUNS,
+        "only {} runs: are the fixtures there?",
+        runs.len()
+    );
+    if options.real {
+        runs.extend(real_runs(&root, &work)?);
+    }
+
+    let mut lines = vec![
+        "# Written by `cargo xtask determinism`: run, what, and the exit code or the SHA-256 of the bytes"
+            .to_owned(),
+    ];
+    let mut files = 0;
+    for (number, run) in runs.iter().enumerate() {
+        let more = execute(&binary, number, run).with_context(|| run.name.clone())?;
+        files += more.len() - 3;
+        lines.extend(more);
+    }
+    let mut text = lines.join("\n");
+    text.push('\n');
+    if let Some(parent) = options.out.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&options.out, text).with_context(|| options.out.display().to_string())?;
+    println!(
+        "{} runs, {files} files; the list is in {}",
+        runs.len(),
+        options.out.display()
+    );
+    Ok(())
+}

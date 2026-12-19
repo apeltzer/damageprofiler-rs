@@ -419,13 +419,13 @@ impl Work {
 }
 
 #[cfg(unix)]
-fn link(target: &Path, link: &Path) -> Result<()> {
+pub(crate) fn link(target: &Path, link: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target, link)
         .with_context(|| format!("linking {} to {}", link.display(), target.display()))
 }
 
 #[cfg(not(unix))]
-fn link(_target: &Path, _link: &Path) -> Result<()> {
+pub(crate) fn link(_target: &Path, _link: &Path) -> Result<()> {
     bail!("the differential runs need a system with symbolic links and Docker")
 }
 
@@ -918,6 +918,20 @@ fn record(
 
 /// Runs the comparisons whose name contains `filter`. With `write_record`, all
 /// of them, and the validation record is replaced when they pass.
+/// The name and the arguments of every run of the plan, for other tasks that
+/// run this tool on the same data.
+pub(crate) fn runs(root: &Path) -> Result<Vec<(String, Vec<String>)>> {
+    let plan: Plan = toml::from_str(
+        &fs::read_to_string(root.join(PLAN)).with_context(|| format!("reading {PLAN}"))?,
+    )
+    .with_context(|| format!("parsing {PLAN}"))?;
+    Ok(plan
+        .run
+        .into_iter()
+        .map(|run| (run.name, run.args))
+        .collect())
+}
+
 pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     ensure!(
         !(write_record && filter.is_some()),

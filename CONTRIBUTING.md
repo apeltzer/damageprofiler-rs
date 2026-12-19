@@ -85,6 +85,21 @@ The benchmarks are in `benches/benches/kernels.rs`: walking an alignment and cou
 
 A change made for speed has to leave every file as it was. Compare the output folders of the build before and after on real data, for both commands and more than one number of threads, and say in the pull request what was compared and what was measured. [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md) has the figures that later ones are held against.
 
+## The same output on every platform
+
+Every file the program writes has to be the same, byte for byte, on Linux and macOS, on x86_64 and aarch64. `cargo xtask determinism` runs the release build on every fixture and on generated reads and lists a SHA-256 of every file, message and exit code. CI makes the list on Linux x86_64, Linux aarch64 and macOS arm64 for every pull request and compares them.
+
+```sh
+cargo xtask determinism                                      # 914 runs, a few seconds after the build
+cargo xtask determinism --real --out arm64.tsv               # and the runs on downloaded real data
+cargo xtask determinism --binary path/to/damageprofiler-rs --out other.tsv   # another build
+diff arm64.tsv other.tsv
+```
+
+On a Mac with Apple silicon, an x86_64 build runs under Rosetta 2: `rustup target add x86_64-apple-darwin`, then `cargo build --release -p damageprofiler-rs --target x86_64-apple-darwin`, and give `target/x86_64-apple-darwin/release/damageprofiler-rs` to `--binary`. When the lists differ, the output folders and messages are in `target/determinism/out`, and those of the runs on real data in `target/determinism/real/out`, numbered in the order of the list. CI keeps them for seven days with each list.
+
+Floating-point methods whose precision Rust leaves open, such as `powi`, `exp` and `ln`, are refused by clippy (`clippy.toml`). Code that needs one has to bring a version whose result is the same everywhere and show it with this test; [docs/decisions/0008-determinism.md](docs/decisions/0008-determinism.md) says why.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).

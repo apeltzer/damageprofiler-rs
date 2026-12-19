@@ -93,7 +93,10 @@ fn std_dev(histogram: &Histogram, reads: u64, sum: u128, mean: f64) -> f64 {
         None => {
             let squares: f64 = histogram
                 .iter()
-                .map(|(value, count)| (f64::from(value) - mean).powi(2) * count as f64)
+                .map(|(value, count)| {
+                    let distance = f64::from(value) - mean;
+                    distance * distance * count as f64
+                })
                 .sum();
             squares / (reads - 1) as f64
         }
@@ -574,7 +577,10 @@ mod tests {
     fn plain(values: &[u32]) -> (f64, f64, f64) {
         let n = values.len() as f64;
         let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / n;
-        let squares: f64 = values.iter().map(|&v| (f64::from(v) - mean).powi(2)).sum();
+        let squares: f64 = values
+            .iter()
+            .map(|&v| (f64::from(v) - mean) * (f64::from(v) - mean))
+            .sum();
         let mut sorted = values.to_vec();
         sorted.sort_unstable();
         let middle = sorted.len() / 2;

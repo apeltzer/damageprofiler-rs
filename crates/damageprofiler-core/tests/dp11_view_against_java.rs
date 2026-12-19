@@ -541,7 +541,7 @@ fn exact_statistics_are_those_of_the_reads() {
     values.sort_by(f64::total_cmp);
     let n = values.len() as f64;
     let mean = values.iter().sum::<f64>() / n;
-    let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    let variance = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0);
     let median = (values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0;
     assert_eq!(exact.reads, values.len() as u64);
     assert!((exact.mean - mean).abs() < 1e-12, "{} {mean}", exact.mean);

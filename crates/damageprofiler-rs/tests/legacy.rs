@@ -472,7 +472,8 @@ fn compat_fixed() {
         lengths.sort_by(f64::total_cmp);
         let n = lengths.len();
         let mean = lengths.iter().sum::<f64>() / n as f64;
-        let variance = lengths.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0);
+        let variance =
+            lengths.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / (n as f64 - 1.0);
         let median = f64::midpoint(lengths[(n - 1) / 2], lengths[n / 2]);
         for (key, expected) in [
             ("mean_readlength", mean),

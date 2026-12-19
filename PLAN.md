@@ -374,6 +374,8 @@ Reference tools run only in containers pinned by digest; none of them is a build
 
 As built with M2-01, the thread half of the last row is tested at three levels. The pool has unit tests of its own for the order of batches and for which error wins. In the library, both commands' counting runs on every fixture with every reference file, on 20,000 generated reads as BAM and SAM, and on that file cut off and damaged, with 1, 2, 3 and 16 threads and batches from one record up; everything returned has to be equal, the error included. The binary is run with 1, 2 and 16 threads and its files, messages and exit code compared. `cargo xtask differential` repeats each of its runs on real data with eight threads.
 
+As built with M2-08, the platform half is tested by `cargo xtask determinism`. The release build runs both commands 914 times, on every fixture with and without each reference file and on generated reads with the options that change what is counted, and lists a SHA-256 of every file, message and exit code. CI makes the list on Linux x86_64, Linux aarch64 and macOS arm64 for every pull request and fails if they differ. Floating-point methods whose precision Rust leaves open, such as `powi`, `exp` and `ln`, are refused by clippy; an issue that needs one has to show that its numbers are the same everywhere. The record is [docs/decisions/0008-determinism.md](docs/decisions/0008-determinism.md).
+
 ### Golden files and provenance
 
 `xtask golden` runs each original tool in its pinned container and writes the output next to a manifest: tool version, container digest, exact command line, dataset checksum, date. Small goldens are committed. A scheduled CI job regenerates them and fails on drift. AI-generated expectations are never used as goldens; expected values always come from running the original.
@@ -409,6 +411,8 @@ The differential suite therefore goes well beyond what any of the originals test
 Every pull request: format, clippy with warnings as errors, nextest on Linux x86_64, Linux aarch64 and macOS arm64, small goldens, `cargo-deny`, coverage. Nightly: differential tests on medium data and a small benchmark with a regression threshold. Large data and the full benchmark run on demand.
 
 As built with M1-11: the nightly workflow is `.github/workflows/originals.yml`. It runs `cargo xtask golden --check`, which shows that the recorded output is still what the pinned containers produce, and `cargo xtask differential`, the runs on the medium data. It also runs on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets. The benchmark joins it with M1-12.
+
+As built with M2-08: every pull request also compares the output of the release build on Linux x86_64, Linux aarch64 and macOS arm64 (`cargo xtask determinism`).
 
 ## 11. Benchmark strategy
 
@@ -515,7 +519,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [x] M2-06 Region and reference restriction, using the index when present
 - [x] M2-07 Profiling and optimisation; criterion micro-benchmarks. Candidate from M1-05: the `dp-1.1` summary statistics repeat one floating-point addition per read, four times over; runs of equal terms can be stepped through without changing a bit
-- [ ] M2-08 aarch64 build and determinism test across architectures
+- [x] M2-08 aarch64 build and determinism test across architectures
 
 ### M3: plots, report, JSON
 

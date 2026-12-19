@@ -1,10 +1,12 @@
 //! Developer tasks for damageprofiler-rs, run as `cargo xtask <task>`.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 mod data;
+mod determinism;
 mod differential;
 mod golden;
 mod scale;
@@ -51,6 +53,18 @@ enum Task {
     Data {
         #[command(subcommand)]
         action: DataAction,
+    },
+    /// Run both commands on every fixture and on generated reads, and list a checksum of everything they write
+    Determinism {
+        /// The program to run; without it, the release build of this repository
+        #[arg(long)]
+        binary: Option<PathBuf>,
+        /// Where the list goes
+        #[arg(long, default_value = "target/determinism/checksums.tsv")]
+        out: PathBuf,
+        /// Also the runs on real data of `tests/differential/runs.toml` whose inputs are there
+        #[arg(long)]
+        real: bool,
     },
     /// Run the benchmark manifest
     Bench,
@@ -108,6 +122,13 @@ fn main() -> ExitCode {
             DataAction::Check => data::Action::Check,
             DataAction::Fetch { large, ids } => data::Action::Fetch { large, ids },
         })),
+        Task::Determinism { binary, out, real } => {
+            report(determinism::run(&determinism::Options {
+                binary,
+                out,
+                real,
+            }))
+        }
         Task::Bench => unimplemented("bench", "M7-02"),
         Task::Docs => unimplemented("docs", "M8-02"),
     }
