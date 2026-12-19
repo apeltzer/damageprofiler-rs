@@ -382,6 +382,9 @@ fn fetch_file(dir: &Path, file: &DataFile) -> Result<()> {
     let part = dir.join(format!("{}.part", file.name));
     println!("  fetching {} ({})", file.name, human_size(file.bytes));
     // `--continue-at -` resumes an interrupted download of the same file.
+    // `--retry` alone tries again after a timeout or a busy server, and not
+    // when the connection is cut in the middle of a file, which is how a
+    // download from ENA failed on a CI runner (curl error 56).
     let status = Command::new("curl")
         .args([
             "--fail",
@@ -390,6 +393,7 @@ fn fetch_file(dir: &Path, file: &DataFile) -> Result<()> {
             "--show-error",
             "--retry",
             "5",
+            "--retry-all-errors",
             "--continue-at",
             "-",
         ])
