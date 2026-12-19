@@ -319,14 +319,18 @@ fn report(group: &LegacyCounts, directory: &Path) {
         group.tally.reads,
         directory.display()
     );
-    let recomputed = group.recomputed.len() - group.skipped.len();
+    let recomputed = group.recomputed - group.skipped;
     if recomputed > 0 {
         eprintln!(
             "  {recomputed} with an MD tag that does not fit the read; the reference was used instead"
         );
     }
-    for read in &group.skipped {
+    for read in &group.skipped_examples {
         eprintln!("  skipped, no usable reference bases: {read}");
+    }
+    let unnamed = group.skipped - group.skipped_examples.len() as u64;
+    if unnamed > 0 {
+        eprintln!("  ... and {unnamed} more skipped for the same reason");
     }
     if group.tally.reads == 0 {
         // With a list of names the Java tool leaves out a name without reads

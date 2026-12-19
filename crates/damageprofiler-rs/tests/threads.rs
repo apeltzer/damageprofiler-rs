@@ -226,6 +226,48 @@ fn skipped_reads_and_errors_are_reported_the_same() {
     assert!(legacy.stderr.contains("read100:"), "{}", legacy.stderr);
     assert!(legacy.files.is_empty());
 
+    // Reads without usable reference bases: `legacy` skips them, counts them
+    // all and names the first ten.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let fixture = fs::read_to_string(fixtures.join("no_md_all_skipped.sam")).expect("a fixture");
+    let mut text = String::new();
+    for line in fixture.lines().filter(|line| line.starts_with('@')) {
+        text.push_str(line);
+        text.push('\n');
+    }
+    let mut names = Vec::new();
+    for copy in 0..700 {
+        for read in fixture.lines().filter(|line| !line.starts_with('@')) {
+            let name = format!("{}_{copy}", read.split('\t').next().expect("a name"));
+            text.push_str(&many_reads::with_field(read, 0, &name));
+            text.push('\n');
+            names.push(name);
+        }
+    }
+    fs::write(directory.join("skipped.sam"), text).expect("file written");
+    let reference = fixtures.join("masked.fa");
+    let reference = reference.to_str().expect("a path in UTF-8");
+    let skipped = same_for_all(
+        &directory,
+        "legacy",
+        &["-i", "skipped.sam", "-r", reference],
+        None,
+    );
+    assert_eq!(skipped.code, Some(0), "{}", skipped.stderr);
+    let listed: Vec<&str> = skipped
+        .stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("  skipped, no usable reference bases: "))
+        .collect();
+    assert_eq!(listed, names[..10]);
+    assert!(
+        skipped
+            .stderr
+            .contains(&format!("... and {} more skipped", names.len() - 10)),
+        "{}",
+        skipped.stderr
+    );
+
     // A line that is no record, far into the file and without a line feed at
     // the end of the file: the error names the record, and the warning about
     // the end of the file comes for any number of threads.

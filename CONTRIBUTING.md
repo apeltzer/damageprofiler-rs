@@ -58,6 +58,19 @@ Nothing is stored as expected output; the Java tool runs every time. A run that 
 
 The workflow `.github/workflows/originals.yml` runs this and `cargo xtask golden --check` every night, and on pull requests that change the harness, the runs, the golden cases or their inputs, the pinned tools or the datasets.
 
+## More than 2^31 records
+
+`cargo xtask scale` gives `profile`, `legacy --compat fixed` and `legacy` the records of `jk2067` 17,141 times over, as one BAM stream on standard input: 2,147,510,185 records, more than a signed 32-bit integer counts. Every count in the output has to be that many times the count for a single copy, every frequency has to be the same, and peak memory must not grow. Nothing of that size is written to disk, and the Java tool is not run.
+
+```sh
+cargo xtask data fetch jk2067               # once
+cargo xtask scale --threads 16              # three runs of a few minutes each
+cargo xtask scale --copies 200              # a short trial; --copies is not accepted with --record
+cargo xtask scale --threads 16 --record     # and write tests/scale/record.md
+```
+
+The run takes too long for every pull request. `crates/damageprofiler-core/tests/counts_beyond_two_to_the_31.rs` is the part that runs with the tests: it multiplies the counters of a small input and checks the files written from them. Run `cargo xtask scale` after a change to the counters, to how records are read or handed to threads, or to how the files are written, and commit the record.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).
