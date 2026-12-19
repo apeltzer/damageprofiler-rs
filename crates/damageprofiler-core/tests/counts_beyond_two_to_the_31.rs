@@ -152,6 +152,7 @@ fn the_tables_of_profile() {
         version: "test",
         min_reads_per_stratum: 1,
         sampling: damageprofiler_core::sampling::Sampling::ALL,
+        selection: None,
     };
     let (single_report, many_report) = (report(&single), report(&many));
     for (name, counts) in [

@@ -1,0 +1,11 @@
+# name, start from 0, end
+track name=edges
+chrA	999950	1000050	first	0	+
+chrA	1000050	1000060
+chrA	999990	1000000
+chrA	16383	16384
+chrB	0	1
+chrC	0	40000
+chrD	0	300
+chrZ	5	500
+chrA	3000000	3000000

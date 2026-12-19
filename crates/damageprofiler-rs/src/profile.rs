@@ -3,24 +3,29 @@
 //! One pass over the input with the native position convention, then the
 //! tables and the summary file of [`damageprofiler_core::profile`]. With
 //! `--by` the reads are also counted per reference sequence, sample, library
-//! or read group, in the same pass. `--subsample` and `--max-reads` count
+//! or read group, in the same pass. `--references` and `--regions` take the
+//! reads of some places only, and `--subsample` and `--max-reads` count
 //! fewer reads than the input has. Plots, the report, filters and the formats
 //! of the other tools follow in later milestones; an option that does not
 //! exist yet is an error, not ignored.
 
 use std::fs;
+use std::io::BufReader;
 use std::num::NonZero;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
-    self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport, SkipReason,
+    self, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, Profile, ProfileError, ProfileReport,
+    SelectionReport, SkipReason,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
+use damageprofiler_core::selection::{self, NotInHeader, Selection, SelectionError};
+use damageprofiler_core::source::{Header, IndexUse, RecordSource as _};
 
 use crate::input::{self, Failure};
 
@@ -55,6 +60,25 @@ pub struct Options {
     /// are still counted and listed in strata.tsv
     #[arg(long, value_name = "N", default_value_t = 1)]
     min_reads_per_stratum: u64,
+
+    /// Count only the reads on these reference sequences: their names,
+    /// separated by commas
+    #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+    references: Option<Vec<String>>,
+
+    /// Count only the reads on the reference sequences named in this file,
+    /// one name on a line
+    #[arg(long, value_name = "FILE", conflicts_with = "references")]
+    references_file: Option<PathBuf>,
+
+    /// Count only the reads that overlap a region of this BED file
+    #[arg(long, value_name = "BED")]
+    regions: Option<PathBuf>,
+
+    /// Read the whole input also when --references or --regions is given and
+    /// the input has an index. The counts are the same; a run takes longer
+    #[arg(long)]
+    no_index: bool,
 
     /// Count only a random share of the reads, a fraction above 0 and at most 1.
     /// Reads are chosen by their names and --seed, the two reads of a pair
@@ -98,9 +122,129 @@ impl Options {
     }
 }
 
-/// Counts and writes; gives the counts and the number of groups that the
-/// tables hold. An error is a message for the user.
-fn run(options: &Options) -> Result<(Profile, usize), Failure> {
+/// Opens a file that an option names.
+fn open_listed(path: &Path, option: &str) -> Result<BufReader<fs::File>, Failure> {
+    fs::File::open(path).map(BufReader::new).map_err(|error| {
+        Failure::input(format!(
+            "cannot read {} (--{option}): {error}",
+            path.display()
+        ))
+    })
+}
+
+/// Says which names of a list the input does not have. `where_from` is how
+/// the names were given, as it follows "name" or "names".
+fn warn_of_unknown(unknown: &NotInHeader, where_from: &str) {
+    if unknown.names == 0 {
+        return;
+    }
+    let more = unknown.names - unknown.examples.len();
+    let one = unknown.names == 1;
+    eprintln!(
+        "warning: {} {} {where_from} {} of the input and {} no reads: {}{}",
+        unknown.names,
+        if one { "name" } else { "names" },
+        if one {
+            "is not a reference sequence"
+        } else {
+            "are not reference sequences"
+        },
+        if one { "chooses" } else { "choose" },
+        unknown.examples.join(", "),
+        if more > 0 {
+            format!(", and {more} more")
+        } else {
+            String::new()
+        }
+    );
+}
+
+impl Options {
+    /// The places whose reads are counted, if the options name any.
+    fn selection(&self, header: &Header) -> Result<Option<Selection>, Failure> {
+        let failed = |path: &Path, option: &str, error: &SelectionError| {
+            Failure::input(format!("{} (--{option}): {error}", path.display()))
+        };
+        let references = match (&self.references, &self.references_file) {
+            (Some(names), _) => Some(
+                names
+                    .iter()
+                    .map(|name| name.trim().as_bytes().to_vec())
+                    .filter(|name| !name.is_empty())
+                    .collect::<Vec<_>>(),
+            ),
+            (None, Some(path)) => Some(
+                selection::read_names(open_listed(path, "references-file")?)
+                    .map_err(|error| failed(path, "references-file", &error))?,
+            ),
+            (None, None) => None,
+        };
+        let regions = match &self.regions {
+            Some(path) => Some(
+                selection::read_bed(open_listed(path, "regions")?)
+                    .map_err(|error| failed(path, "regions", &error))?,
+            ),
+            None => None,
+        };
+        if references.is_none() && regions.is_none() {
+            return Ok(None);
+        }
+        let chosen =
+            Selection::new(header, references.as_deref(), regions.as_deref()).map_err(|error| {
+                match (&error, &self.references_file, &self.regions) {
+                    (
+                        SelectionError::NoneKnown { regions: true, .. }
+                        | SelectionError::Empty { regions: true },
+                        _,
+                        Some(path),
+                    ) => failed(path, "regions", &error),
+                    (_, Some(path), _) => failed(path, "references-file", &error),
+                    _ => Failure::input(format!("--references: {error}")),
+                }
+            })?;
+        let given = if self.references.is_some() {
+            "given with --references"
+        } else {
+            "of --references-file"
+        };
+        warn_of_unknown(&chosen.unknown_references, given);
+        warn_of_unknown(&chosen.unknown_in_regions, "in the regions");
+        Ok(Some(chosen))
+    }
+}
+
+/// Says what there is to say about the index of the input, and gives the
+/// index if the input is read by it.
+fn warn_of_index(used: IndexUse) -> Option<PathBuf> {
+    match used {
+        IndexUse::NoIndex => None,
+        IndexUse::Used { index, older } => {
+            if older {
+                eprintln!(
+                    "warning: the index {} is older than the input. If the input was changed \
+                     since the index was written, reads are missing from the counts; \
+                     --no-index reads the whole input",
+                    index.display()
+                );
+            }
+            Some(index)
+        }
+        IndexUse::NotUsed { index, why } => {
+            eprintln!(
+                "warning: the index {} {why}. The whole input is read",
+                index.display()
+            );
+            None
+        }
+    }
+}
+
+/// What a run gives: the counts, the number of groups that the tables hold,
+/// and the index that the input was read by, if it was.
+type Done = (Profile, usize, Option<PathBuf>);
+
+/// Counts and writes. An error is a message for the user.
+fn run(options: &Options) -> Result<Done, Failure> {
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let mut input = input::open(&input_name, true, threads)?;
@@ -122,12 +266,27 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
         .as_ref()
         .map(|(fasta, _)| &**fasta as &dyn ReferenceProvider);
     let sampling = options.sampling();
-    let counted = profile::count_sampled(
+    let chosen = options.selection(input.header())?;
+    let by_index = match &chosen {
+        Some(selection) if !options.no_index => warn_of_index(input.read_only(selection)),
+        _ => None,
+    };
+    let names: Vec<String> = match &chosen {
+        Some(_) => input
+            .header()
+            .references
+            .iter()
+            .map(|reference| String::from_utf8_lossy(&reference.name).into_owned())
+            .collect(),
+        None => Vec::new(),
+    };
+    let counted = profile::count_selected(
         &mut input,
         provider,
         options.window,
         &options.by,
         &sampling,
+        chosen.as_ref(),
         threads,
     );
     // Also when counting failed: the last read of a file that was cut off is
@@ -142,15 +301,28 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
     if !(left_early && input_name == "-") {
         input::warn_if_cut_off(&input);
     }
-    let counted = counted.map_err(|error| match &error {
-        ProfileError::Read(read) => input::read_failure(&input_name, read),
-        _ => Failure::input(format!("{input_name}: {error}")),
+    let counted = counted.map_err(|error| {
+        let mut failure = match &error {
+            ProfileError::Read(read) => input::read_failure(&input_name, read),
+            _ => Failure::input(format!("{input_name}: {error}")),
+        };
+        if let Some(index) = &by_index {
+            // The numbers of records in the message are not those of the
+            // file, and an index of another file is a likely reason.
+            failure.message.push_str(&format!(
+                ". Only the parts of the input that its index {} names were read, and records \
+                 are numbered as they were read; --no-index reads the whole input",
+                index.display()
+            ));
+        }
+        failure
     })?;
 
     let reference_name = options
         .reference
         .as_ref()
         .map(|path| path.to_string_lossy());
+    let regions_name = options.regions.as_ref().map(|path| path.to_string_lossy());
     let report = ProfileReport {
         profile: &counted,
         input: &input_name,
@@ -158,6 +330,11 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
         version: damageprofiler_core::VERSION,
         min_reads_per_stratum: options.min_reads_per_stratum,
         sampling,
+        selection: chosen.as_ref().map(|selection| SelectionReport {
+            selection,
+            names: &names,
+            regions: regions_name.as_deref(),
+        }),
     };
     let in_tables = report.strata_in_tables();
     fs::create_dir_all(&options.outdir)
@@ -168,18 +345,28 @@ fn run(options: &Options) -> Result<(Profile, usize), Failure> {
                 options.outdir.display()
             ))
         })?;
-    Ok((counted, in_tables))
+    Ok((counted, in_tables, by_index))
 }
 
 /// Says on standard error what was done with the reads.
-fn report(counted: &Profile, in_tables: usize, options: &Options) {
+fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options: &Options) {
+    let selected = options.references.is_some()
+        || options.references_file.is_some()
+        || options.regions.is_some();
     eprintln!(
-        "{} of {} records counted; {} files written to {}",
+        "{} of {} records {}counted; {} files written to {}",
         counted.used(),
         counted.records,
+        if selected { "in the selection " } else { "" },
         FILES.len(),
         options.outdir.display()
     );
+    if let Some(index) = by_index {
+        eprintln!(
+            "  only the parts of the input that its index {} names were read",
+            index.display()
+        );
+    }
     if !counted.by.is_empty() {
         let keys: Vec<&str> = counted.by.keys().iter().map(|key| key.name()).collect();
         let groups = counted.strata.len();
@@ -240,8 +427,8 @@ fn report(counted: &Profile, in_tables: usize, options: &Options) {
 /// Runs the command and gives its exit code.
 pub fn main(options: &Options) -> ExitCode {
     match run(options) {
-        Ok((counted, in_tables)) => {
-            report(&counted, in_tables, options);
+        Ok((counted, in_tables, by_index)) => {
+            report(&counted, in_tables, by_index.as_deref(), options);
             ExitCode::SUCCESS
         }
         Err(failure) => {

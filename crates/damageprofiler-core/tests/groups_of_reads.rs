@@ -452,6 +452,7 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
         version: "test",
         min_reads_per_stratum,
         sampling: Sampling::ALL,
+        selection: None,
     };
     let names: Vec<&str> = with.strata.iter().map(|s| s.name.as_str()).collect();
     let reads: Vec<u64> = with.strata.iter().map(|s| s.counts.reads()).collect();

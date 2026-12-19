@@ -47,6 +47,14 @@
 //! in no other number. When counting stops, the input is read no further, and
 //! every number is the one of an input that ends with the last read that was
 //! counted.
+//!
+//! # Reads of some places
+//!
+//! With a [`Selection`], only the reads on some reference sequences or over
+//! some regions are looked at. Every other record is as if the input did not
+//! have it: it is in no number, [`Profile::records`] included. That is so
+//! because an input with an index is not read whole, and what a run says must
+//! not depend on whether there was an index.
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -62,6 +70,7 @@ use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::sampling::{Sampling, Subsample};
+use crate::selection::{Place, Selection};
 use crate::source::{RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
@@ -181,7 +190,8 @@ pub struct Profile {
     /// grouped. Every counted read is in exactly one of them.
     pub strata: Vec<ProfileStratum>,
     /// Records that were read from the input: all of them, unless counting
-    /// stopped at a given number of reads.
+    /// stopped at a given number of reads. With a [`Selection`], the records
+    /// that it holds.
     pub records: u64,
     /// Records that were not looked at because they are not part of the
     /// random share that was asked for.
@@ -247,6 +257,8 @@ struct ProfileCounter<'a> {
     groups: Option<(&'a Stratifier, Local<'a, Stratum>)>,
     /// The share of the records that is looked at, if not all of them.
     subsample: Option<Subsample>,
+    /// The places whose reads are looked at, if not all of them.
+    selection: Option<&'a Selection>,
     /// Reads that this thread has counted.
     used: u64,
 }
@@ -273,6 +285,14 @@ impl Counter for ProfileCounter<'_> {
     type Error = ProfileError;
 
     fn wants<R: RawRecords>(&mut self, raw: &R, index: usize) -> bool {
+        // A record whose place cannot be told is one that cannot be decoded
+        // either, and decoding it says why.
+        if let Some(selection) = self.selection
+            && let Some(place) = raw.place(index)
+            && !selection.holds(place)
+        {
+            return false;
+        }
         let wanted = self
             .subsample
             .is_none_or(|subsample| subsample.keeps(raw.name(index)));
@@ -288,6 +308,13 @@ impl Counter for ProfileCounter<'_> {
     }
 
     fn count(&mut self, record: &Record, examples: &mut Vec<String>) -> Result<(), ProfileError> {
+        // Asked again of the record itself, for an input that cannot tell
+        // the place of a record before it is decoded.
+        if let Some(selection) = self.selection
+            && !selection.holds(Place::of(record))
+        {
+            return Ok(());
+        }
         self.sums.records += 1;
         for (index, (_, flag)) in EXCLUDED_FLAGS.iter().enumerate() {
             if record.flags.has(*flag) {
@@ -389,18 +416,35 @@ pub fn count_by<S: RecordSource + ?Sized>(
     count_sampled(source, reference, window, by, &Sampling::ALL, threads)
 }
 
-/// Counts the reads of `source` for the `profile` command.
-///
-/// `window` is the number of positions counted from each end. With keys in
-/// `by`, the reads are also counted per group; the tally of all reads is then
-/// the sum of the groups. `sampling` says which reads are counted, if not all
-/// of them. The result does not depend on `threads` ([`pool`]).
+/// Counts the reads of `source` for the `profile` command, wherever they are
+/// aligned. See [`count_selected`].
 pub fn count_sampled<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
     window: u32,
     by: &By,
     sampling: &Sampling,
+    threads: Threads,
+) -> Result<Profile, ProfileError> {
+    count_selected(source, reference, window, by, sampling, None, threads)
+}
+
+/// Counts the reads of `source` for the `profile` command.
+///
+/// `window` is the number of positions counted from each end. With keys in
+/// `by`, the reads are also counted per group; the tally of all reads is then
+/// the sum of the groups. `selection` says which places the reads are taken
+/// from, if not from everywhere, and `sampling` which of those reads are
+/// counted, if not all of them. The result does not depend on `threads`
+/// ([`pool`]), nor on whether `source` hands out every record or only those
+/// that may be in the selection.
+pub fn count_selected<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: u32,
+    by: &By,
+    sampling: &Sampling,
+    selection: Option<&Selection>,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
@@ -419,6 +463,7 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
                 .as_ref()
                 .map(|stratifier| (stratifier, shared.local())),
             subsample: sampling.subsample,
+            selection,
             used: 0,
         },
         |batch: Vec<String>| {
@@ -469,8 +514,22 @@ pub struct ProfileReport<'a> {
     /// The fewest reads a group needs to get rows in the tables and an entry
     /// in the summary file. `all` is written whatever it holds.
     pub min_reads_per_stratum: u64,
-    /// Which reads were to be counted, as [`count_sampled`] was told.
+    /// Which reads were to be counted, as [`count_selected`] was told.
     pub sampling: Sampling,
+    /// Which places the reads were taken from, if not from everywhere.
+    pub selection: Option<SelectionReport<'a>>,
+}
+
+/// The places whose reads were looked at, for the summary file.
+#[derive(Clone, Copy, Debug)]
+pub struct SelectionReport<'a> {
+    /// The selection, as [`count_selected`] was told.
+    pub selection: &'a Selection,
+    /// The names of the reference sequences of the input, in the order of
+    /// its header.
+    pub names: &'a [String],
+    /// The file with the regions as the user named it, if one was given.
+    pub regions: Option<&'a str>,
 }
 
 const STRANDS: [(Strand, char); 2] = [(Strand::Forward, '+'), (Strand::Reverse, '-')];
@@ -790,6 +849,18 @@ impl ProfileReport<'_> {
                 "subsample": self.sampling.subsample.map(|subsample| subsample.fraction()),
                 "seed": self.sampling.subsample.map(|subsample| subsample.seed()),
                 "max_reads": self.sampling.max_reads,
+                "references": self.selection.and_then(|chosen| {
+                    let ids = chosen.selection.references()?;
+                    Some(ids.iter().map(|&id| chosen.names[id as usize].as_str()).collect::<Vec<_>>())
+                }),
+                "regions": self.selection.and_then(|chosen| {
+                    let (regions, positions) = chosen.selection.regions()?;
+                    Some(json!({
+                        "file": chosen.regions,
+                        "regions": regions,
+                        "positions": positions,
+                    }))
+                }),
             },
             "reads": {
                 "records": profile.records,

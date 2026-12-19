@@ -1,0 +1,10 @@
+skip_over
+deletion_reaches
+overlaps_by_one
+no_cigar_inside
+only_clips_inside
+unmapped_inside
+starts_at_the_last
+no_cigar_at_the_last
+unmapped_with_cigar_inside
+spans_the_place_between

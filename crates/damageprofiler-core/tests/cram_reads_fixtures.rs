@@ -8,14 +8,16 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use damageprofiler_core::record::{CigarKind, CigarOp, Record};
 use damageprofiler_core::reference::{IndexedFasta, MemoryReference, ReferenceProvider};
+use damageprofiler_core::selection::{Place, Region, Selection};
 use damageprofiler_core::source::{
-    AlignmentFile, BatchSize, RawRecords, ReadError, RecordSource, ReferenceProblem,
+    AlignmentFile, BatchSize, IndexUse, RawRecords, ReadError, RecordSource, ReferenceProblem,
 };
 
 fn fixtures() -> PathBuf {
@@ -181,7 +183,11 @@ fn cram_records_equal_sam_records() {
     assert!(total > 700, "only {total} records compared");
     // Every file of the directory was looked at.
     let files = fs::read_dir(fixtures().join("cram")).expect("the directory");
-    let files = files.filter(|entry| entry.as_ref().expect("an entry").path().is_file());
+    let files = files.filter(|entry| {
+        let path = entry.as_ref().expect("an entry").path();
+        path.extension()
+            .is_some_and(|extension| extension == "cram")
+    });
     assert_eq!(files.count(), FROM_SAMTOOLS.len());
 }
 
@@ -266,7 +272,152 @@ fn files_of_other_programs_give_the_records_of_the_sam_file() {
     assert_eq!(files.count(), FOR_OTHERS.len() * OTHERS.len() + 1);
 }
 
+/// A record of a CRAM file can be asked where it is aligned before it is
+/// decoded, and the answer is what the decoded record says: in every file of
+/// every writer.
+#[test]
+fn the_place_of_a_record_is_known_before_it_is_decoded() {
+    let mut files: Vec<(String, &str)> = FROM_SAMTOOLS
+        .iter()
+        .map(|&(cram, _, fasta)| (format!("cram/{cram}.cram"), fasta))
+        .collect();
+    for &(fixture, fasta) in FOR_OTHERS {
+        for &writer in OTHERS {
+            files.push((format!("cram/others/{fixture}.{writer}.cram"), fasta));
+        }
+    }
+    let (mut seen, mut nowhere) = (0, 0);
+    for (name, fasta) in files {
+        let mut file = open(&fixtures().join(&name), Some(&fixtures().join(fasta)));
+        let mut raw = <AlignmentFile as RecordSource>::Raw::default();
+        let mut record = Record::default();
+        while file
+            .read_raw(&mut raw, BatchSize::of_records(7))
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+        {
+            for index in 0..raw.len() {
+                raw.unpack(index).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let before = raw.place(index);
+                raw.decode(index, &mut record)
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(before, Some(Place::of(&record)), "{name}: {record}");
+                seen += 1;
+                nowhere += usize::from(before == Some(Place::Nowhere));
+            }
+        }
+    }
+    assert!(seen > 3000 && nowhere > 500, "{seen} {nowhere}");
+}
+
 /// The checksum of the blocks of a CRAM file: CRC-32 as in zlib.
+/// The indexes that samtools writes for the CRAM fixtures
+/// (`make_cram_indexes.sh`): for the name of a file under `cram/`, the
+/// slices that its index names.
+fn indexes() -> HashMap<String, Vec<noodles::cram::crai::Record>> {
+    let text = fs::read_to_string(fixtures().join("cram/indexes.tsv")).expect("the indexes");
+    let mut indexes: HashMap<String, Vec<noodles::cram::crai::Record>> = HashMap::new();
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let number = |at: usize| -> u64 { fields[at].parse().expect("a number") };
+        let slice = noodles::cram::crai::Record::new(
+            fields[1].parse::<usize>().ok(),
+            noodles::core::Position::new(number(2) as usize),
+            number(3) as usize,
+            number(4),
+            number(5),
+            number(6),
+        );
+        indexes.entry(fields[0].to_owned()).or_default().push(slice);
+    }
+    indexes
+}
+
+/// An index leads to every read of a file, whoever wrote the file: by the
+/// first position of the read alone and by its last alone.
+///
+/// An index of a CRAM file says for every slice what the slice says of
+/// itself: its sequence, its first position and how many positions its reads
+/// cover. That is not always where the reads are: samtools has a slice end
+/// with its sequence when a read reaches past the end of the sequence. Old
+/// htsjdk has a slice begin one position before its first read, which loses
+/// nothing.
+///
+/// samtools does not index the files of old htsjdk that have reads of
+/// several sequences in a slice, nor two of the files of Picard, so these
+/// are not among the files here.
+#[test]
+fn an_index_leads_to_every_read_of_a_file_of_any_program() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cram-index");
+    if directory.exists() {
+        fs::remove_dir_all(&directory).expect("old directory removed");
+    }
+    fs::create_dir_all(&directory).expect("directory");
+    let mut files: Vec<(String, &str)> = Vec::new();
+    for &(fixture, fasta) in FOR_OTHERS {
+        for &writer in OTHERS {
+            files.push((format!("others/{fixture}.{writer}.cram"), fasta));
+        }
+    }
+    for &(name, _, fasta) in FROM_SAMTOOLS {
+        files.push((format!("{name}.cram"), fasta));
+    }
+    let indexes = indexes();
+    let (mut indexed, mut looked_up, mut of_old_htsjdk, mut past_the_end) = (0, 0, 0, 0);
+    for (name, fasta) in &files {
+        let Some(index) = indexes.get(name) else {
+            continue;
+        };
+        let fasta = fixtures().join(fasta);
+        let path = fixtures().join("cram").join(name);
+        let copy = directory.join(name.replace('/', "."));
+        fs::copy(&path, &copy).expect("a copy");
+        let mut beside = copy.clone().into_os_string();
+        beside.push(".crai");
+        noodles::cram::crai::fs::write(&beside, index).expect("an index");
+        indexed += 1;
+        of_old_htsjdk += usize::from(name.contains("picard-2.18.9") || name.contains("cramtools"));
+        let mut whole = open(&path, Some(&fasta));
+        let header = whole.header().clone();
+        let all = read_all(&mut whole).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for record in &all {
+            let Place::On {
+                reference_id,
+                start,
+                end,
+            } = Place::of(record)
+            else {
+                continue;
+            };
+            let sequence = &header.references[reference_id as usize];
+            past_the_end += usize::from(end > sequence.length);
+            for position in [start, end - 1] {
+                let region = Region {
+                    name: sequence.name.clone(),
+                    start: position,
+                    end: position + 1,
+                };
+                let selection =
+                    Selection::new(&header, None, Some(&[region])).expect("a selection");
+                let mut file = open(&copy, Some(&fasta));
+                assert!(
+                    matches!(file.read_only(&selection), IndexUse::Used { .. }),
+                    "{name}"
+                );
+                let found = read_all(&mut file).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(
+                    found.contains(record),
+                    "{name}: position {position} does not lead to {record}"
+                );
+                looked_up += 1;
+            }
+        }
+    }
+    assert!(indexed > 140, "{indexed} files with an index");
+    assert!(of_old_htsjdk >= 12, "{of_old_htsjdk} files of old htsjdk");
+    assert!(past_the_end > 20, "{past_the_end} reads past the end");
+    assert!(looked_up > 5000, "{looked_up} reads looked up");
+}
+
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in bytes {
