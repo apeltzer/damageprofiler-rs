@@ -19,6 +19,8 @@
 //! `tests/legacy_files_against_java.rs` compares every file with the stored
 //! output of the Java tool.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -34,7 +36,8 @@ use crate::reference::ReferenceProvider;
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::source::{Header, ReadError, RecordSource};
 use crate::statistics::{FirstSeen, Summary, dp11_summary};
-use crate::tally::{Accumulator, Tally};
+use crate::strata::{Groups, Local, Shared, Stratum, Sum};
+use crate::tally::Tally;
 use crate::view::{AlignmentView, Dp11View, WalkError};
 
 /// The files [`LegacyReport::write_to`] writes.
@@ -754,98 +757,276 @@ pub enum LegacyError {
     },
 }
 
-/// The sums of one group of reads on one thread.
+/// The sums of one group of reads, in whichever order the reads came.
 struct Sums {
-    tally: Tally,
+    tally: Stratum,
     used_reads: u64,
     recomputed: u64,
     skipped: u64,
     references: Placement,
 }
 
-/// What one batch adds to a group and has to be joined in the order of the input.
+impl Sums {
+    fn new() -> Self {
+        Self {
+            tally: Stratum::Small(Box::new(Tally::dp11_small())),
+            used_reads: 0,
+            recomputed: 0,
+            skipped: 0,
+            references: Placement::Nowhere,
+        }
+    }
+}
+
+impl Sum for Sums {
+    fn absorb(&mut self, other: Self) {
+        self.tally.absorb(other.tally);
+        self.used_reads += other.used_reads;
+        self.recomputed += other.recomputed;
+        self.skipped += other.skipped;
+        self.references.merge(other.references);
+    }
+
+    fn bytes(&self) -> usize {
+        size_of::<Self>() + self.tally.bytes()
+    }
+}
+
+/// What a stretch of the input adds to a group and has to be joined in the
+/// order of the input.
 #[derive(Default)]
 struct InOrder {
     first_seen: FirstSeen,
-    /// The first skipped reads of the batch, at most [`EXAMPLES`].
+    /// The first skipped reads, at most [`EXAMPLES`].
     skipped: Vec<String>,
+}
+
+impl InOrder {
+    /// Adds the stretch of input that follows this one.
+    fn append(&mut self, later: Self) {
+        self.first_seen.append(&later.first_seen);
+        let room = EXAMPLES - self.skipped.len();
+        self.skipped.extend(later.skipped.into_iter().take(room));
+    }
+}
+
+/// No group.
+const NONE: u32 = u32::MAX;
+
+/// Which groups the reads of a reference sequence are counted in.
+///
+/// The Java tool compares the name of every read's reference sequence with the
+/// one name it was given. With a list of names that would be as many
+/// comparisons per read as the list is long; here the names are looked up
+/// once, per reference sequence of the header.
+enum Selection {
+    /// No name was given: one group of all reads.
+    All,
+    /// One group per name.
+    Named {
+        /// Per reference sequence of the header, and last for the reads that
+        /// are not placed: the first group its reads are counted in, or
+        /// [`NONE`].
+        first: Vec<u32>,
+        /// Per group: the next group with the same name, or [`NONE`]. A name
+        /// can be given more than once, and each time it gets its own files.
+        next: Vec<u32>,
+    },
+}
+
+impl Selection {
+    fn new(header: &Header, species: Option<&[String]>) -> Self {
+        let Some(names) = species else {
+            return Self::All;
+        };
+        assert!(
+            u32::try_from(names.len()).is_ok_and(|groups| groups < NONE),
+            "more names than fit in 32 bits"
+        );
+        let mut heads: HashMap<&[u8], u32> = HashMap::with_capacity(names.len());
+        let mut next = vec![NONE; names.len()];
+        // From the last name to the first, so that the groups of one name are
+        // gone through in the order they were given in.
+        for (group, name) in names.iter().enumerate().rev() {
+            let head = heads.entry(name.as_bytes()).or_insert(NONE);
+            next[group] = *head;
+            *head = group as u32;
+        }
+        let first_of = |name: &[u8]| heads.get(name).copied().unwrap_or(NONE);
+        let mut first: Vec<u32> = header
+            .references
+            .iter()
+            .map(|reference| first_of(&reference.name))
+            .collect();
+        // An unplaced read has the reference name `*` in htsjdk.
+        first.push(first_of(b"*"));
+        Self::Named { first, next }
+    }
+
+    /// The first group a read on this reference sequence is counted in.
+    fn first(&self, reference_id: Option<u32>) -> u32 {
+        match self {
+            Self::All => 0,
+            Self::Named { first, .. } => {
+                let unplaced = first.len() - 1;
+                let index = reference_id.map_or(unplaced, |id| (id as usize).min(unplaced));
+                first[index]
+            }
+        }
+    }
+
+    /// The group after `group` that the same read is counted in.
+    fn next(&self, group: u32) -> u32 {
+        match self {
+            Self::All => NONE,
+            Self::Named { next, .. } => next[group as usize],
+        }
+    }
 }
 
 /// Counts for the legacy files on one thread.
 struct LegacyCounter<'a> {
-    header: &'a Header,
     resolver: ReferenceResolver<'a>,
     only_merged: bool,
-    /// The reference name each group is restricted to.
-    species: &'a [Option<&'a str>],
-    /// Per group; made when its first read arrives, so a thread costs nothing
-    /// for a group it sees no read of.
-    sums: Vec<Option<Sums>>,
+    selection: &'a Selection,
+    /// The groups this thread has seen reads of. A group with few reads takes
+    /// little room, and a thread none for a group it sees no read of.
+    sums: Local<'a, Sums>,
+}
+
+/// The entry of `group` in what a batch adds in order, made if there is none.
+/// Reads of a sorted input come in runs of one reference sequence, so the
+/// entry is nearly always the last one.
+fn in_order(ordered: &mut Vec<(u32, InOrder)>, group: u32) -> &mut InOrder {
+    let at = ordered
+        .iter()
+        .rposition(|(index, _)| *index == group)
+        .unwrap_or_else(|| {
+            ordered.push((group, InOrder::default()));
+            ordered.len() - 1
+        });
+    &mut ordered[at].1
 }
 
 impl Counter for LegacyCounter<'_> {
-    type Ordered = Vec<InOrder>;
+    /// Per group that the batch has a read of, in no particular order.
+    type Ordered = Vec<(u32, InOrder)>;
     type Error = LegacyError;
 
-    fn count(&mut self, record: &Record, ordered: &mut Vec<InOrder>) -> Result<(), LegacyError> {
+    fn count(
+        &mut self,
+        record: &Record,
+        ordered: &mut Vec<(u32, InOrder)>,
+    ) -> Result<(), LegacyError> {
         if record.flags.is_unmapped() || (self.only_merged && !record.name.starts_with(b"M_")) {
             return Ok(());
         }
-        // An unplaced read has the reference name `*` in htsjdk.
-        let reference_name: &[u8] = self
-            .header
-            .reference(record.reference_id)
-            .map_or(b"*", |reference| &reference.name);
-        if ordered.is_empty() {
-            ordered.resize_with(self.species.len(), InOrder::default);
-        }
-        for (index, species) in self.species.iter().enumerate() {
-            if species.is_some_and(|name| name.as_bytes() != reference_name) {
-                continue;
-            }
-            let sums = self.sums[index].get_or_insert_with(|| Sums {
-                tally: Tally::dp11(),
-                used_reads: 0,
-                recomputed: 0,
-                skipped: 0,
-                references: Placement::Nowhere,
-            });
-            let ordered = &mut ordered[index];
-            sums.used_reads += 1;
-            sums.references.add(record.reference_id);
-            let read = || record.to_string();
-            match self.resolver.htsjdk(record) {
-                Ok((aligned, origin)) => {
-                    if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                        sums.recomputed += 1;
-                    }
-                    let mut sinks = (&mut sums.tally, &mut ordered.first_seen);
-                    Dp11View
-                        .walk(record, &aligned, &mut sinks)
-                        .map_err(|source| LegacyError::Record {
+        let mut group = self.selection.first(record.reference_id);
+        while group != NONE {
+            let ordered = in_order(ordered, group);
+            let resolver = &mut self.resolver;
+            self.sums.count(u64::from(group), Sums::new, |sums| {
+                sums.used_reads += 1;
+                sums.references.add(record.reference_id);
+                let read = || record.to_string();
+                match resolver.htsjdk(record) {
+                    Ok((aligned, origin)) => {
+                        if matches!(origin, Origin::ReferenceAfterMd(_)) {
+                            sums.recomputed += 1;
+                        }
+                        // The form of the counters is looked at once per read,
+                        // so that a column costs what it costs for one group.
+                        let walked = match &mut sums.tally {
+                            Stratum::Small(tally) => Dp11View.walk(
+                                record,
+                                &aligned,
+                                &mut (&mut **tally, &mut ordered.first_seen),
+                            ),
+                            Stratum::Mid(tally) => Dp11View.walk(
+                                record,
+                                &aligned,
+                                &mut (&mut **tally, &mut ordered.first_seen),
+                            ),
+                            Stratum::Full(tally) => Dp11View.walk(
+                                record,
+                                &aligned,
+                                &mut (&mut **tally, &mut ordered.first_seen),
+                            ),
+                        };
+                        sums.tally.settle();
+                        walked.map_err(|source| LegacyError::Record {
                             read: read(),
                             source,
-                        })?;
-                }
-                Err(ResolveError::Unusable { .. }) => {
-                    sums.recomputed += 1;
-                    sums.skipped += 1;
-                    // No batch can add more to the list than the list takes.
-                    if ordered.skipped.len() < EXAMPLES {
-                        ordered.skipped.push(read());
+                        })
                     }
-                }
-                Err(source) => {
-                    return Err(LegacyError::Reference {
+                    Err(ResolveError::Unusable { .. }) => {
+                        sums.recomputed += 1;
+                        sums.skipped += 1;
+                        // No batch can add more to the list than the list takes.
+                        if ordered.skipped.len() < EXAMPLES {
+                            ordered.skipped.push(read());
+                        }
+                        Ok(())
+                    }
+                    Err(source) => Err(LegacyError::Reference {
                         read: read(),
                         source,
-                    });
+                    }),
                 }
-            }
+            })?;
+            group = self.selection.next(group);
         }
         Ok(())
     }
 }
+
+/// The counts of a legacy run, one group after the other.
+///
+/// The groups come in the order of the names they were asked for with. Each is
+/// given its full table of counters only when it is asked for, so that a long
+/// list of names costs the room of the reads that were found for them, and not
+/// that of a full table per name.
+pub struct LegacyGroups {
+    header: Header,
+    names: std::vec::IntoIter<Option<String>>,
+    next: u32,
+    sums: Groups<Sums>,
+    in_order: HashMap<u32, InOrder>,
+}
+
+impl Iterator for LegacyGroups {
+    type Item = LegacyCounts;
+
+    fn next(&mut self) -> Option<LegacyCounts> {
+        let mut group = LegacyCounts::new(self.names.next()?);
+        let index = self.next;
+        self.next += 1;
+        if let Some(sums) = self.sums.remove(&u64::from(index)) {
+            group.tally = sums.tally.into_full();
+            group.used_reads = sums.used_reads;
+            group.recomputed = sums.recomputed;
+            group.skipped = sums.skipped;
+            group.references = sums.references;
+        }
+        if let Some(in_order) = self.in_order.remove(&index) {
+            group.first_seen = in_order.first_seen;
+            group.skipped_examples = in_order.skipped;
+        }
+        if let Placement::One(id) = group.references {
+            group.reference = self.header.reference(id).map_or_else(
+                || "*".into(),
+                |r| String::from_utf8_lossy(&r.name).into_owned(),
+            );
+        }
+        Some(group)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.names.size_hint()
+    }
+}
+
+impl ExactSizeIterator for LegacyGroups {}
 
 /// Counts the reads of `source` as DamageProfiler 1.1 counts them, on the
 /// calling thread. See [`count_with`].
@@ -858,6 +1039,19 @@ pub fn count<S: RecordSource + ?Sized>(
     count_with(source, reference, only_merged, species, Threads::ONE)
 }
 
+/// Counts the reads of `source` as DamageProfiler 1.1 counts them, with all
+/// groups in memory at once. See [`count_groups`], which is the same without
+/// that cost.
+pub fn count_with<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    only_merged: bool,
+    species: Option<&[String]>,
+    threads: Threads,
+) -> Result<Vec<LegacyCounts>, LegacyError> {
+    count_groups(source, reference, only_merged, species, threads).map(Iterator::collect)
+}
+
 /// Counts the reads of `source` as DamageProfiler 1.1 counts them.
 ///
 /// Unmapped reads are left out, and with `only_merged` every read whose name
@@ -866,45 +1060,41 @@ pub fn count<S: RecordSource + ?Sized>(
 /// Without `species` there is one set of counts for all reads. With it there
 /// is one per name, in the given order, each for the reads whose reference
 /// sequence has exactly that name. The Java tool reads the input once per
-/// name; one pass gives the same counts.
+/// name; one pass gives the same counts, and it takes no longer for many
+/// names than for one.
 ///
 /// The result does not depend on `threads`: counters are added up, and the
 /// order in which read lengths were first seen is joined batch by batch in the
 /// order of the input ([`pool`]).
-pub fn count_with<S: RecordSource + ?Sized>(
+pub fn count_groups<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
     only_merged: bool,
     species: Option<&[String]>,
     threads: Threads,
-) -> Result<Vec<LegacyCounts>, LegacyError> {
+) -> Result<LegacyGroups, LegacyError> {
     let header = source.header().clone();
-    let names: Vec<Option<&str>> = match species {
-        Some(names) => names.iter().map(|name| Some(name.as_str())).collect(),
-        None => vec![None],
-    };
-    let mut groups: Vec<LegacyCounts> = names
-        .iter()
-        .map(|name| LegacyCounts::new(name.map(str::to_owned)))
-        .collect();
+    let selection = Selection::new(&header, species);
+    let shared = Shared::new(threads);
+    let mut in_order: HashMap<u32, InOrder> = HashMap::new();
 
     let counters = pool::run(
         source,
         threads,
         || LegacyCounter {
-            header: &header,
             resolver: ReferenceResolver::new(&header, reference),
             only_merged,
-            species: &names,
-            sums: names.iter().map(|_| None).collect(),
+            selection: &selection,
+            sums: shared.local(),
         },
-        |batch: Vec<InOrder>| {
-            for (group, part) in groups.iter_mut().zip(batch) {
-                group.first_seen.append(&part.first_seen);
-                let room = EXAMPLES - group.skipped_examples.len();
-                group
-                    .skipped_examples
-                    .extend(part.skipped.into_iter().take(room));
+        |batch: Vec<(u32, InOrder)>| {
+            for (group, part) in batch {
+                match in_order.entry(group) {
+                    Entry::Occupied(entry) => entry.into_mut().append(part),
+                    Entry::Vacant(entry) => {
+                        entry.insert(part);
+                    }
+                }
             }
         },
     )
@@ -912,26 +1102,19 @@ pub fn count_with<S: RecordSource + ?Sized>(
         Stop::Read(error) => LegacyError::Read(error),
         Stop::Count(error) => error,
     })?;
+    let sums = shared.collect(counters.into_iter().map(|counter| counter.sums));
 
-    for counter in counters {
-        for (group, sums) in groups.iter_mut().zip(counter.sums) {
-            let Some(sums) = sums else { continue };
-            group.tally.merge(&sums.tally);
-            group.used_reads += sums.used_reads;
-            group.recomputed += sums.recomputed;
-            group.skipped += sums.skipped;
-            group.references.merge(sums.references);
-        }
-    }
-    for group in &mut groups {
-        if let Placement::One(id) = group.references {
-            group.reference = header.reference(id).map_or_else(
-                || "*".into(),
-                |r| String::from_utf8_lossy(&r.name).into_owned(),
-            );
-        }
-    }
-    Ok(groups)
+    let names: Vec<Option<String>> = match species {
+        Some(names) => names.iter().cloned().map(Some).collect(),
+        None => vec![None],
+    };
+    Ok(LegacyGroups {
+        header,
+        names: names.into_iter(),
+        next: 0,
+        sums,
+        in_order,
+    })
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments 
 
 | Run | What it covers | Arguments | Reads counted | Files compared | Identical |
 | --- | --- | --- | ---: | ---: | ---: |
-| `jk2067` | Ancient human, shotgun, bwa aln, single-end, full UDG; reads on 86 reference sequences | `-i data/jk2067/JK2067.bam` | 125,285 | 10 | 10 |
+| `jk2067` | Ancient human, shotgun, bwa aln, single-end, full UDG; 86 reference sequences in the header, 76 of them with reads | `-i data/jk2067/JK2067.bam` | 125,285 | 10 | 10 |
 | `jk2067-downsampled` | The file the test profile of nf-core/eager starts from | `-i data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` | 12,473 | 10 | 10 |
 | `jk2782-mammoth-mt` | Mitochondrial capture without UDG treatment, merged pairs; seven of eight records are unmapped | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam` | 1,197 | 10 | 10 |
 | `jk2802-mammoth-mt` | Mitochondrial capture with full UDG treatment | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam` | 1,544 | 10 | 10 |

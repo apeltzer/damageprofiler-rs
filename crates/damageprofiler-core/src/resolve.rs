@@ -307,6 +307,7 @@ mod tests {
         };
         Header {
             references: vec![reference(b"chr1", 16), reference(b"chr2", 8)],
+            read_groups: Vec::new(),
         }
     }
 

@@ -21,6 +21,7 @@
 //! Java tool.
 
 pub mod counts;
+pub mod grouping;
 pub mod histogram;
 pub mod java_format;
 pub mod java_hash;
@@ -33,6 +34,7 @@ pub mod reference;
 pub mod resolve;
 pub mod source;
 pub mod statistics;
+pub mod strata;
 pub mod tally;
 pub mod view;
 

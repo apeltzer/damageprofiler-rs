@@ -24,22 +24,34 @@
 //! # The files
 //!
 //! Positions are written 1-based: position 1 is the terminal base of the
-//! molecule at that end. All tables carry a `stratum` column, which is `all`
-//! until reads can be grouped (milestone M2).
+//! molecule at that end.
+//!
+//! # Strata
+//!
+//! Reads can be grouped by reference sequence, sample, library and read group
+//! ([`By`]). Every table has a `stratum` column: `all` for all counted reads,
+//! which always comes first, and then one block of rows per group, named as
+//! [`crate::grouping`] describes. `strata.tsv` lists every group with its
+//! number of reads. A group with fewer reads than
+//! [`ProfileReport::min_reads_per_stratum`] is counted, is part of `all` and
+//! is listed in `strata.tsv`, but has no rows in the other tables and no
+//! entry in the summary file.
 
 use std::fmt::Write as _;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::counts::{End, Symbol};
+use crate::counts::{Counts, End, Symbol};
+use crate::grouping::{By, Stratifier};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::source::{ReadError, RecordSource};
 use crate::statistics::Summary;
+use crate::strata::{Local, Shared, Stratum};
 use crate::tally::{Accumulator, Tally};
 use crate::view::{AlignmentView, Context, NativeView, WalkError};
 
@@ -50,12 +62,12 @@ pub const DEFAULT_WINDOW: u32 = 25;
 /// change without notice until the schema is published (milestone M3).
 pub const FORMAT_VERSION: &str = "0.1";
 
-/// Name of the one stratum there is until reads can be grouped.
-pub const ALL: &str = "all";
+pub use crate::grouping::ALL;
 
 /// The files of a profile, in the order they are written.
-pub const FILES: [&str; 6] = [
+pub const FILES: [&str; 7] = [
     "damageprofiler-rs.json",
+    "strata.tsv",
     "counts.tsv",
     "frequencies.tsv",
     "lengths.tsv",
@@ -134,11 +146,27 @@ pub enum ProfileError {
     },
 }
 
+/// One group of reads of a profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileStratum {
+    /// The name of the group in the output files.
+    pub name: String,
+    /// Its value for each key, as the output files write it.
+    pub values: Vec<String>,
+    /// The counters of its reads.
+    pub counts: Stratum,
+}
+
 /// What was counted in one input, and what was left out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     /// The counters of the reads that were used.
     pub tally: Tally,
+    /// What the reads were grouped by.
+    pub by: By,
+    /// The groups, in the order of the output; empty if the reads were not
+    /// grouped. Every counted read is in exactly one of them.
+    pub strata: Vec<ProfileStratum>,
     /// Records in the input.
     pub records: u64,
     /// Reads left out for a flag, in the order of [`EXCLUDED_FLAGS`].
@@ -156,6 +184,8 @@ impl Profile {
     fn new(window: u32) -> Self {
         Self {
             tally: Tally::native(window),
+            by: By::NOTHING,
+            strata: Vec::new(),
             records: 0,
             filtered: [0; 5],
             skipped: [0; 3],
@@ -164,7 +194,7 @@ impl Profile {
         }
     }
 
-    /// Adds what another thread has counted.
+    /// Adds what another thread has counted, apart from its groups.
     fn add(&mut self, other: &Self) {
         self.tally.merge(&other.tally);
         self.records += other.records;
@@ -191,8 +221,11 @@ impl Profile {
 /// Counts for the profile on one thread.
 struct ProfileCounter<'a> {
     resolver: ReferenceResolver<'a>,
-    /// The sums of this thread. Its list of examples stays empty.
+    /// The sums of this thread. Its list of examples stays empty, and so does
+    /// its tally when the reads are grouped.
     sums: Profile,
+    /// The groups of this thread, if the reads are grouped.
+    groups: Option<(&'a Stratifier, Local<'a, Stratum>)>,
 }
 
 impl ProfileCounter<'_> {
@@ -227,12 +260,38 @@ impl Counter for ProfileCounter<'_> {
         let read = || record.to_string();
         match self.resolver.native(record) {
             Ok((aligned, origin)) => {
-                NativeView
-                    .walk(record, &aligned, &mut self.sums.tally)
-                    .map_err(|source| ProfileError::Record {
-                        read: read(),
-                        source,
-                    })?;
+                let walked = match &mut self.groups {
+                    None => NativeView.walk(record, &aligned, &mut self.sums.tally),
+                    Some((stratifier, groups)) => {
+                        let settings = &self.sums.tally;
+                        groups.count(
+                            stratifier.stratum(record),
+                            || Stratum::like(settings),
+                            // The form of the stratum is looked at once per
+                            // read, so that a column costs what it costs
+                            // without groups.
+                            |stratum| {
+                                let walked = match stratum {
+                                    Stratum::Small(tally) => {
+                                        NativeView.walk(record, &aligned, &mut **tally)
+                                    }
+                                    Stratum::Mid(tally) => {
+                                        NativeView.walk(record, &aligned, &mut **tally)
+                                    }
+                                    Stratum::Full(tally) => {
+                                        NativeView.walk(record, &aligned, &mut **tally)
+                                    }
+                                };
+                                stratum.settle();
+                                walked
+                            },
+                        )
+                    }
+                };
+                walked.map_err(|source| ProfileError::Record {
+                    read: read(),
+                    source,
+                })?;
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
                     self.sums.md_replaced += 1;
                 }
@@ -268,25 +327,43 @@ pub fn count<S: RecordSource + ?Sized>(
     count_with(source, reference, window, Threads::ONE)
 }
 
-/// Counts the reads of `source` for the `profile` command.
-///
-/// `window` is the number of positions counted from each end. The result does
-/// not depend on `threads` ([`pool`]).
+/// Counts the reads of `source` for the `profile` command, all in one group.
+/// See [`count_by`].
 pub fn count_with<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
     window: u32,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
+    count_by(source, reference, window, &By::NOTHING, threads)
+}
+
+/// Counts the reads of `source` for the `profile` command.
+///
+/// `window` is the number of positions counted from each end. With keys in
+/// `by`, the reads are also counted per group; the tally of all reads is then
+/// the sum of the groups. The result does not depend on `threads` ([`pool`]).
+pub fn count_by<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: u32,
+    by: &By,
+    threads: Threads,
+) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
     let mut profile = Profile::new(window);
     let mut examples = Vec::new();
+    let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
+    let shared = Shared::new(threads);
     let counters = pool::run(
         source,
         threads,
         || ProfileCounter {
             resolver: ReferenceResolver::new(&header, reference),
             sums: Profile::new(window),
+            groups: stratifier
+                .as_ref()
+                .map(|stratifier| (stratifier, shared.local())),
         },
         |batch: Vec<String>| {
             let room = EXAMPLES - examples.len();
@@ -297,10 +374,27 @@ pub fn count_with<S: RecordSource + ?Sized>(
         Stop::Read(error) => ProfileError::Read(error),
         Stop::Count(error) => error,
     })?;
-    for counter in &counters {
+    let mut locals = Vec::new();
+    for counter in counters {
         profile.add(&counter.sums);
+        locals.extend(counter.groups.map(|(_, local)| local));
     }
     profile.skipped_examples = examples;
+    if let Some(stratifier) = &stratifier {
+        let mut groups: Vec<(u64, Stratum)> = shared.collect(locals).into_iter().collect();
+        groups.sort_unstable_by_key(|&(stratum, _)| stratifier.rank(stratum));
+        profile.by = by.clone();
+        profile.strata.reserve_exact(groups.len());
+        for (stratum, counts) in groups {
+            counts.add_to(&mut profile.tally);
+            let values = stratifier.written_values(stratum);
+            profile.strata.push(ProfileStratum {
+                name: crate::grouping::name_of(&values),
+                values,
+                counts,
+            });
+        }
+    }
     Ok(profile)
 }
 
@@ -316,6 +410,9 @@ pub struct ProfileReport<'a> {
     pub reference: Option<&'a str>,
     /// Version of the tool.
     pub version: &'a str,
+    /// The fewest reads a group needs to get rows in the tables and an entry
+    /// in the summary file. `all` is written whatever it holds.
+    pub min_reads_per_stratum: u64,
 }
 
 const STRANDS: [(Strand, char); 2] = [(Strand::Forward, '+'), (Strand::Reverse, '-')];
@@ -332,169 +429,272 @@ fn substitutions() -> impl Iterator<Item = (Symbol, Symbol)> {
     })
 }
 
-impl ProfileReport<'_> {
-    fn window(&self) -> u32 {
-        self.profile.window()
-    }
+/// How often `reference` faced `read` at a position, both strands together.
+fn pair(counts: &Counts, end: End, position: u32, reference: Symbol, read: Symbol) -> u64 {
+    STRANDS
+        .iter()
+        .map(|&(strand, _)| counts.get(end, strand, position, reference, read))
+        .sum()
+}
 
-    /// How often `reference` faced `read` at a position, both strands together.
-    fn pair(&self, end: End, position: u32, reference: Symbol, read: Symbol) -> u64 {
-        STRANDS
-            .iter()
-            .map(|&(strand, _)| {
-                self.profile
-                    .tally
-                    .counts
-                    .get(end, strand, position, reference, read)
-            })
-            .sum()
-    }
+/// How often `reference` was under an `A`, `C`, `G` or `T` of the read.
+fn covered(counts: &Counts, end: End, position: u32, reference: Symbol) -> u64 {
+    Symbol::BASES
+        .iter()
+        .map(|&read| pair(counts, end, position, reference, read))
+        .sum()
+}
 
-    /// How often `reference` was under an `A`, `C`, `G` or `T` of the read.
-    fn covered(&self, end: End, position: u32, reference: Symbol) -> u64 {
-        Symbol::BASES
-            .iter()
-            .map(|&read| self.pair(end, position, reference, read))
-            .sum()
-    }
+/// The share of `reference` bases that the read shows as `read`, or `None`
+/// where no such reference base was covered.
+fn frequency(
+    counts: &Counts,
+    end: End,
+    position: u32,
+    reference: Symbol,
+    read: Symbol,
+) -> Option<f64> {
+    let covered = covered(counts, end, position, reference);
+    // Counts stay far below 2^53, so both conversions are exact.
+    (covered > 0).then(|| pair(counts, end, position, reference, read) as f64 / covered as f64)
+}
 
-    /// The share of `reference` bases that the read shows as `read`, or `None`
-    /// where no such reference base was covered.
-    fn frequency(&self, end: End, position: u32, reference: Symbol, read: Symbol) -> Option<f64> {
-        let covered = self.covered(end, position, reference);
-        // Counts stay far below 2^53, so both conversions are exact.
-        (covered > 0).then(|| self.pair(end, position, reference, read) as f64 / covered as f64)
-    }
-
-    /// `counts.tsv`: every pair of reference and read symbol that was seen, by
-    /// end, strand, position and context. Pairs that were never seen have no row.
-    ///
-    /// A `-` as reference is an inserted base, a `-` as read a deleted one, `N`
-    /// anything that is not `A`, `C`, `G` or `T`. `context` is `CpG`, `nonCpG` or
-    /// `unknown` for a reference `C` or `G`, and `.` for everything else.
-    pub fn counts(&self) -> String {
-        let counts = &self.profile.tally.counts;
-        let mut out =
-            String::from("stratum\tend\tstrand\tposition\treference\tread\tcontext\tcount\n");
-        for (end, end_name) in ENDS {
-            for (strand, strand_name) in STRANDS {
-                for position in 0..self.window() {
-                    for reference in Symbol::ALL {
-                        let contexts: &[(Context, &str)] =
-                            if matches!(reference, Symbol::C | Symbol::G) {
-                                &[
-                                    (Context::CpG, "CpG"),
-                                    (Context::NonCpG, "nonCpG"),
-                                    (Context::Unknown, "unknown"),
-                                ]
-                            } else {
-                                &[(Context::None, ".")]
-                            };
-                        for read in Symbol::ALL {
-                            for &(context, context_name) in contexts {
-                                let count = counts.get_in_context(
-                                    end, strand, position, reference, read, context,
+/// The rows of one stratum in `counts.tsv`.
+fn counts_rows(out: &mut String, name: &str, tally: &Tally) {
+    let counts = &tally.counts;
+    for (end, end_name) in ENDS {
+        for (strand, strand_name) in STRANDS {
+            for position in 0..counts.window() {
+                for reference in Symbol::ALL {
+                    let contexts: &[(Context, &str)] = if matches!(reference, Symbol::C | Symbol::G)
+                    {
+                        &[
+                            (Context::CpG, "CpG"),
+                            (Context::NonCpG, "nonCpG"),
+                            (Context::Unknown, "unknown"),
+                        ]
+                    } else {
+                        &[(Context::None, ".")]
+                    };
+                    for read in Symbol::ALL {
+                        for &(context, context_name) in contexts {
+                            let count = counts
+                                .get_in_context(end, strand, position, reference, read, context);
+                            if count > 0 {
+                                let _ = writeln!(
+                                    out,
+                                    "{name}\t{end_name}\t{strand_name}\t{}\t{}\t{}\t{context_name}\t{count}",
+                                    position + 1,
+                                    reference.to_char(),
+                                    read.to_char(),
                                 );
-                                if count > 0 {
-                                    let _ = writeln!(
-                                        out,
-                                        "{ALL}\t{end_name}\t{strand_name}\t{}\t{}\t{}\t{context_name}\t{count}",
-                                        position + 1,
-                                        reference.to_char(),
-                                        read.to_char(),
-                                    );
-                                }
                             }
                         }
                     }
                 }
             }
         }
-        out
     }
+}
 
-    /// `frequencies.tsv`: per end and position, both strands together, how
-    /// often each reference base was covered by an `A`, `C`, `G` or `T` of the
-    /// read, and the share of each substitution among those. `NA` where the
-    /// reference base was not covered.
-    pub fn frequencies(&self) -> String {
-        let mut out = String::from("stratum\tend\tposition\tA\tC\tG\tT");
-        for (reference, read) in substitutions() {
-            let _ = write!(out, "\t{}>{}", reference.to_char(), read.to_char());
-        }
-        out.push('\n');
-        for (end, end_name) in ENDS {
-            for position in 0..self.window() {
-                let _ = write!(out, "{ALL}\t{end_name}\t{}", position + 1);
-                for reference in Symbol::BASES {
-                    let _ = write!(out, "\t{}", self.covered(end, position, reference));
-                }
-                for (reference, read) in substitutions() {
-                    match self.frequency(end, position, reference, read) {
-                        Some(frequency) => {
-                            let _ = write!(out, "\t{frequency}");
-                        }
-                        None => out.push_str("\tNA"),
+/// The rows of one stratum in `frequencies.tsv`.
+fn frequencies_rows(out: &mut String, name: &str, tally: &Tally) {
+    let counts = &tally.counts;
+    for (end, end_name) in ENDS {
+        for position in 0..counts.window() {
+            let _ = write!(out, "{name}\t{end_name}\t{}", position + 1);
+            for reference in Symbol::BASES {
+                let _ = write!(out, "\t{}", covered(counts, end, position, reference));
+            }
+            for (reference, read) in substitutions() {
+                match frequency(counts, end, position, reference, read) {
+                    Some(frequency) => {
+                        let _ = write!(out, "\t{frequency}");
                     }
+                    None => out.push_str("\tNA"),
+                }
+            }
+            out.push('\n');
+        }
+    }
+}
+
+/// The rows of one stratum in `lengths.tsv`.
+fn lengths_rows(out: &mut String, name: &str, tally: &Tally) {
+    for (strand, strand_name) in STRANDS {
+        for (length, count) in tally.lengths(strand).iter() {
+            let _ = writeln!(out, "{name}\t{strand_name}\t{length}\t{count}");
+        }
+    }
+}
+
+/// The rows of one stratum in `edit_distance.tsv`.
+fn edit_distance_rows(out: &mut String, name: &str, tally: &Tally) {
+    for (distance, count) in tally.edit_distances.iter() {
+        let _ = writeln!(out, "{name}\t{distance}\t{count}");
+    }
+}
+
+/// The rows of one stratum in `composition.tsv`.
+fn composition_rows(out: &mut String, name: &str, tally: &Tally) {
+    let counts = &tally.counts;
+    for (end, end_name) in ENDS {
+        for (strand, strand_name) in STRANDS {
+            for position in 0..counts.window() {
+                let _ = write!(out, "{name}\t{end_name}\t{strand_name}\t{}", position + 1);
+                for read in READ_BASES {
+                    let _ = write!(out, "\t{}", counts.read_total(end, strand, position, read));
                 }
                 out.push('\n');
             }
         }
-        out
+    }
+}
+
+/// One substitution frequency per position of the window; `null` where the
+/// reference base was not covered.
+fn curve(counts: &Counts, end: End, reference: Symbol, read: Symbol) -> Value {
+    (0..counts.window())
+        .map(|position| json!(frequency(counts, end, position, reference, read)))
+        .collect()
+}
+
+/// The entry of one stratum in the summary file.
+fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
+    let all_lengths = || tally.lengths.iter();
+    let length = Summary::of(all_lengths()).map_or(Value::Null, |summary| {
+        json!({
+            "mean": summary.mean,
+            "median": summary.median,
+            "std_dev": summary.std_dev,
+            "min": all_lengths().filter_map(|histogram| histogram.min()).min(),
+            "max": all_lengths().filter_map(|histogram| histogram.max()).max(),
+        })
+    });
+    let mut damage = Map::new();
+    for (end, end_name) in ENDS {
+        damage.insert(
+            end_name.to_owned(),
+            json!({
+                "C>T": curve(&tally.counts, end, Symbol::C, Symbol::T),
+                "G>A": curve(&tally.counts, end, Symbol::G, Symbol::A),
+            }),
+        );
+    }
+    let mut entry = Map::new();
+    entry.insert("name".to_owned(), json!(name));
+    if let Some(keys) = keys {
+        entry.insert("keys".to_owned(), keys);
+    }
+    entry.insert("reads".to_owned(), json!(tally.reads));
+    entry.insert(
+        "reads_forward".to_owned(),
+        json!(tally.lengths(Strand::Forward).total()),
+    );
+    entry.insert(
+        "reads_reverse".to_owned(),
+        json!(tally.lengths(Strand::Reverse).total()),
+    );
+    entry.insert("length".to_owned(), length);
+    entry.insert("damage".to_owned(), Value::Object(damage));
+    Value::Object(entry)
+}
+
+impl ProfileReport<'_> {
+    fn window(&self) -> u32 {
+        self.profile.window()
     }
 
-    /// `lengths.tsv`: number of reads per strand and molecule length.
-    pub fn lengths(&self) -> String {
-        let mut out = String::from("stratum\tstrand\tlength\tcount\n");
-        for (strand, strand_name) in STRANDS {
-            for (length, count) in self.profile.tally.lengths(strand).iter() {
-                let _ = writeln!(out, "{ALL}\t{strand_name}\t{length}\t{count}");
+    /// The groups that have rows in the tables.
+    fn written_strata(&self) -> impl Iterator<Item = &ProfileStratum> {
+        self.profile
+            .strata
+            .iter()
+            .filter(|stratum| stratum.counts.reads() >= self.min_reads_per_stratum)
+    }
+
+    /// Number of groups that have rows in the tables.
+    pub fn strata_in_tables(&self) -> usize {
+        self.written_strata().count()
+    }
+
+    /// Calls `each` for `all` and then for every group that the tables hold,
+    /// with the group, if it is one, and its counters.
+    fn for_each(
+        &self,
+        mut each: impl FnMut(&str, Option<&ProfileStratum>, &Tally) -> io::Result<()>,
+    ) -> io::Result<()> {
+        each(ALL, None, &self.profile.tally)?;
+        for stratum in self.written_strata() {
+            match &stratum.counts {
+                Stratum::Full(tally) => each(&stratum.name, Some(stratum), tally)?,
+                // One at a time: all of them at full size could be far more
+                // than the run has needed so far.
+                Stratum::Small(tally) => each(&stratum.name, Some(stratum), &tally.to_full())?,
+                Stratum::Mid(tally) => each(&stratum.name, Some(stratum), &tally.to_full())?,
             }
         }
-        out
+        Ok(())
     }
 
-    /// `edit_distance.tsv`: number of reads per edit distance.
-    pub fn edit_distance(&self) -> String {
-        let mut out = String::from("stratum\tedit_distance\tcount\n");
-        for (distance, count) in self.profile.tally.edit_distances.iter() {
-            let _ = writeln!(out, "{ALL}\t{distance}\t{count}");
+    /// Writes a table: the line of column names, then the rows of each
+    /// stratum.
+    fn table(
+        &self,
+        out: &mut dyn io::Write,
+        columns: &str,
+        rows: fn(&mut String, &str, &Tally),
+    ) -> io::Result<()> {
+        out.write_all(columns.as_bytes())?;
+        let mut text = String::new();
+        self.for_each(|name, _, tally| {
+            text.clear();
+            rows(&mut text, name, tally);
+            out.write_all(text.as_bytes())
+        })
+    }
+
+    /// `strata.tsv`: every group with its value for each key and its number of
+    /// reads, also the groups that are too small for the other tables. The
+    /// first row is `all`.
+    fn write_strata(&self, out: &mut dyn io::Write) -> io::Result<()> {
+        let keys = self.profile.by.keys();
+        let mut text = String::from("stratum");
+        for key in keys {
+            let _ = write!(text, "\t{}", key.column());
         }
-        out
-    }
-
-    /// `composition.tsv`: the bases of the reads by end, strand and position.
-    /// Soft-clipped bases are not in it.
-    pub fn composition(&self) -> String {
-        let counts = &self.profile.tally.counts;
-        let mut out = String::from("stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n");
-        for (end, end_name) in ENDS {
-            for (strand, strand_name) in STRANDS {
-                for position in 0..self.window() {
-                    let _ = write!(out, "{ALL}\t{end_name}\t{strand_name}\t{}", position + 1);
-                    for read in READ_BASES {
-                        let _ = write!(out, "\t{}", counts.read_total(end, strand, position, read));
-                    }
-                    out.push('\n');
-                }
+        text.push_str("\treads\treads_forward\treads_reverse\n");
+        let all = &self.profile.tally;
+        text.push_str(ALL);
+        for _ in keys {
+            let _ = write!(text, "\t{ALL}");
+        }
+        let _ = writeln!(
+            text,
+            "\t{}\t{}\t{}",
+            all.reads,
+            all.lengths(Strand::Forward).total(),
+            all.lengths(Strand::Reverse).total()
+        );
+        out.write_all(text.as_bytes())?;
+        for stratum in &self.profile.strata {
+            text.clear();
+            text.push_str(&stratum.name);
+            for value in &stratum.values {
+                let _ = write!(text, "\t{value}");
             }
+            let forward = stratum.counts.reads_on(Strand::Forward);
+            let reverse = stratum.counts.reads_on(Strand::Reverse);
+            let _ = writeln!(text, "\t{}\t{forward}\t{reverse}", stratum.counts.reads());
+            out.write_all(text.as_bytes())?;
         }
-        out
-    }
-
-    /// One substitution frequency per position of the window; `null` where the
-    /// reference base was not covered.
-    fn curve(&self, end: End, reference: Symbol, read: Symbol) -> Value {
-        (0..self.window())
-            .map(|position| json!(self.frequency(end, position, reference, read)))
-            .collect()
+        Ok(())
     }
 
     /// `damageprofiler-rs.json`: what was run, what happened to the reads, and
-    /// the summary of the one stratum.
-    pub fn json(&self) -> String {
+    /// a summary of `all` and of every group that the tables hold.
+    fn write_json(&self, out: &mut dyn io::Write) -> io::Result<()> {
         let profile = self.profile;
-        let tally = &profile.tally;
         let named = |names: &[&str], counts: &[u64]| -> Value {
             let map: Map<String, Value> = names
                 .iter()
@@ -505,27 +705,7 @@ impl ProfileReport<'_> {
         };
         let flag_names: Vec<&str> = EXCLUDED_FLAGS.iter().map(|(name, _)| *name).collect();
         let skip_names: Vec<&str> = SkipReason::ALL.iter().map(|reason| reason.name()).collect();
-
-        let all_lengths = || tally.lengths.iter();
-        let length = Summary::of(all_lengths()).map_or(Value::Null, |summary| {
-            json!({
-                "mean": summary.mean,
-                "median": summary.median,
-                "std_dev": summary.std_dev,
-                "min": all_lengths().filter_map(|histogram| histogram.min()).min(),
-                "max": all_lengths().filter_map(|histogram| histogram.max()).max(),
-            })
-        });
-        let mut damage = Map::new();
-        for (end, end_name) in ENDS {
-            damage.insert(
-                end_name.to_owned(),
-                json!({
-                    "C>T": self.curve(end, Symbol::C, Symbol::T),
-                    "G>A": self.curve(end, Symbol::G, Symbol::A),
-                }),
-            );
-        }
+        let by: Vec<&str> = profile.by.keys().iter().map(|key| key.column()).collect();
 
         let document = json!({
             "tool_name": "damageprofiler-rs",
@@ -538,6 +718,8 @@ impl ProfileReport<'_> {
                 "positions": "native",
                 "window": self.window(),
                 "excluded_flags": flag_names,
+                "by": by,
+                "min_reads_per_stratum": self.min_reads_per_stratum,
             },
             "reads": {
                 "records": profile.records,
@@ -546,39 +728,114 @@ impl ProfileReport<'_> {
                 "skipped": named(&skip_names, &profile.skipped),
                 "md_replaced_by_reference": profile.md_replaced,
             },
-            "strata": [{
-                "name": ALL,
-                "reads": tally.reads,
-                "reads_forward": tally.lengths(Strand::Forward).total(),
-                "reads_reverse": tally.lengths(Strand::Reverse).total(),
-                "length": length,
-                "damage": damage,
-            }],
+            "strata_counted": profile.strata.len(),
+            "strata": [],
         });
-        let mut text =
-            serde_json::to_string_pretty(&document).expect("a value of strings and numbers");
-        text.push('\n');
-        text
+        // The entries of the strata are written one by one into the place of
+        // the empty list, so that many of them never exist at the same time.
+        let text = serde_json::to_string_pretty(&document).expect("a value of strings and numbers");
+        let (before, after) = text
+            .rsplit_once("[]")
+            .expect("the list of strata is the last thing in the document");
+        out.write_all(before.as_bytes())?;
+        out.write_all(b"[")?;
+        let mut first = true;
+        self.for_each(|name, stratum, tally| {
+            let keys = stratum.map(|stratum| {
+                let map: Map<String, Value> = by
+                    .iter()
+                    .zip(&stratum.values)
+                    .map(|(key, value)| ((*key).to_owned(), json!(value)))
+                    .collect();
+                Value::Object(map)
+            });
+            let entry = serde_json::to_string_pretty(&stratum_json(name, keys, tally))
+                .expect("a value of strings and numbers");
+            out.write_all(if first { b"\n" } else { b",\n" })?;
+            first = false;
+            for (index, line) in entry.lines().enumerate() {
+                if index > 0 {
+                    out.write_all(b"\n")?;
+                }
+                out.write_all(b"    ")?;
+                out.write_all(line.as_bytes())?;
+            }
+            Ok(())
+        })?;
+        out.write_all(b"\n  ]")?;
+        out.write_all(after.as_bytes())?;
+        out.write_all(b"\n")
     }
 
-    /// The content of one of the [`FILES`].
-    pub fn file(&self, name: &str) -> Option<String> {
+    /// Writes the content of one of the [`FILES`]. `None` for another name.
+    ///
+    /// `counts.tsv` has every pair of reference and read symbol that was seen,
+    /// by end, strand, position and context; pairs that were never seen have
+    /// no row. A `-` as reference is an inserted base, a `-` as read a deleted
+    /// one, `N` anything that is not `A`, `C`, `G` or `T`. `context` is `CpG`,
+    /// `nonCpG` or `unknown` for a reference `C` or `G`, and `.` for
+    /// everything else.
+    ///
+    /// `frequencies.tsv` has, per end and position, both strands together,
+    /// how often each reference base was covered by an `A`, `C`, `G` or `T`
+    /// of the read, and the share of each substitution among those; `NA`
+    /// where the reference base was not covered.
+    ///
+    /// `lengths.tsv` has the number of reads per strand and molecule length,
+    /// `edit_distance.tsv` the number of reads per edit distance, and
+    /// `composition.tsv` the bases of the reads by end, strand and position,
+    /// without soft-clipped bases.
+    pub fn write(&self, name: &str, out: &mut dyn io::Write) -> Option<io::Result<()>> {
         Some(match name {
-            "damageprofiler-rs.json" => self.json(),
-            "counts.tsv" => self.counts(),
-            "frequencies.tsv" => self.frequencies(),
-            "lengths.tsv" => self.lengths(),
-            "edit_distance.tsv" => self.edit_distance(),
-            "composition.tsv" => self.composition(),
+            "damageprofiler-rs.json" => self.write_json(out),
+            "strata.tsv" => self.write_strata(out),
+            "counts.tsv" => self.table(
+                out,
+                "stratum\tend\tstrand\tposition\treference\tread\tcontext\tcount\n",
+                counts_rows,
+            ),
+            "frequencies.tsv" => {
+                let mut columns = String::from("stratum\tend\tposition\tA\tC\tG\tT");
+                for (reference, read) in substitutions() {
+                    let _ = write!(columns, "\t{}>{}", reference.to_char(), read.to_char());
+                }
+                columns.push('\n');
+                self.table(out, &columns, frequencies_rows)
+            }
+            "lengths.tsv" => self.table(out, "stratum\tstrand\tlength\tcount\n", lengths_rows),
+            "edit_distance.tsv" => {
+                self.table(out, "stratum\tedit_distance\tcount\n", edit_distance_rows)
+            }
+            "composition.tsv" => self.table(
+                out,
+                "stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n",
+                composition_rows,
+            ),
             _ => return None,
         })
+    }
+
+    /// The content of one of the [`FILES`] as text. For a profile with very
+    /// many groups, [`ProfileReport::write`] is the one to use.
+    pub fn file(&self, name: &str) -> Option<String> {
+        let mut bytes = Vec::new();
+        self.write(name, &mut bytes)?
+            .expect("writing to memory does not fail");
+        Some(String::from_utf8(bytes).expect("the writers write text"))
+    }
+
+    /// `damageprofiler-rs.json` as text.
+    pub fn json(&self) -> String {
+        self.file("damageprofiler-rs.json")
+            .expect("a name out of FILES")
     }
 
     /// Writes all [`FILES`] into `directory`, which has to exist.
     pub fn write_to(&self, directory: &Path) -> io::Result<()> {
         for name in FILES {
-            let content = self.file(name).expect("a name out of FILES");
-            std::fs::write(directory.join(name), content)?;
+            let mut out = io::BufWriter::new(std::fs::File::create(directory.join(name))?);
+            self.write(name, &mut out).expect("a name out of FILES")?;
+            out.flush()?;
         }
         Ok(())
     }

@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use noodles::sam::alignment::record::cigar::op::Kind;
 use noodles::sam::alignment::record::data::field::{Tag, Value};
+use noodles::sam::header::record::value::map::read_group;
 use noodles::{bam, bgzf, sam};
 
 use crate::record::{CigarKind, CigarOp, Flags, Record};
@@ -32,11 +33,24 @@ pub struct ReferenceInfo {
     pub length: u64,
 }
 
+/// One read group of the input's header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadGroupInfo {
+    /// Identifier, as in `@RG ID`; what the `RG` tag of a read holds.
+    pub id: Vec<u8>,
+    /// Sample, as in `@RG SM`.
+    pub sample: Option<Vec<u8>>,
+    /// Library, as in `@RG LB`.
+    pub library: Option<Vec<u8>>,
+}
+
 /// What the engine needs from the header of an alignment file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Header {
     /// The reference sequences in header order; [`Record::reference_id`] indexes this.
     pub references: Vec<ReferenceInfo>,
+    /// The read groups in header order.
+    pub read_groups: Vec<ReadGroupInfo>,
 }
 
 impl Header {
@@ -650,9 +664,24 @@ impl AlignmentFile {
                 length: usize::from(map.length()) as u64,
             })
             .collect();
+        let read_groups = hts_header
+            .read_groups()
+            .iter()
+            .map(|(id, map)| {
+                let field = |tag| map.other_fields().get(&tag).map(|value| value.to_vec());
+                ReadGroupInfo {
+                    id: id.to_vec(),
+                    sample: field(read_group::tag::SAMPLE),
+                    library: field(read_group::tag::LIBRARY),
+                }
+            })
+            .collect();
         Ok(Self {
             format,
-            header: Header { references },
+            header: Header {
+                references,
+                read_groups,
+            },
             hts_header: Arc::new(hts_header),
             number: 0,
             tail,

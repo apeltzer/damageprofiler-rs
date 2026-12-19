@@ -266,7 +266,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     let provider = reference
         .as_ref()
         .map(|(fasta, _)| fasta as &dyn ReferenceProvider);
-    let groups = legacy::count_with(
+    let groups = legacy::count_groups(
         &mut input,
         provider,
         options.only_merged,
@@ -278,7 +278,8 @@ fn run(options: &Options) -> Result<(), Failure> {
     input::warn_if_cut_off(&input);
     let groups = groups.map_err(|error| Failure::input(format!("{}: {error}", options.input)))?;
 
-    for group in &groups {
+    // One group at a time: each has its full table only while it is written.
+    for group in groups {
         let directory = match &group.species {
             Some(name) => options.output.join(name),
             None => options.output.clone(),
@@ -294,7 +295,7 @@ fn run(options: &Options) -> Result<(), Failure> {
             .map_err(|error| {
                 Failure::input(format!("cannot write to {}: {error}", directory.display()))
             })?;
-        report(group, &directory);
+        report(&group, &directory);
         if !files.order_is_known() {
             eprintln!(
                 "  warning: the read lengths or edit distances are so many that the order in \

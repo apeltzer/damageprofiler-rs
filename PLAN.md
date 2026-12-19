@@ -205,6 +205,7 @@ As built in M1-07:
 
 - Options: `-i`, `-o`, `-r` and `--window` (25 unless given). The other options of the tables above arrive with their issues; until then they are unknown options and an error.
 - Files: `damageprofiler-rs.json`, `counts.tsv`, `frequencies.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`, described in [docs/profile-output.md](docs/profile-output.md). Every table has the `stratum` column of the layout below, with the one value `all` until M2-03. The JSON file has format version 0.1 until M3-01 publishes its schema.
+- Added with M2-03: `--by` with the keys `reference`, `sample`, `library` and `read-group`, and `--min-reads-per-stratum` (1 unless given). Several keys give a group per combination of values that has a read. A stratum is named by its values joined with `;`, `*` for a value that is not known and `%` escapes for the few characters that would break a name; `all` comes first. A seventh file, `strata.tsv`, lists every group with its reads, also those too small for the tables. Strata come in the order of the header.
 - A substitution frequency is the count of the pair divided by the number of times the reference base was under an `A`, `C`, `G` or `T` of the read, both strands together. Reads showing `N` or a deletion there are not in the denominator.
 - Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
 - When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
@@ -319,6 +320,8 @@ As built with M2-01 ([decision record](docs/decisions/0002-threads.md)): the pip
 **Performance targets.** These are goals to be measured in M7, not claims: at least ten times the throughput of DamageProfiler 1.1 on one thread; peak memory below 1 GB excluding the cached contig, for any number of reads (CRAM files with very large containers need an exception or a limit on concurrent containers, see [the decision record](docs/decisions/0001-hts-library.md)); near-linear scaling of decoding up to eight threads.
 
 As built with M2-02: nothing that `legacy` or `profile` keeps grows with the number of reads. For each group of reads there is the count tensor, the histograms, for `legacy` the order in which read lengths were first seen, and ten names of skipped reads; every worker thread has its own set until the end of the run. With sixteen threads, 2,147,510,185 records of 30 to 76 bases took 23 to 25 MB ([tests/scale/record.md](tests/scale/record.md)). Memory does grow with the number of distinct read lengths and edit distances, with the number of names given to `-s` times the number of threads, which M2-03 is to bound, and with `-r` by the longest reference sequence that has reads.
+
+As built with M2-03 ([decision record](docs/decisions/0003-strata.md)): the counts of a group of reads go through three forms. A list of the cells in use, four bytes each, while at most an eighth of the cells are in use; a 16-bit number for every cell after that, a quarter of the full size; and the 64-bit tensor described above only when a count has passed 65,535. A run without groups counts into the 64-bit tensor as before. Each worker keeps its groups in a map of its own and hands them over to a store shared by all workers when the map passes its share of 256 MB, so memory is that of every group once and not once per thread. `legacy -s/-sf` uses the same store, looks the groups of a read up by the number of its reference sequence, and gives each name its full table only while its files are written. Four million made-up reads on 958,968 of a million contigs: 5.3 s and 2.2 GB on one thread, 1.6 s with sixteen, of which 0.4 GB is the header itself; about 1.9 kB per group of three reads. Many groups of middle size remain the expensive case, at 12 kB each from a few hundred reads on, and writing a million groups into the tables takes 12 GB of disk, which `--min-reads-per-stratum` is there to avoid.
 
 ## 9. Libraries and tooling
 
@@ -497,7 +500,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 - [x] M2-01 Multithreaded decoding and worker pool; thread-count invariance test
 - [x] M2-02 Bounded memory, tested above 2^31 records
-- [ ] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
+- [x] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
 - [ ] M2-04 `--max-reads`, `--subsample`, `--seed`
 - [ ] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [ ] M2-06 Region and reference restriction, using the index when present
