@@ -41,15 +41,21 @@ impl Symbol {
     /// before it reports a column, so the same rule serves both.
     #[inline]
     pub const fn of(byte: u8) -> Self {
-        match byte {
-            b'A' => Self::A,
-            b'C' => Self::C,
-            b'G' => Self::G,
-            b'T' => Self::T,
-            b'-' => Self::Gap,
-            _ => Self::Other,
-        }
+        Self::OF[byte as usize]
     }
+
+    /// The symbol of every byte. A table and not a `match`, because which
+    /// base comes next cannot be foreseen: a branch on it is guessed wrong
+    /// every other time, and this is asked twice for every column.
+    const OF: [Self; 256] = {
+        let mut of = [Self::Other; 256];
+        of[b'A' as usize] = Self::A;
+        of[b'C' as usize] = Self::C;
+        of[b'G' as usize] = Self::G;
+        of[b'T' as usize] = Self::T;
+        of[b'-' as usize] = Self::Gap;
+        of
+    };
 
     /// The character the symbol is written as; `N` for [`Symbol::Other`].
     pub const fn to_char(self) -> char {
@@ -101,7 +107,7 @@ fn base_of(window: u32, end: End, strand: Strand, position: u32) -> Option<usize
 
 /// Where the context-specific count of a pair lives, if it has one.
 #[inline]
-fn context_cell(reference: Symbol, read: Symbol, context: Context) -> Option<usize> {
+const fn context_cell(reference: Symbol, read: Symbol, context: Context) -> Option<usize> {
     let reference = match reference {
         Symbol::C => 0,
         Symbol::G => 1,
@@ -115,9 +121,59 @@ fn context_cell(reference: Symbol, read: Symbol, context: Context) -> Option<usi
     Some(PAIRS + (reference * SYMBOLS + read as usize) * 2 + context)
 }
 
+/// For a reference symbol in a context: the context-specific cell of the
+/// pair with read symbol `A`, or [`NO_CONTEXT`]. The cells of the other read
+/// symbols follow two apart.
+const CONTEXT_CELL_OF_A: [[u8; 4]; SYMBOLS] = {
+    let contexts = [
+        Context::None,
+        Context::CpG,
+        Context::NonCpG,
+        Context::Unknown,
+    ];
+    let mut cells = [[NO_CONTEXT; 4]; SYMBOLS];
+    let mut reference = 0;
+    while reference < SYMBOLS {
+        let mut context = 0;
+        while context < contexts.len() {
+            let of = contexts[context];
+            if let Some(cell) = context_cell(Symbol::ALL[reference], Symbol::A, of) {
+                cells[reference][of as usize] = cell as u8;
+            }
+            context += 1;
+        }
+        reference += 1;
+    }
+    cells
+};
+
+const NO_CONTEXT: u8 = u8::MAX;
+
+/// The two cells of a column, counted from the first cell of its position,
+/// and what to add to the second: the cell of the pair, and its
+/// context-specific cell with 1, or the cell of the pair once more with 0.
+///
+/// The same as [`context_cell`] says, without a branch: whether a reference
+/// base is a C or G in a known context changes from column to column.
+#[inline]
+fn cells_of_column(reference: Symbol, read: Symbol, context: Context) -> (usize, usize, bool) {
+    let pair = reference as usize * SYMBOLS + read as usize;
+    let of_a = CONTEXT_CELL_OF_A[reference as usize][context as usize];
+    let has = of_a != NO_CONTEXT;
+    let in_context = if has {
+        of_a as usize + read as usize * 2
+    } else {
+        pair
+    };
+    (pair, in_context, has)
+}
+
 /// Somewhere to count columns: [`Counts`], or for one of many groups of reads
 /// [`SparseCounts`] while few reads have gone in and [`Counts16`] after that.
 pub trait Cells {
+    /// Number of positions counted from each end.
+    fn window(&self) -> u32;
+
     /// Counts one column at one end. Positions outside the window are ignored.
     fn add(
         &mut self,
@@ -176,10 +232,9 @@ impl Counts {
         let Some(base) = self.base(end, strand, position) else {
             return;
         };
-        self.cells[base + reference as usize * SYMBOLS + read as usize] += 1;
-        if let Some(cell) = Self::context_cell(reference, read, context) {
-            self.cells[base + cell] += 1;
-        }
+        let (pair, in_context, has) = cells_of_column(reference, read, context);
+        self.cells[base + pair] += 1;
+        self.cells[base + in_context] += u64::from(has);
     }
 
     /// How often `reference` faced `read` at this position, in any context.
@@ -273,6 +328,11 @@ impl Counts {
 
 impl Cells for Counts {
     #[inline]
+    fn window(&self) -> u32 {
+        self.window
+    }
+
+    #[inline]
     fn add(
         &mut self,
         end: End,
@@ -341,13 +401,24 @@ impl Counts16 {
         !self.spilled.is_empty()
     }
 
+    /// Adds 1 or 0 to a cell.
     #[inline]
-    fn bump(&mut self, index: usize) {
+    fn bump(&mut self, index: usize, by: bool) {
         let cell = &mut self.cells[index];
-        match cell.checked_add(1) {
+        match cell.checked_add(u16::from(by)) {
             Some(more) => *cell = more,
-            None => self.spilled.push(index as u32),
+            None => self.spill(index),
         }
+    }
+
+    /// Notes a count that did not fit. Kept out of the way of [`Self::bump`]:
+    /// with this in line, counting a column was not put in line into the walk
+    /// over a read, and the call cost more than the count
+    /// (`docs/decisions/0007-speed.md`, step 5).
+    #[cold]
+    #[inline(never)]
+    fn spill(&mut self, index: usize) {
+        self.spilled.push(index as u32);
     }
 
     /// The same counts as a tensor of 64-bit numbers.
@@ -431,6 +502,11 @@ impl Counts16 {
 
 impl Cells for Counts16 {
     #[inline]
+    fn window(&self) -> u32 {
+        self.window
+    }
+
+    #[inline]
     fn add(
         &mut self,
         end: End,
@@ -443,10 +519,9 @@ impl Cells for Counts16 {
         let Some(base) = base_of(self.window, end, strand, position) else {
             return;
         };
-        self.bump(base + reference as usize * SYMBOLS + read as usize);
-        if let Some(cell) = context_cell(reference, read, context) {
-            self.bump(base + cell);
-        }
+        let (pair, in_context, has) = cells_of_column(reference, read, context);
+        self.bump(base + pair, true);
+        self.bump(base + in_context, has);
     }
 }
 
@@ -739,6 +814,11 @@ impl PartialEq for SparseCounts {
 impl Eq for SparseCounts {}
 
 impl Cells for SparseCounts {
+    #[inline]
+    fn window(&self) -> u32 {
+        self.window
+    }
+
     #[inline]
     fn add(
         &mut self,

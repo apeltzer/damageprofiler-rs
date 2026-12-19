@@ -96,6 +96,8 @@ pub struct Threads {
     room_for_groups: Option<usize>,
     /// See [`Threads::all_counting`].
     all_count: bool,
+    /// See [`Threads::unpacking`]. In thousandths.
+    unpacking: u16,
 }
 
 impl Default for Threads {
@@ -111,7 +113,13 @@ impl Threads {
         batch: BatchSize::DEFAULT,
         room_for_groups: None,
         all_count: false,
+        unpacking: Self::A_THIRD,
     };
+
+    /// The share of unpacking for an input that nothing is known of. Between
+    /// what was measured for short reads of ancient DNA, 0.27, and for reads
+    /// of 100 bases with many tags, 0.45 (`docs/decisions/0007-speed.md`).
+    const A_THIRD: u16 = 333;
 
     /// `total` threads at work; zero is taken as one.
     ///
@@ -156,6 +164,21 @@ impl Threads {
         }
     }
 
+    /// The same threads, divided for an input of which unpacking is this
+    /// share of the work, between 0 and 1: with several threads, that share
+    /// of them unpacks, and at least one does and at least one counts. The
+    /// result of a run does not depend on it.
+    ///
+    /// [`RecordSizes::share_of_unpacking`](crate::source::RecordSizes::share_of_unpacking)
+    /// estimates the share for a BAM file.
+    #[must_use]
+    pub fn unpacking(self, share: f64) -> Self {
+        Self {
+            unpacking: (share.clamp(0.0, 1.0) * 1000.0).round() as u16,
+            ..self
+        }
+    }
+
     /// The bytes asked for with [`Threads::with_room_for_groups`], if any.
     pub const fn room_for_groups(self) -> Option<usize> {
         self.room_for_groups
@@ -168,15 +191,23 @@ impl Threads {
 
     /// Threads that unpack compressed input; zero if the calling thread does it.
     ///
-    /// A quarter of the threads, because unpacking a BAM file took about a
-    /// quarter of the time of counting it when this was measured
-    /// (`docs/decisions/0002-threads.md`).
+    /// The share of the threads that unpacking is of the work
+    /// ([`Threads::unpacking`]), to the nearest whole thread, and one at
+    /// least; one at least is left to count.
     pub const fn unpackers(self) -> usize {
         match self.total.get() {
             _ if self.all_count => 0,
             1 => 0,
-            total if total < 8 => 1,
-            total => total / 4,
+            total => {
+                let nearest = (total * self.unpacking as usize + 500) / 1000;
+                if nearest < 1 {
+                    1
+                } else if nearest > total - 1 {
+                    total - 1
+                } else {
+                    nearest
+                }
+            }
         }
     }
 
@@ -633,22 +664,44 @@ mod tests {
 
     #[test]
     fn threads_are_divided_between_unpacking_and_counting() {
-        let split = |total| {
-            let threads = Threads::new(total);
+        let split = |total, share: Option<f64>| {
+            let threads = match share {
+                Some(share) => Threads::new(total).unpacking(share),
+                None => Threads::new(total),
+            };
             (threads.unpackers(), threads.workers())
         };
         // One thread does everything itself.
-        assert_eq!(split(1), (0, 0));
-        assert_eq!(split(0), (0, 0));
-        assert_eq!(split(2), (1, 1));
-        assert_eq!(split(4), (1, 3));
-        assert_eq!(split(7), (1, 6));
-        assert_eq!(split(8), (2, 6));
-        assert_eq!(split(16), (4, 12));
+        for share in [None, Some(0.0), Some(0.5), Some(1.0)] {
+            assert_eq!(split(1, share), (0, 0));
+            assert_eq!(split(0, share), (0, 0));
+            assert_eq!(split(2, share), (1, 1));
+        }
+        // Nothing known of the input: a third unpacks.
+        assert_eq!(split(3, None), (1, 2));
+        assert_eq!(split(4, None), (1, 3));
+        assert_eq!(split(8, None), (3, 5));
+        assert_eq!(split(16, None), (5, 11));
+        // The shares that were measured, and the divisions that were the
+        // fastest with them: short reads of ancient DNA,
+        for (total, unpackers) in [(3, 1), (4, 1), (6, 2), (8, 2), (10, 3), (12, 3)] {
+            assert_eq!(split(total, Some(0.27)), (unpackers, total - unpackers));
+        }
+        // and reads of 100 bases with many tags.
+        for (total, unpackers) in [(3, 1), (4, 2), (5, 2), (6, 3), (10, 4), (12, 5), (16, 7)] {
+            assert_eq!(split(total, Some(0.44)), (unpackers, total - unpackers));
+        }
+        // Whatever the share, both kinds of thread are there.
         for total in 2..=64 {
-            let threads = Threads::new(total);
-            assert_eq!(threads.unpackers() + threads.workers(), total);
-            assert!(threads.unpackers() >= 1 && threads.workers() >= 1);
+            for share in [-1.0, 0.0, 0.01, 0.3, 0.5, 0.99, 1.0, 7.0, f64::NAN] {
+                let threads = Threads::new(total).unpacking(share);
+                assert_eq!(threads.unpackers() + threads.workers(), total);
+                assert!(threads.unpackers() >= 1 && threads.workers() >= 1);
+            }
+            assert_eq!(Threads::new(total).unpacking(0.0).unpackers(), 1);
+            assert_eq!(Threads::new(total).unpacking(1.0).workers(), 1);
+            let none = Threads::new(total).unpacking(0.9).all_counting();
+            assert_eq!((none.unpackers(), none.workers()), (0, total));
         }
     }
 

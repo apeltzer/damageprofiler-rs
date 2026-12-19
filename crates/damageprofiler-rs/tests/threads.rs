@@ -133,6 +133,82 @@ fn many() -> Vec<String> {
     many_reads::records(20_000)
 }
 
+/// With several threads, the first records of a BAM file are looked at before
+/// the run, to divide the threads. A stream that is given by a name must not
+/// be looked into: what is read from it is gone.
+#[test]
+#[cfg(unix)]
+fn a_stream_given_by_name_is_read_from_its_first_byte() {
+    use std::process::{Command, Stdio};
+
+    let directory = scratch("named-stream");
+    let bam = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/regions/reads.bam");
+    let bam = bam.to_str().expect("a path in UTF-8");
+    for command in ["profile", "legacy"] {
+        let from_file = run(&directory, command, &["-i", bam], "4", None);
+        assert_eq!(from_file.code, Some(0), "{}", from_file.stderr);
+        // The summaries name the input, and so do lines at the top of the
+        // tables of `legacy`.
+        let tables = |outcome: &Outcome| {
+            let tables: BTreeMap<String, String> = outcome
+                .files
+                .iter()
+                .filter(|(name, _)| !name.ends_with(".json"))
+                .map(|(name, content)| {
+                    let lines = String::from_utf8_lossy(content)
+                        .lines()
+                        .filter(|line| {
+                            !line.starts_with("# using mapped file")
+                                && !line.starts_with("# Sample ID")
+                                && !line.starts_with("#Edit distances for file")
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (name.clone(), lines)
+                })
+                .collect();
+            assert!(tables.len() >= 5, "{:?}", tables.keys());
+            let lines: usize = tables.values().map(|table| table.lines().count()).sum();
+            assert!(lines > 100, "{lines} lines");
+            tables
+        };
+
+        // Standard input as a pipe.
+        let piped = run(
+            &directory,
+            command,
+            &["-i", "/dev/stdin"],
+            "4",
+            Some(Path::new(bam)),
+        );
+        assert_eq!(piped.code, Some(0), "{command}: {}", piped.stderr);
+        assert!(tables(&piped) == tables(&from_file), "{command}, a pipe");
+
+        // Standard input as the file itself, as after `< reads.bam`. On some
+        // systems `/dev/stdin` is then the very handle that the program got,
+        // and what is read from one is read from the other.
+        let out = format!("out-{command}-redirected");
+        let status = Command::new(env!("CARGO_BIN_EXE_damageprofiler-rs"))
+            .current_dir(&directory)
+            .args([command, "-i", "/dev/stdin", "-o", &out, "--threads", "4"])
+            .stdin(Stdio::from(fs::File::open(bam).expect("the input file")))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("the program runs");
+        assert_eq!(status.code(), Some(0), "{command}, redirected");
+        let redirected = Outcome {
+            code: status.code(),
+            stderr: String::new(),
+            files: tree(&directory.join(&out)),
+        };
+        assert!(
+            tables(&redirected) == tables(&from_file),
+            "{command}, redirected"
+        );
+    }
+}
+
 #[test]
 fn files_and_messages_are_the_same() {
     let directory = scratch("same");

@@ -167,26 +167,28 @@ impl<'a> ReferenceResolver<'a> {
         }
     }
 
-    /// The reference sequence the record is aligned to and its start on it.
-    fn placement(&mut self, record: &Record) -> Result<(Arc<[u8]>, u64), ResolveError> {
+    /// Makes the reference sequence that the record is aligned to the one at
+    /// hand, in `self.contig`, and gives the start of the record on it.
+    ///
+    /// The sequence is not handed out as another owner of it: the count of
+    /// its owners is shared by all threads, and with sixteen of them changing
+    /// it twice for every read, a run on a CRAM file took 0.41 s instead of
+    /// 0.29 s (`docs/decisions/0007-speed.md`).
+    fn place(&mut self, record: &Record) -> Result<u64, ResolveError> {
         let provider = self.provider.expect("only called with a provider");
         let (Some(id), Some(position)) = (record.reference_id, record.position) else {
             return Err(ResolveError::Unplaced);
         };
-        if let Some((cached, contig)) = &self.contig
-            && *cached == id
-        {
-            return Ok((Arc::clone(contig), position));
+        if !matches!(&self.contig, Some((cached, _)) if *cached == id) {
+            let info = self
+                .header
+                .reference(Some(id))
+                .ok_or(ResolveError::Unplaced)?;
+            // Let go of the previous sequence before the next one is read.
+            self.contig = None;
+            self.contig = Some((id, provider.sequence(&info.name)?));
         }
-        let info = self
-            .header
-            .reference(Some(id))
-            .ok_or(ResolveError::Unplaced)?;
-        // Let go of the previous sequence before the next one is read.
-        self.contig = None;
-        let contig = provider.sequence(&info.name)?;
-        self.contig = Some((id, Arc::clone(&contig)));
-        Ok((contig, position))
+        Ok(position)
     }
 
     /// The pseudo-reference DamageProfiler 1.1 works with.
@@ -215,12 +217,16 @@ impl<'a> ReferenceResolver<'a> {
         if self.provider.is_none() {
             return Err(own.map_or(ResolveError::NoMd, ResolveError::Md));
         }
-        let (contig, position) = self.placement(record)?;
+        let position = self.place(record)?;
+        let contig: &[u8] = match &self.contig {
+            Some((_, contig)) => contig,
+            None => unreachable!("a sequence was just put there"),
+        };
         htsjdk_md(
             &record.cigar,
             &record.sequence,
             position,
-            &contig,
+            contig,
             &mut self.md,
         );
         match reference_from_md(&record.cigar, &record.sequence, &self.md, &mut self.bases) {
@@ -259,7 +265,11 @@ impl<'a> ReferenceResolver<'a> {
         if self.provider.is_none() {
             return Err(own.map_or(ResolveError::NoMd, ResolveError::Md));
         }
-        let (contig, position) = self.placement(record)?;
+        let position = self.place(record)?;
+        let contig: &[u8] = match &self.contig {
+            Some((_, contig)) => contig,
+            None => unreachable!("a sequence was just put there"),
+        };
         let length = contig.len() as u64;
         let end = position + record.reference_span();
         if end > length {

@@ -22,6 +22,8 @@ use crate::record::{CigarKind, Record, Strand};
 
 mod dp11;
 mod native;
+#[cfg(test)]
+mod plain;
 
 pub use dp11::Dp11View;
 pub use native::NativeView;
@@ -114,11 +116,21 @@ pub trait EventSink {
     fn column(&mut self, column: &Column);
     /// The record is complete. Called once, after its last column.
     fn read(&mut self, summary: &ReadSummary);
+    /// How far from an end of the molecule the sink looks: a column whose
+    /// `pos5` and `pos3` are both this number or more is of no use to it, and
+    /// a view may leave such columns out. `None`, which is what a sink says
+    /// unless it knows better, asks for every column.
+    ///
+    /// What a view reports once per record does not depend on this.
+    #[inline]
+    fn window(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// A borrowed sink is a sink.
 impl<S: EventSink + ?Sized> EventSink for &mut S {
-    #[inline]
+    #[inline(always)]
     fn column(&mut self, column: &Column) {
         (**self).column(column);
     }
@@ -126,11 +138,16 @@ impl<S: EventSink + ?Sized> EventSink for &mut S {
     fn read(&mut self, summary: &ReadSummary) {
         (**self).read(summary);
     }
+
+    #[inline]
+    fn window(&self) -> Option<u32> {
+        (**self).window()
+    }
 }
 
 /// Two sinks that take the same events, the first one first.
 impl<A: EventSink, B: EventSink> EventSink for (A, B) {
-    #[inline]
+    #[inline(always)]
     fn column(&mut self, column: &Column) {
         self.0.column(column);
         self.1.column(column);
@@ -139,6 +156,54 @@ impl<A: EventSink, B: EventSink> EventSink for (A, B) {
     fn read(&mut self, summary: &ReadSummary) {
         self.0.read(summary);
         self.1.read(summary);
+    }
+
+    /// The wider of the two.
+    #[inline]
+    fn window(&self) -> Option<u32> {
+        Some(self.0.window()?.max(self.1.window()?))
+    }
+}
+
+/// Which columns of a molecule a sink looks at ([`EventSink::window`]).
+///
+/// Positions are counted in the stored orientation: `before` is the number
+/// of bases of the molecule left of a column.
+#[derive(Clone, Copy, Debug)]
+struct Reach {
+    window: Option<u32>,
+    /// Columns with fewer bases before them are within reach of the left end.
+    left: u32,
+    /// Columns with this many bases before them, or more, are within reach of
+    /// the right end.
+    right: u32,
+}
+
+impl Reach {
+    fn new(window: Option<u32>, molecule: u32) -> Self {
+        let width = window.unwrap_or(u32::MAX);
+        Self {
+            window,
+            left: width.min(molecule),
+            right: molecule.saturating_sub(width),
+        }
+    }
+
+    /// For a run of `len` columns with one base each, the first of which has
+    /// `before` bases before it: the columns `..head` and `tail..` of the run
+    /// are within reach of an end, those between are not.
+    #[inline]
+    fn of(&self, before: u32, len: u32) -> (usize, usize) {
+        let head = self.left.saturating_sub(before).min(len);
+        let tail = self.right.saturating_sub(before).clamp(head, len);
+        (head as usize, tail as usize)
+    }
+
+    /// Whether a column at these distances from the two ends is within reach.
+    #[inline]
+    fn holds(&self, pos5: u32, pos3: u32) -> bool {
+        self.window
+            .is_none_or(|window| pos5 < window || pos3 < window)
     }
 }
 
@@ -327,6 +392,8 @@ pub(crate) mod testing {
     pub struct Collect {
         pub columns: Vec<Column>,
         pub reads: Vec<ReadSummary>,
+        /// How far from the ends it says it looks; `None` for every column.
+        pub window: Option<u32>,
     }
 
     impl EventSink for Collect {
@@ -336,6 +403,10 @@ pub(crate) mod testing {
 
         fn read(&mut self, summary: &ReadSummary) {
             self.reads.push(*summary);
+        }
+
+        fn window(&self) -> Option<u32> {
+            self.window
         }
     }
 
@@ -430,5 +501,206 @@ mod tests {
 
         let r = record("*", "ACGT", false);
         assert_eq!(Shape::check(&r, &reference), Err(WalkError::NoCigar));
+    }
+}
+
+#[cfg(test)]
+mod against_plain {
+    //! The views in use against the plain ones of [`plain`], on made-up
+    //! alignments.
+
+    use super::testing::Collect;
+    use super::*;
+    use crate::record::{CigarOp, Flags};
+    use crate::tally::Tally;
+
+    /// A small generator of numbers, the same on every run.
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+
+        fn of<T: Copy>(&mut self, choices: &[T]) -> T {
+            choices[self.below(choices.len() as u64) as usize]
+        }
+
+        fn bases(&mut self, len: usize, letters: &[u8]) -> Vec<u8> {
+            (0..len).map(|_| self.of(letters)).collect()
+        }
+    }
+
+    /// An alignment with its reference, as a view takes them: any operations
+    /// in any order, some of them of no length, any byte for a base.
+    fn made_up(numbers: &mut Numbers) -> (Record, Vec<u8>, Option<u8>, Option<u8>) {
+        // Mostly the four bases, so that matches, mismatches and CpGs are
+        // common; sometimes anything that a file may hold.
+        let letters: &[u8] = match numbers.below(4) {
+            0 => b"ACGT",
+            1 => b"CG",
+            2 => b"ACGTacgtNn",
+            _ => b"ACGTUacgtuNnRYKMBVDHSW-0.=*",
+        };
+        let kinds = [
+            CigarKind::Match,
+            CigarKind::Match,
+            CigarKind::Match,
+            CigarKind::SequenceMatch,
+            CigarKind::SequenceMismatch,
+            CigarKind::Insertion,
+            CigarKind::Deletion,
+            CigarKind::Skip,
+            CigarKind::SoftClip,
+            CigarKind::HardClip,
+            CigarKind::Pad,
+        ];
+        let longest = numbers.of(&[1, 4, 4, 30, 30, 400]);
+        let cigar: Vec<CigarOp> = (0..1 + numbers.below(7))
+            .map(|_| CigarOp {
+                kind: numbers.of(&kinds),
+                len: numbers.below(longest + 1) as u32,
+            })
+            .collect();
+        let of = |wanted: fn(CigarKind) -> bool| -> usize {
+            cigar
+                .iter()
+                .filter(|op| wanted(op.kind))
+                .map(|op| op.len as usize)
+                .sum()
+        };
+        let read = of(|kind| kind.consumes_read());
+        let under = of(|kind| kind.is_aligned() || kind == CigarKind::Deletion);
+        let mut sequence = numbers.bases(read, letters);
+        let mut reference = numbers.bases(under, letters);
+        // A read that mostly agrees with its reference.
+        if numbers.below(2) == 0 {
+            for (base, other) in sequence.iter_mut().zip(&reference) {
+                if numbers.below(8) > 0 {
+                    *base = *other;
+                }
+            }
+        }
+        if numbers.below(8) == 0 {
+            reference.make_ascii_lowercase();
+        }
+        let qualities = if numbers.below(2) == 0 {
+            Vec::new()
+        } else {
+            (0..read).map(|_| numbers.below(42) as u8).collect()
+        };
+        let record = Record {
+            flags: Flags(numbers.of(&[0, Flags::REVERSE])),
+            cigar,
+            sequence,
+            qualities,
+            ..Record::default()
+        };
+        let flank = |numbers: &mut Numbers| (numbers.below(3) > 0).then(|| numbers.of(letters));
+        let (before, after) = (flank(numbers), flank(numbers));
+        (record, reference, before, after)
+    }
+
+    fn within(column: &Column, window: u32) -> bool {
+        column.pos5 < window || column.pos3 < window
+    }
+
+    #[test]
+    fn the_views_report_what_the_plain_ones_report() {
+        let mut numbers = Numbers(0x853c_49e6_748f_ea9b);
+        let (mut columns, mut left_out, mut refused) = (0, 0, 0);
+        for round in 0..60_000 {
+            let (record, bases, before, after) = made_up(&mut numbers);
+            let reference = AlignedReference {
+                bases: &bases,
+                before,
+                after,
+            };
+            let window = numbers.of(&[0, 1, 2, 3, 5, 10, 25, 100, 1000]);
+            for native in [true, false] {
+                let what = format!("round {round}, native {native}, {record:?}, {reference:?}");
+                let mut plain = Collect::default();
+                let mut every = Collect::default();
+                let mut some = Collect {
+                    window: Some(window),
+                    ..Collect::default()
+                };
+                let (mut tally, mut plain_tally) = if native {
+                    (Tally::native(window), Tally::native(window))
+                } else {
+                    (Tally::dp11(), Tally::dp11())
+                };
+                let results = if native {
+                    [
+                        plain::native(&record, &reference, &mut plain),
+                        NativeView.walk(&record, &reference, &mut every),
+                        NativeView.walk(&record, &reference, &mut some),
+                        plain::native(&record, &reference, &mut plain_tally),
+                        NativeView.walk(&record, &reference, &mut tally),
+                    ]
+                } else {
+                    [
+                        plain::dp11(&record, &reference, &mut plain),
+                        Dp11View.walk(&record, &reference, &mut every),
+                        Dp11View.walk(&record, &reference, &mut some),
+                        plain::dp11(&record, &reference, &mut plain_tally),
+                        Dp11View.walk(&record, &reference, &mut tally),
+                    ]
+                };
+                assert!(results.iter().all(|result| *result == results[0]), "{what}");
+                refused += usize::from(results[0].is_err());
+
+                // Asked for every column: the same columns in the same order.
+                assert_eq!(every.columns, plain.columns, "{what}");
+                assert_eq!(every.reads, plain.reads, "{what}");
+                // Asked for those near the ends: these, all of them, no
+                // others, and the same said of the read.
+                let near: Vec<Column> = plain
+                    .columns
+                    .iter()
+                    .filter(|column| within(column, window))
+                    .copied()
+                    .collect();
+                assert_eq!(some.columns, near, "window {window}, {what}");
+                assert_eq!(some.reads, plain.reads, "window {window}, {what}");
+                // And the counts are the same.
+                assert_eq!(tally, plain_tally, "{what}");
+                columns += plain.columns.len();
+                left_out += plain.columns.len() - some.columns.len();
+            }
+        }
+        // The test has seen what it is for.
+        assert!(columns > 3_000_000, "{columns} columns");
+        assert!(left_out > 1_000_000, "{left_out} columns left out");
+        assert!(refused < 1_000, "{refused} alignments refused");
+    }
+
+    #[test]
+    fn two_sinks_are_given_what_the_one_that_looks_further_asks_for() {
+        let window = |a, b| {
+            let (a, b) = (
+                Collect {
+                    window: a,
+                    ..Collect::default()
+                },
+                Collect {
+                    window: b,
+                    ..Collect::default()
+                },
+            );
+            (a, b).window()
+        };
+        assert_eq!(window(Some(3), Some(7)), Some(7));
+        assert_eq!(window(Some(7), Some(0)), Some(7));
+        assert_eq!(window(None, Some(7)), None);
+        assert_eq!(window(Some(7), None), None);
+        let mut tally = Tally::native(25);
+        assert_eq!(tally.window(), Some(25));
+        let borrowed = &mut tally;
+        assert_eq!(EventSink::window(&borrowed), Some(25));
+        assert_eq!(crate::statistics::FirstSeen::new().window(), Some(0));
     }
 }

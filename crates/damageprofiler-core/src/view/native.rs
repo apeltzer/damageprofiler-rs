@@ -1,8 +1,8 @@
 //! The position convention of the `profile` command.
 
 use super::{
-    AlignedReference, AlignmentView, CLIP, Column, ColumnKind, Context, EventSink, GAP, Shape,
-    WalkError,
+    AlignedReference, AlignmentView, CLIP, Column, ColumnKind, Context, EventSink, GAP, Reach,
+    Shape, WalkError,
 };
 use crate::record::{CigarKind, CigarOp, Record};
 
@@ -52,25 +52,80 @@ const fn complement(base: u8) -> u8 {
     }
 }
 
+/// What a byte of the read or of the reference is reported as: folded to
+/// uppercase, and for a reverse-strand read complemented.
+///
+/// Tables and not branches, here and below: which base comes next cannot be
+/// foreseen, so a branch on it is often guessed wrong, and that is where the
+/// samples showed most of the time of a column to go
+/// (`docs/decisions/0007-speed.md`).
+const REPORTED: [[u8; 256]; 2] = {
+    let mut reported = [[0; 256]; 2];
+    let mut byte = 0;
+    while byte < 256 {
+        let folded = (byte as u8).to_ascii_uppercase();
+        reported[0][byte] = folded;
+        reported[1][byte] = complement(folded);
+        byte += 1;
+    }
+    reported
+};
+
+/// A base in either case as a number: `A`, `C`, `G`, `T` are 0 to 3, anything
+/// else is [`NO_BASE`], and so is a neighbour that is not known.
+const CLASS: [u8; 256] = {
+    let mut class = [NO_BASE; 256];
+    let bases = *b"ACGT";
+    let mut index = 0;
+    while index < bases.len() {
+        class[bases[index] as usize] = index as u8;
+        class[bases[index].to_ascii_lowercase() as usize] = index as u8;
+        index += 1;
+    }
+    class
+};
+
+const C: u8 = 1;
+const G: u8 = 2;
+const NO_BASE: u8 = 4;
+
+/// Class of a neighbour that may not be known.
 #[inline]
-const fn is_acgt(base: u8) -> bool {
-    matches!(base, b'A' | b'C' | b'G' | b'T')
+fn class_of(base: Option<u8>) -> u8 {
+    base.map_or(NO_BASE, |base| CLASS[base as usize])
 }
 
-/// Context of reference base `base` given its neighbours on the forward strand.
-#[inline]
-fn context(base: u8, previous: Option<u8>, next: Option<u8>) -> Context {
-    let (neighbour, partner) = match base {
-        b'C' => (next, b'G'),
-        b'G' => (previous, b'C'),
+/// Context of a reference base of class `base`, given the class of the
+/// neighbour that decides it: the base after a C, the base before a G.
+const fn context(base: u8, neighbour: u8) -> Context {
+    let partner = match base {
+        C => G,
+        G => C,
         _ => return Context::None,
     };
-    match neighbour {
-        Some(n) if n == partner => Context::CpG,
-        Some(n) if is_acgt(n) => Context::NonCpG,
-        _ => Context::Unknown,
+    if neighbour == partner {
+        Context::CpG
+    } else if neighbour < NO_BASE {
+        Context::NonCpG
+    } else {
+        Context::Unknown
     }
 }
+
+/// [`context`] for every base and neighbour, at `base << 3 | neighbour`.
+const CONTEXTS: [Context; 64] = {
+    let mut contexts = [Context::None; 64];
+    let mut base = 0;
+    while base <= NO_BASE {
+        let mut neighbour = 0;
+        while neighbour <= NO_BASE {
+            contexts[(base << 3 | neighbour) as usize] = context(base, neighbour);
+            neighbour += 1;
+        }
+        base += 1;
+    }
+    contexts
+};
 
 /// The reference base that follows index `end - 1` on the reference, looking
 /// through the operations that come next.
@@ -79,12 +134,12 @@ fn base_after(rest: &[CigarOp], reference: &AlignedReference<'_>, end: usize) ->
         match op.kind {
             CigarKind::Skip => return None,
             kind if kind.consumes_reference() => {
-                return Some(reference.bases[end].to_ascii_uppercase());
+                return Some(reference.bases[end]);
             }
             _ => {}
         }
     }
-    reference.after.map(|b| b.to_ascii_uppercase())
+    reference.after
 }
 
 impl AlignmentView for NativeView {
@@ -99,7 +154,8 @@ impl AlignmentView for NativeView {
             (shape.read_bases() + shape.hard_clipped_left + shape.hard_clipped_right) as u32;
         let reverse = record.flags.is_reverse();
         let strand = record.strand();
-        let orient = |base: u8| if reverse { complement(base) } else { base };
+        let reported = &REPORTED[usize::from(reverse)];
+        let reach = Reach::new(sink.window(), molecule);
         // `before` is the number of molecule bases left of a position, in stored orientation.
         let base_positions = |before: u32| {
             let (near, far) = (before, molecule - 1 - before);
@@ -108,59 +164,91 @@ impl AlignmentView for NativeView {
 
         let mut before = shape.hard_clipped_left as u32;
         let (mut read_index, mut reference_index) = (0usize, 0usize);
-        let mut previous = reference.before.map(|b| b.to_ascii_uppercase());
+        let mut previous = class_of(reference.before);
         let mut mismatches = 0u32;
 
         for (i, op) in record.cigar.iter().enumerate() {
+            let len = op.len as usize;
             match op.kind {
-                CigarKind::Match
-                | CigarKind::SequenceMatch
-                | CigarKind::SequenceMismatch
-                | CigarKind::Deletion => {
-                    let end = reference_index + op.len as usize;
-                    let after_op = base_after(&record.cigar[i + 1..], reference, end);
-                    for j in reference_index..end {
-                        let reference_base = reference.bases[j].to_ascii_uppercase();
-                        let next = if j + 1 < end {
-                            Some(reference.bases[j + 1].to_ascii_uppercase())
-                        } else {
-                            after_op
-                        };
-                        let context = context(reference_base, previous, next);
-                        previous = Some(reference_base);
-                        if op.kind == CigarKind::Deletion {
-                            let (pos5, pos3) = if reverse {
-                                (molecule - before, before)
+                CigarKind::Match | CigarKind::SequenceMatch | CigarKind::SequenceMismatch => {
+                    let bases = &reference.bases[reference_index..reference_index + len];
+                    let read = &record.sequence[read_index..read_index + len];
+                    let end = reference_index + len;
+                    let after = class_of(base_after(&record.cigar[i + 1..], reference, end));
+                    let (head, tail) = reach.of(before, op.len);
+                    // Out of reach of both ends, a column is only compared.
+                    mismatches += mismatches_of(&read[head..tail], &bases[head..tail]);
+                    for j in (0..head).chain(tail..len) {
+                        let (base, read_base) = (bases[j], read[j]);
+                        let class = CLASS[base as usize];
+                        let neighbour = if class == G {
+                            if j > 0 {
+                                CLASS[bases[j - 1] as usize]
                             } else {
-                                (before, molecule - before)
+                                previous
+                            }
+                        } else if j + 1 < len {
+                            CLASS[bases[j + 1] as usize]
+                        } else {
+                            after
+                        };
+                        mismatches += u32::from(is_mismatch(read_base, base));
+                        let (pos5, pos3) = base_positions(before + j as u32);
+                        sink.column(&Column {
+                            strand,
+                            kind: ColumnKind::Aligned,
+                            pos5,
+                            pos3,
+                            reference: reported[base as usize],
+                            read: reported[read_base as usize],
+                            quality: record.qualities.get(read_index + j).copied(),
+                            context: CONTEXTS[usize::from(class << 3 | neighbour) & 63],
+                        });
+                    }
+                    if let Some(&last) = bases.last() {
+                        previous = CLASS[last as usize];
+                    }
+                    reference_index = end;
+                    read_index += len;
+                    before += op.len;
+                }
+                CigarKind::Deletion => {
+                    let bases = &reference.bases[reference_index..reference_index + len];
+                    let end = reference_index + len;
+                    let (pos5, pos3) = if reverse {
+                        (molecule - before, before)
+                    } else {
+                        (before, molecule - before)
+                    };
+                    if reach.holds(pos5, pos3) {
+                        let after = class_of(base_after(&record.cigar[i + 1..], reference, end));
+                        for (j, &base) in bases.iter().enumerate() {
+                            let class = CLASS[base as usize];
+                            let neighbour = if class == G {
+                                if j > 0 {
+                                    CLASS[bases[j - 1] as usize]
+                                } else {
+                                    previous
+                                }
+                            } else if j + 1 < len {
+                                CLASS[bases[j + 1] as usize]
+                            } else {
+                                after
                             };
                             sink.column(&Column {
                                 strand,
                                 kind: ColumnKind::Deletion,
                                 pos5,
                                 pos3,
-                                reference: orient(reference_base),
+                                reference: reported[base as usize],
                                 read: GAP,
                                 quality: None,
-                                context,
+                                context: CONTEXTS[usize::from(class << 3 | neighbour) & 63],
                             });
-                        } else {
-                            let read = record.sequence[read_index].to_ascii_uppercase();
-                            mismatches += u32::from(!(is_acgt(read) && read == reference_base));
-                            let (pos5, pos3) = base_positions(before);
-                            sink.column(&Column {
-                                strand,
-                                kind: ColumnKind::Aligned,
-                                pos5,
-                                pos3,
-                                reference: orient(reference_base),
-                                read: orient(read),
-                                quality: record.qualities.get(read_index).copied(),
-                                context,
-                            });
-                            read_index += 1;
-                            before += 1;
                         }
+                    }
+                    if let Some(&last) = bases.last() {
+                        previous = CLASS[last as usize];
                     }
                     reference_index = end;
                 }
@@ -170,23 +258,24 @@ impl AlignmentView for NativeView {
                     } else {
                         (ColumnKind::SoftClip, CLIP)
                     };
-                    for _ in 0..op.len {
-                        let (pos5, pos3) = base_positions(before);
+                    let (head, tail) = reach.of(before, op.len);
+                    for j in (0..head).chain(tail..len) {
+                        let (pos5, pos3) = base_positions(before + j as u32);
                         sink.column(&Column {
                             strand,
                             kind,
                             pos5,
                             pos3,
                             reference: facing,
-                            read: orient(record.sequence[read_index].to_ascii_uppercase()),
-                            quality: record.qualities.get(read_index).copied(),
+                            read: reported[record.sequence[read_index + j] as usize],
+                            quality: record.qualities.get(read_index + j).copied(),
                             context: Context::None,
                         });
-                        read_index += 1;
-                        before += 1;
                     }
+                    read_index += len;
+                    before += op.len;
                 }
-                CigarKind::Skip => previous = None,
+                CigarKind::Skip => previous = NO_BASE,
                 CigarKind::HardClip | CigarKind::Pad => {}
             }
         }
@@ -195,6 +284,39 @@ impl AlignmentView for NativeView {
         sink.read(&shape.summary(record.strand(), molecule, edit_distance));
         Ok(())
     }
+}
+
+/// Whether a read base does not match the reference base under it: only two
+/// equal bases out of `A`, `C`, `G`, `T`, in either case, are a match.
+#[inline]
+fn is_mismatch(read: u8, base: u8) -> bool {
+    let read = CLASS[read as usize];
+    read == NO_BASE || read != CLASS[base as usize]
+}
+
+/// How many bases of `read` do not match the base of `bases` under them.
+///
+/// What [`is_mismatch`] says of each pair, worked out from the bytes without
+/// a table, which the compiler turns into operations on sixteen bases at a
+/// time: clearing one bit folds a letter to uppercase, and no other byte
+/// becomes one of the four letters by it.
+fn mismatches_of(read: &[u8], bases: &[u8]) -> u32 {
+    const FOLD: u8 = !0x20;
+    let mut mismatches = 0;
+    // In pieces, so that the sum of a piece fits the eight bits it is made in.
+    for (read, bases) in read.chunks(128).zip(bases.chunks(128)) {
+        let matches: u8 = read
+            .iter()
+            .zip(bases)
+            .map(|(&read, &base)| {
+                let read = read & FOLD;
+                let is_base = (read == b'A') | (read == b'C') | (read == b'G') | (read == b'T');
+                u8::from(is_base & (read == base & FOLD))
+            })
+            .sum();
+        mismatches += read.len() as u32 - u32::from(matches);
+    }
+    mismatches
 }
 
 #[cfg(test)]
@@ -206,6 +328,29 @@ mod tests {
         let mut columns = sink.columns.clone();
         columns.sort_by_key(|c| c.pos5);
         columns.iter().map(|c| c.context).collect()
+    }
+
+    #[test]
+    fn mismatches_are_counted_as_one_by_one() {
+        // Every pair of bytes, in runs of every length up to a few hundred.
+        let pairs: Vec<(u8, u8)> = (0..=255u8)
+            .flat_map(|read| (0..=255u8).map(move |base| (read, base)))
+            .collect();
+        let (read, bases): (Vec<u8>, Vec<u8>) = pairs.into_iter().unzip();
+        let one_by_one = |read: &[u8], bases: &[u8]| {
+            read.iter()
+                .zip(bases)
+                .filter(|&(&read, &base)| is_mismatch(read, base))
+                .count() as u32
+        };
+        assert_eq!(mismatches_of(&read, &bases), one_by_one(&read, &bases));
+        // Four letters, each in two cases on either side.
+        assert_eq!(mismatches_of(&read, &bases), 65_536 - 16);
+        for (start, len) in (0..600).map(|n| (n * 97, n)) {
+            let (read, bases) = (&read[start..start + len], &bases[start..start + len]);
+            assert_eq!(mismatches_of(read, bases), one_by_one(read, bases));
+        }
+        assert_eq!(mismatches_of(b"ACGTacgtNn-", b"acgtACGTNn-"), 3);
     }
 
     #[test]

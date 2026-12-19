@@ -1,0 +1,25 @@
+[package]
+name = "damageprofiler-benches"
+description = "Micro-benchmarks of the counting engine of damageprofiler-rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+# Nothing to measure in it, and options for the benchmarks would go to it too.
+bench = false
+
+[[bench]]
+name = "kernels"
+harness = false
+
+[dev-dependencies]
+damageprofiler-core = { path = "../crates/damageprofiler-core", version = "0.0.0" }
+criterion = { version = "0.8.2", default-features = false }

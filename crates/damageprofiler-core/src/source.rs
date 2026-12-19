@@ -31,6 +31,7 @@
 //! counts are those of the whole file.
 
 mod cram;
+mod fields;
 mod index;
 
 use std::fs::File;
@@ -598,6 +599,143 @@ enum Stored {
     Cram(Arc<cram::Packed>, usize),
 }
 
+/// How large the records at the start of a BAM file are, which says how the
+/// work on the file divides between unpacking it and counting its reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecordSizes {
+    /// Mean number of bytes a record takes in the file, packed as it is.
+    pub packed: f64,
+    /// Mean number of bases of a record.
+    pub bases: f64,
+}
+
+impl RecordSizes {
+    /// As much of the unpacked file is looked at: some sixteen blocks, so
+    /// that it matters little that only whole blocks can be measured.
+    const ENOUGH: usize = 1 << 20;
+
+    /// The sizes of the first records of a BAM file, a megabyte of them.
+    /// `None` for any other input, for one of less than a block, and for
+    /// one that cannot be read, which is told when it is opened to be
+    /// counted.
+    ///
+    /// `None` also for a path that is not a file on disk, such as a named
+    /// pipe or `/dev/stdin`: what is read from a stream is gone from it.
+    pub fn at_the_start_of(path: impl AsRef<Path>) -> Option<Self> {
+        Self::of(&File::open(path).ok()?)
+    }
+
+    /// The sizes of the first records of an open BAM file, from where it
+    /// stands. It stands there afterwards too.
+    fn of(file: &File) -> Option<Self> {
+        let mut file = AlignmentFile::from_reader(Aside::of(file)?).ok()?;
+        let at = |file: &AlignmentFile| match &file.format {
+            Format::Bam(reader, ..) => Some(reader.get_ref().at()),
+            Format::Sam(..) | Format::Cram(_) => None,
+        };
+        let start = at(&file)?;
+        let (mut records, mut bytes, mut bases) = (0usize, 0usize, 0usize);
+        let mut raw = RawBatch::default();
+        while bytes < Self::ENOUGH {
+            // An error after the first records is none here.
+            let more = file.read_raw(&mut raw, BatchSize::DEFAULT).unwrap_or(false);
+            let Stored::Bam(batch) = &raw.stored else {
+                break;
+            };
+            // What the format stores for a record (SAM specification,
+            // section 4.2): 36 bytes of fixed fields, the name and the zero
+            // that ends it, four bytes for an operation of the CIGAR, half a
+            // byte for a base, a byte for its quality, and the tags.
+            for record in &batch[..raw.len] {
+                records += 1;
+                bases += record.sequence().len();
+                bytes += 36
+                    + record.name().map_or(1, |name| name.len() + 1)
+                    + 4 * record.cigar().len()
+                    + record.sequence().as_bytes().len()
+                    + record.quality_scores().as_bytes().len()
+                    + record.data().as_bytes().len();
+            }
+            if !more {
+                break;
+            }
+        }
+        // The blocks that were read whole, packed and unpacked: the reader
+        // tells the block it is in and how far into it.
+        let end = at(&file)?;
+        let packed = end.compressed().checked_sub(start.compressed())?;
+        let unpacked = (bytes + usize::from(start.uncompressed()))
+            .checked_sub(usize::from(end.uncompressed()))?;
+        if records == 0 || packed == 0 || unpacked == 0 {
+            return None;
+        }
+        let bytes_of_a_record = bytes as f64 / records as f64;
+        Some(Self {
+            packed: bytes_of_a_record * packed as f64 / unpacked as f64,
+            bases: bases as f64 / records as f64,
+        })
+    }
+
+    /// The share of the work on a file of such records that unpacking it is,
+    /// for [`Threads::unpacking`](crate::pool::Threads::unpacking).
+    ///
+    /// Unpacking costs by the packed byte. Decoding and counting a read
+    /// costs a fixed amount and a little for every base. So a file of short
+    /// reads is mostly counting, and one of long reads, or of reads with
+    /// much that does not pack well, mostly unpacking. The three numbers are
+    /// nanoseconds on the one machine they were measured on
+    /// (`docs/decisions/0007-speed.md`); only what they are to each other
+    /// matters here.
+    pub fn share_of_unpacking(self) -> f64 {
+        const PER_PACKED_BYTE: f64 = 2.4;
+        const PER_READ: f64 = 215.0;
+        const PER_BASE: f64 = 1.35;
+        let unpacking = PER_PACKED_BYTE * self.packed;
+        unpacking / (unpacking + PER_READ + PER_BASE * self.bases)
+    }
+}
+
+/// A file on disk that is read from where it stands without being moved from
+/// there.
+///
+/// A second handle of a file does not always have a place of its own:
+/// `/dev/stdin` and `/dev/fd/N` give, on some systems, the handle that the
+/// program already has, and reading from it would take the bytes away from
+/// whoever reads next. So every read here names its place.
+struct Aside {
+    file: File,
+    at: u64,
+}
+
+impl Aside {
+    /// `None` for what is not a file on disk, and where the system has no
+    /// reading at a named place.
+    fn of(file: &File) -> Option<Self> {
+        if !cfg!(unix) || !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut file = file.try_clone().ok()?;
+        // Asking where the file stands does not move it.
+        let at = file.stream_position().ok()?;
+        Some(Self { file, at })
+    }
+}
+
+impl Read for Aside {
+    #[cfg(unix)]
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = std::os::unix::fs::FileExt::read_at(&self.file, buffer, self.at)?;
+        self.at += read as u64;
+        Ok(read)
+    }
+
+    #[cfg(not(unix))]
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        let _ = (&self.file, self.at);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 /// Records of an [`AlignmentFile`] as they came out of it: lines of SAM text,
 /// the bytes of BAM records, or a container of a CRAM file.
 #[derive(Default)]
@@ -677,12 +815,14 @@ impl RawRecords for RawBatch {
 
     fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
         assert!(index < self.len, "record {index} of {}", self.len);
-        record.clear();
+        let mut spare = Spare::of(record);
         let decoded = match &self.stored {
             Stored::Nothing => unreachable!("an empty batch has no record to decode"),
-            Stored::Sam(lines, header) => from_sam(&lines[index], header, record),
-            Stored::Bam(records) => from_bam(&records[index], record),
-            Stored::Cram(packed, start) => return packed.decode(start + index, record),
+            Stored::Sam(lines, header) => from_sam(&lines[index], header, record, &mut spare),
+            Stored::Bam(records) => from_bam(&records[index], record, &mut spare),
+            Stored::Cram(packed, start) => {
+                return packed.decode(start + index, record, &mut spare);
+            }
         };
         decoded.map_err(|source| {
             record.clear();
@@ -811,12 +951,69 @@ fn place(
     Some(Place::new(flags, reference_id, position, span))
 }
 
+/// The room that the `MD` and `RG` tags of one record took, for those of the
+/// next record.
+///
+/// Without it every record asked for two small pieces of memory and gave
+/// them back. With two threads counting, that made a run half again as
+/// slow; why two threads suffered so much more than three was not found out
+/// (`docs/decisions/0007-speed.md`).
+#[derive(Debug, Default)]
+struct Spare {
+    md: Vec<u8>,
+    read_group: Vec<u8>,
+}
+
+impl Spare {
+    /// Empties `record` and keeps the room of its two tags.
+    fn of(record: &mut Record) -> Self {
+        let spare = Self {
+            md: record.md.take().unwrap_or_default(),
+            read_group: record.read_group.take().unwrap_or_default(),
+        };
+        record.clear();
+        spare
+    }
+
+    /// An `MD` tag of these bytes.
+    fn md(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(Self::filled(&mut self.md, bytes))
+    }
+
+    /// An `RG` tag of these bytes.
+    fn read_group(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(Self::filled(&mut self.read_group, bytes))
+    }
+
+    fn filled(room: &mut Vec<u8>, bytes: &[u8]) -> Vec<u8> {
+        let mut value = std::mem::take(room);
+        value.clear();
+        value.extend_from_slice(bytes);
+        value
+    }
+}
+
 /// Keeps the three tags the engine reads; everything else is skipped.
-fn tag(record: &mut Record, field: io::Result<(Tag, Value<'_>)>) -> io::Result<()> {
+fn tag(
+    record: &mut Record,
+    spare: &mut Spare,
+    field: io::Result<(Tag, Value<'_>)>,
+) -> io::Result<()> {
     let (tag, value) = field?;
     match (tag, value) {
-        (Tag::MISMATCHED_POSITIONS, Value::String(md)) => record.md = Some(md.to_vec()),
-        (Tag::READ_GROUP, Value::String(group)) => record.read_group = Some(group.to_vec()),
+        (Tag::MISMATCHED_POSITIONS, Value::String(md)) => {
+            // A tag that comes twice: the room goes back first.
+            if let Some(old) = record.md.take() {
+                spare.md = old;
+            }
+            record.md = spare.md(md);
+        }
+        (Tag::READ_GROUP, Value::String(group)) => {
+            if let Some(old) = record.read_group.take() {
+                spare.read_group = old;
+            }
+            record.read_group = spare.read_group(group);
+        }
         (Tag::EDIT_DISTANCE, value) => {
             record.edit_distance = value.as_int().and_then(|n| u32::try_from(n).ok());
         }
@@ -832,7 +1029,7 @@ fn name(name: Option<&[u8]>, out: &mut Vec<u8>) {
     out.extend_from_slice(name.unwrap_or(NO_NAME));
 }
 
-fn from_bam(source: &bam::Record, record: &mut Record) -> io::Result<()> {
+fn from_bam(source: &bam::Record, record: &mut Record, spare: &mut Spare) -> io::Result<()> {
     name(source.name().map(|n| n.as_ref()), &mut record.name);
     record.flags = Flags(source.flags().bits());
     record.reference_id = id(source.reference_sequence_id())?;
@@ -841,7 +1038,10 @@ fn from_bam(source: &bam::Record, record: &mut Record) -> io::Result<()> {
     for op in source.cigar().iter() {
         record.cigar.push(cigar_op(op)?);
     }
-    record.sequence.extend(source.sequence().iter());
+    let sequence = source.sequence();
+    if !fields::bases(sequence.as_bytes(), sequence.len(), &mut record.sequence) {
+        record.sequence.extend(sequence.iter());
+    }
     let qualities = source.quality_scores();
     // A read without qualities stores 0xff for every base.
     if qualities.as_bytes().first() != Some(&0xff) {
@@ -850,13 +1050,21 @@ fn from_bam(source: &bam::Record, record: &mut Record) -> io::Result<()> {
     record.mate_reference_id = id(source.mate_reference_sequence_id())?;
     record.mate_position = position(source.mate_alignment_start())?;
     record.template_length = i64::from(source.template_length());
-    for field in source.data().iter() {
-        tag(record, field)?;
+    let data = source.data();
+    if !fields::tags(data.as_bytes(), record, spare) {
+        for field in data.iter() {
+            tag(record, spare, field)?;
+        }
     }
     Ok(())
 }
 
-fn from_sam(source: &sam::Record, header: &sam::Header, record: &mut Record) -> io::Result<()> {
+fn from_sam(
+    source: &sam::Record,
+    header: &sam::Header,
+    record: &mut Record,
+    spare: &mut Spare,
+) -> io::Result<()> {
     name(source.name().map(|n| n.as_ref()), &mut record.name);
     record.flags = Flags(source.flags()?.bits());
     record.reference_id = id(source.reference_sequence_id(header)).map_err(|error| match source
@@ -887,7 +1095,7 @@ fn from_sam(source: &sam::Record, header: &sam::Header, record: &mut Record) -> 
     record.mate_position = position(source.mate_alignment_start())?;
     record.template_length = i64::from(source.template_length()?);
     for field in source.data().iter() {
-        tag(record, field)?;
+        tag(record, spare, field)?;
     }
     Ok(())
 }
@@ -1217,24 +1425,25 @@ impl RecordSource for AlignmentFile {
     }
 
     fn read_record(&mut self, record: &mut Record) -> Result<bool, ReadError> {
-        record.clear();
+        let mut spare = Spare::of(record);
         let number = self.number + 1;
         let read = match &mut self.format {
             Format::Sam(reader, buffer) => reader.read_record(buffer).and_then(|n| {
                 if n > 0 {
-                    from_sam(buffer, &self.hts_header, record)?;
+                    from_sam(buffer, &self.hts_header, record, &mut spare)?;
                 }
                 Ok(n > 0)
             }),
             Format::Bam(reader, buffer, parts) => read_bam(reader, parts.as_mut(), buffer)
                 .and_then(|n| {
                     if n > 0 {
-                        from_bam(buffer, record)?;
+                        from_bam(buffer, record, &mut spare)?;
                     }
                     Ok(n > 0)
                 }),
             Format::Cram(containers) => {
-                let read = containers.read_record(&self.hts_header, self.number, record);
+                let read =
+                    containers.read_record(&self.hts_header, self.number, record, &mut spare);
                 self.number += u64::from(matches!(read, Ok(true)));
                 return read;
             }
@@ -1319,6 +1528,114 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/regions")
             .join(name)
+    }
+
+    /// The records of a BAM file and their bases, counted with the library.
+    fn records_and_bases(path: &Path) -> (usize, usize) {
+        let mut reader = bam::io::Reader::new(File::open(path).expect("the file"));
+        reader.read_header().expect("a header");
+        let (mut records, mut bases) = (0, 0);
+        for record in reader.records() {
+            records += 1;
+            bases += record.expect("a record").sequence().len();
+        }
+        (records, bases)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_first_records_are_measured() {
+        let path = of_regions("reads.bam");
+        let sizes = RecordSizes::at_the_start_of(&path).expect("a BAM file of some blocks");
+        // The file is less than what is looked at, so these are all its
+        // records.
+        let (records, bases) = records_and_bases(&path);
+        assert!(records > 1_000, "{records} records");
+        assert_eq!(sizes.bases, bases as f64 / records as f64);
+        // All of the file but the block that ends it, shared among them. The
+        // header is in the blocks too, and is counted as records are.
+        let packed = (fs_len(&path) - 28) as f64 / records as f64;
+        assert!(
+            (sizes.packed / packed - 1.0).abs() < 0.02,
+            "{} bytes a record, the file has {packed}",
+            sizes.packed
+        );
+    }
+
+    fn fs_len(path: &Path) -> u64 {
+        std::fs::metadata(path).expect("the file").len()
+    }
+
+    #[test]
+    fn other_input_than_a_bam_file_is_not_measured() {
+        assert_eq!(
+            RecordSizes::at_the_start_of(of_regions("at_the_edge.sam")),
+            None
+        );
+        assert_eq!(RecordSizes::at_the_start_of(of_regions("edges.bed")), None);
+        assert_eq!(RecordSizes::at_the_start_of(of_regions("none.bam")), None);
+        assert_eq!(RecordSizes::at_the_start_of(of_regions("")), None);
+        let cram = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cram");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(cram).expect("the CRAM fixtures") {
+            let path = entry.expect("an entry").path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "cram")
+            {
+                assert_eq!(RecordSizes::at_the_start_of(&path), None, "{path:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn measuring_leaves_the_file_where_it_stands() {
+        // A handle and its copy stand at the same place, as the handles of
+        // `/dev/stdin` do on some systems.
+        let mut file = File::open(of_regions("reads.bam")).expect("the file");
+        let shared = file.try_clone().expect("a second handle");
+        assert!(RecordSizes::of(&shared).is_some());
+        assert_eq!(file.stream_position().expect("a place"), 0);
+        // From the middle of a block there is nothing to measure, and the
+        // file stays there too.
+        file.seek(SeekFrom::Start(1_000)).expect("a place");
+        assert_eq!(RecordSizes::of(&shared), None);
+        assert_eq!(file.stream_position().expect("a place"), 1_000);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn nothing_is_taken_out_of_a_pipe() {
+        use std::io::Write;
+        let content = std::fs::read(of_regions("reads.bam")).expect("the file");
+        let (reader, mut writer) = io::pipe().expect("a pipe");
+        let written = content.clone();
+        let writing = std::thread::spawn(move || writer.write_all(&written));
+        let mut pipe = File::from(std::os::fd::OwnedFd::from(reader));
+        assert_eq!(RecordSizes::of(&pipe), None);
+        let mut read = Vec::new();
+        pipe.read_to_end(&mut read).expect("the bytes");
+        writing.join().expect("a thread").expect("all written");
+        assert!(read == content, "{} of {} bytes", read.len(), content.len());
+    }
+
+    #[test]
+    fn unpacking_is_more_of_the_work_the_more_bytes_a_base_takes() {
+        let share = |packed: f64, bases: f64| RecordSizes { packed, bases }.share_of_unpacking();
+        // 2.4 ns for a packed byte against 215 ns and 1.35 ns for a base.
+        assert!((share(100.0, 100.0) - 240.0 / 590.0).abs() < 1e-12);
+        assert!(share(60.0, 50.0) < share(100.0, 50.0));
+        assert!(share(100.0, 50.0) > share(100.0, 100.0));
+        // Short reads that pack well are mostly counting, long ones mostly
+        // unpacking.
+        assert!(share(30.0, 50.0) < 0.25);
+        assert!(share(5_000.0, 10_000.0) > 0.45);
+        for (packed, bases) in [(1.0, 0.0), (1e9, 1.0), (1.0, 1e9)] {
+            assert!((0.0..1.0).contains(&share(packed, bases)));
+        }
     }
 
     /// Numbers from a fixed sequence.

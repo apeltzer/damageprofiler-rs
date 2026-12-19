@@ -710,8 +710,11 @@ mod tests {
         let budget = |threads| Shared::<Stratum>::new(Threads::new(threads)).budget;
         assert_eq!(budget(1), usize::MAX);
         assert_eq!(budget(2), BUDGET);
-        assert_eq!(budget(5), BUDGET / 4);
-        assert_eq!(budget(16), BUDGET / 12);
+        // Among those that count: three of five threads, eleven of sixteen.
+        assert_eq!(budget(5), BUDGET / 3);
+        assert_eq!(budget(16), BUDGET / 11);
+        let more_counting = Shared::<Stratum>::new(Threads::new(16).unpacking(0.25));
+        assert_eq!(more_counting.budget, BUDGET / 12);
         assert_eq!(budget(256), LEAST_BUDGET);
     }
 

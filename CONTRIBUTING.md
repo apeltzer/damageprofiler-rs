@@ -71,6 +71,20 @@ cargo xtask scale --threads 16 --record     # and write tests/scale/record.md
 
 The run takes too long for every pull request. `crates/damageprofiler-core/tests/counts_beyond_two_to_the_31.rs` is the part that runs with the tests: it multiplies the counters of a small input and checks the files written from them. Run `cargo xtask scale` after a change to the counters, to how records are read or handed to threads, or to how the files are written, and commit the record.
 
+## Speed
+
+Two tools say where the time goes. Neither runs in CI, since their figures depend on the machine.
+
+```sh
+cargo bench -p damageprofiler-benches                         # the parts on their own, a few minutes
+cargo bench -p damageprofiler-benches -- walk                 # only the walks
+cargo run --release -p damageprofiler-core --example phases -- reads.bam native   # one pass over a file, step by step
+```
+
+The benchmarks are in `benches/benches/kernels.rs`: walking an alignment and counting it for reads of 50, 100 and 5,000 bases, reference bases from an `MD` tag, decoding BAM records, and the summary statistics of `legacy`. They work on made-up reads and a fixture, so they need no download. The `phases` example takes a BAM file and one of `inflate`, `raw`, `record`, `resolve-native`, `resolve-htsjdk`, `native` and `dp11`; each does what the one before it does and one step more, so the differences are the cost of the steps. With `sizes` it prints what the first megabyte of records says about the file: the packed bytes and bases of a record, and the share of the work that unpacking is estimated to be, by which a run with several threads divides them.
+
+A change made for speed has to leave every file as it was. Compare the output folders of the build before and after on real data, for both commands and more than one number of threads, and say in the pull request what was compared and what was measured. [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md) has the figures that later ones are held against.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).

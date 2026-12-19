@@ -153,6 +153,12 @@ impl EventSink for FirstSeen {
     fn read(&mut self, summary: &ReadSummary) {
         self.add(summary.strand, summary.length);
     }
+
+    /// No column is looked at.
+    #[inline]
+    fn window(&self) -> Option<u32> {
+        Some(0)
+    }
 }
 
 /// The summary statistics of DamageProfiler 1.1.
@@ -277,17 +283,288 @@ pub fn dp11_statistics(runs: &[(u32, u64)]) -> (f64, f64, f64) {
 fn repeated_sum(runs: &[(f64, u64)], term: impl Fn(f64) -> f64) -> f64 {
     let mut sum = 0.0f64;
     for &(value, times) in runs {
-        let term = term(value);
-        for _ in 0..times {
-            sum += term;
+        sum = add_repeatedly(sum, term(value), times);
+    }
+    sum
+}
+
+/// `sum` after `term` was added to it `times` times, one addition after the
+/// other and each of them rounded: to the bit what the loop
+/// `for _ in 0..times { sum += term }` gives, without going through it.
+///
+/// The Java tool adds the length of every read to a sum, four times over, so
+/// the last digits of its mean and standard deviation are those of that many
+/// rounded additions. Going through them took a hundredth of a second for
+/// every million reads.
+///
+/// While a sum stays between two powers of two, the numbers it can be lie
+/// evenly spaced, and adding the same term moves it by the same whole number
+/// of spaces every time ([`stride`]). So all the additions up to the next
+/// power of two are one multiplication, and what is left to go through one
+/// by one are the few additions at each power of two that the sum passes.
+fn add_repeatedly(mut sum: f64, term: f64, mut times: u64) -> f64 {
+    while times > 0 {
+        if term == 0.0 || !term.is_finite() || !sum.is_finite() {
+            // The sum is where it stays after one such addition: adding
+            // nothing changes at most the sign of a zero, and what is not a
+            // number, or is without end, stays so.
+            return sum + term;
+        }
+        match stride(sum, term) {
+            Some(stride) => {
+                let steps = stride.most.min(times);
+                sum = stride.after(sum, steps);
+                times -= steps;
+            }
+            None => {
+                let next = sum + term;
+                // An addition that leaves the sum as it was leaves it so every
+                // time: at a power of two, a term too small to move the sum
+                // down has no row of additions, and there is no need of one.
+                if next.to_bits() == sum.to_bits() {
+                    break;
+                }
+                sum = next;
+                times -= 1;
+            }
         }
     }
     sum
 }
 
+/// The bit of a double that every normal number has and does not store.
+const HIDDEN_BIT: u64 = 1 << 52;
+
+/// How a sum moves when one term is added to it again and again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stride {
+    /// By how many of its last places the sum moves with one addition.
+    by: u64,
+    /// Whether it moves away from zero.
+    away: bool,
+    /// For how many additions this holds. At least one.
+    most: u64,
+}
+
+impl Stride {
+    /// `sum` after `steps` additions, which are no more than `most`.
+    fn after(self, sum: f64, steps: u64) -> f64 {
+        let bits = sum.to_bits();
+        let moved = steps * self.by;
+        // The fraction alone changes: the sum stays between the same two
+        // powers of two.
+        f64::from_bits(if self.away {
+            bits + moved
+        } else {
+            bits - moved
+        })
+    }
+}
+
+/// Sign, exponent as it is stored, and the 53 binary digits of a normal
+/// double. `None` for zero, for the numbers smaller than the normal ones,
+/// and for what is no finite number.
+fn digits(number: f64) -> Option<(bool, u64, u64)> {
+    let bits = number.to_bits();
+    let exponent = (bits >> 52) & 0x7ff;
+    (exponent != 0 && exponent != 0x7ff).then_some((
+        bits >> 63 == 1,
+        exponent,
+        bits & (HIDDEN_BIT - 1) | HIDDEN_BIT,
+    ))
+}
+
+/// How `sum` moves when `term` is added to it, if the next addition is one
+/// of a row of additions that all move it alike.
+///
+/// Counted in the last place of `sum`, the term is a whole number and a
+/// fraction. Rounding to the nearest, the sum moves by the whole number, or
+/// by one more if the fraction is above a half. At exactly a half the result
+/// is the even one of the two, which is the same one every time once the sum
+/// is even; from an odd sum there is no row yet. All of this holds while the
+/// exact result stays between the two powers of two that the sum lies
+/// between, where its last place is worth the same.
+fn stride(sum: f64, term: f64) -> Option<Stride> {
+    let (sum_negative, sum_exponent, sum_digits) = digits(sum)?;
+    let (term_negative, term_exponent, term_digits) = digits(term)?;
+    // A term with a higher exponent takes the sum to where the term is.
+    let shift = sum_exponent.checked_sub(term_exponent)?;
+    let (whole, half, rest) = match shift {
+        0 => (term_digits, false, false),
+        1..=63 => (
+            term_digits >> shift,
+            term_digits >> (shift - 1) & 1 == 1,
+            term_digits & ((1 << (shift - 1)) - 1) != 0,
+        ),
+        // Less than half of the last place.
+        _ => (0, false, true),
+    };
+    let by = match (half, rest) {
+        (false, _) => whole,
+        (true, true) => whole + 1,
+        (true, false) if sum_digits % 2 == 1 => return None,
+        (true, false) => whole + whole % 2,
+    };
+    let away = sum_negative == term_negative;
+    // The room up to the next power of two, or down to the last one. Half a
+    // place is kept free at either end: the exact result may lie that far
+    // from the rounded one, and below a power of two the places are finer.
+    let room = if away {
+        2 * HIDDEN_BIT - 1 - sum_digits
+    } else {
+        sum_digits.checked_sub(HIDDEN_BIT + 1)?
+    };
+    let most = room.checked_div(by).unwrap_or(u64::MAX);
+    (most > 0).then_some(Stride { by, away, most })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small generator of numbers, the same on every run.
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        /// A double with this exponent: any digits, or few, so that sums
+        /// come to lie exactly between two numbers.
+        fn double(&mut self, exponent: i64) -> f64 {
+            let digits = match self.below(4) {
+                0 => 0,
+                1 => self.below(8) << 49,
+                2 => (self.below(1 << 20) << 32) | (1 << 31),
+                _ => self.next() & (HIDDEN_BIT - 1),
+            };
+            let sign = self.below(2) << 63;
+            f64::from_bits(sign | ((1023 + exponent) as u64) << 52 | digits)
+        }
+    }
+
+    fn one_by_one(mut sum: f64, term: f64, times: u64) -> f64 {
+        for _ in 0..times {
+            sum += term;
+        }
+        sum
+    }
+
+    #[test]
+    fn many_additions_at_once_are_the_additions_one_by_one() {
+        let mut numbers = Numbers(0x1234_5678_9abc_def1);
+        let mut strides = 0u64;
+        for round in 0..200_000 {
+            let exponent = numbers.below(40) as i64 - 20;
+            let sum = match numbers.below(12) {
+                0 => 0.0,
+                1 => -0.0,
+                _ => numbers.double(exponent),
+            };
+            // A term from far smaller than the last place of the sum, more
+            // than 64 places below it, to far larger than the sum.
+            let term = match numbers.below(40) {
+                0 => 0.0,
+                1 => -0.0,
+                _ => {
+                    let apart = numbers.below(144) as i64 - 82;
+                    numbers.double(exponent + apart)
+                }
+            };
+            let times = match numbers.below(4) {
+                0 => numbers.below(4),
+                1 => numbers.below(40),
+                _ => numbers.below(3000),
+            };
+            strides += u64::from(stride(sum, term).is_some());
+            let (at_once, single) = (
+                add_repeatedly(sum, term, times),
+                one_by_one(sum, term, times),
+            );
+            assert_eq!(
+                at_once.to_bits(),
+                single.to_bits(),
+                "round {round}: {sum:e} ({:#x}) + {times} times {term:e} ({:#x}): {at_once:e} and {single:e}",
+                sum.to_bits(),
+                term.to_bits()
+            );
+        }
+        // A third of the cases start with a row; the others get to one.
+        assert!(strides > 50_000, "{strides} rows of additions");
+    }
+
+    #[test]
+    fn additions_of_lengths_at_once_are_the_additions_one_by_one() {
+        // As the statistics add: lengths and their squares, a few million
+        // times, and their distances from a mean, of either sign.
+        let mut numbers = Numbers(0x0f1e_2d3c_4b5a_6978);
+        for _ in 0..40 {
+            let mean = 20.0 + numbers.below(1 << 30) as f64 / f64::from(1 << 24);
+            let mut sums = [0.0f64; 3];
+            let mut singles = [0.0f64; 3];
+            for _ in 0..6 {
+                let length = 15.0 + numbers.below(120) as f64;
+                let times = numbers.below(700_000);
+                let terms = [length, length - mean, (length - mean) * (length - mean)];
+                for ((sum, single), term) in sums.iter_mut().zip(&mut singles).zip(terms) {
+                    *sum = add_repeatedly(*sum, term, times);
+                    *single = one_by_one(*single, term, times);
+                }
+            }
+            assert_eq!(sums.map(f64::to_bits), singles.map(f64::to_bits), "{mean}");
+        }
+    }
+
+    #[test]
+    fn additions_without_number_take_no_time() {
+        // More additions than could be gone through.
+        let many = u64::MAX;
+        // A whole number can be counted up to 2^53; from there on adding 1
+        // changes nothing.
+        assert_eq!(add_repeatedly(0.0, 1.0, 1 << 40), (1u64 << 40) as f64);
+        assert_eq!(add_repeatedly(0.0, 1.0, many), (1u64 << 53) as f64);
+        assert_eq!(add_repeatedly(-3.0, -1.0, many), -((1u64 << 53) as f64));
+        // 0.1 is not a binary fraction: every addition is rounded, and the
+        // sum is the one of the loop.
+        assert_eq!(
+            add_repeatedly(0.0, 0.1, 10_000_000).to_bits(),
+            one_by_one(0.0, 0.1, 10_000_000).to_bits()
+        );
+        assert_ne!(add_repeatedly(0.0, 0.1, 10_000_000), 1_000_000.0);
+        // Down to zero and on, on the other side of it.
+        assert_eq!(add_repeatedly(1e6, -1.0, 2_000_000), -1e6);
+        // What does not move, and what is no number.
+        assert_eq!(add_repeatedly(5.0, 0.0, many), 5.0);
+        assert_eq!(add_repeatedly(1.0, 1e-30, many), 1.0);
+        assert_eq!(add_repeatedly(-1.0, 1e-30, many), -1.0);
+        assert_eq!(add_repeatedly(64.0, -1e-15, many), 64.0);
+        // At a power of two, a term that moves the sum down by less than a
+        // place above it and by more than half a place below it.
+        let below = -0.75 * f64::EPSILON;
+        assert_eq!(
+            add_repeatedly(1.0, below, 1_000_000).to_bits(),
+            one_by_one(1.0, below, 1_000_000).to_bits()
+        );
+        assert!(add_repeatedly(1.0, below, 1_000_000) < 1.0);
+        assert_eq!(add_repeatedly(-0.0, 0.0, many).to_bits(), 0.0f64.to_bits());
+        assert_eq!(
+            add_repeatedly(-0.0, -0.0, many).to_bits(),
+            (-0.0f64).to_bits()
+        );
+        assert_eq!(add_repeatedly(1.0, f64::INFINITY, many), f64::INFINITY);
+        assert!(add_repeatedly(f64::INFINITY, f64::NEG_INFINITY, many).is_nan());
+        assert!(add_repeatedly(1.0, f64::NAN, many).is_nan());
+        assert!(add_repeatedly(f64::NAN, 1.0, many).is_nan());
+        assert_eq!(add_repeatedly(7.5, 3.0, 0), 7.5);
+    }
 
     fn histogram(values: &[u32]) -> Histogram {
         values.iter().copied().collect()

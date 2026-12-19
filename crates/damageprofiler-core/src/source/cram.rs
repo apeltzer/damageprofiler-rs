@@ -31,7 +31,7 @@ use noodles::{cram, fasta, sam};
 
 pub(super) use self::raw::Copied;
 use self::raw::Start;
-use super::{Input, NO_NAME, ReadError, cigar_op, id, position, tag};
+use super::{Input, NO_NAME, ReadError, Spare, cigar_op, id, position, tag};
 use crate::record::{CigarOp, Flags, Record};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::selection::Place;
@@ -364,7 +364,7 @@ impl Unpacked {
     }
 
     /// Copies the record at `index` into `record`, which is empty.
-    fn copy(&self, index: usize, record: &mut Record) {
+    fn copy(&self, index: usize, record: &mut Record, spare: &mut Spare) {
         let entry = &self.entries[index];
         let mut at = entry.bytes;
         let mut next = |len: usize| {
@@ -375,8 +375,8 @@ impl Unpacked {
         record.name.extend_from_slice(next(entry.name));
         record.sequence.extend_from_slice(next(entry.sequence));
         record.qualities.extend_from_slice(next(entry.qualities));
-        record.md = entry.md.map(|len| next(len).to_vec());
-        record.read_group = entry.read_group.map(|len| next(len).to_vec());
+        record.md = entry.md.and_then(|len| spare.md(next(len)));
+        record.read_group = entry.read_group.and_then(|len| spare.read_group(next(len)));
         record
             .cigar
             .extend_from_slice(&self.cigars[entry.cigar..entry.cigar + entry.operations]);
@@ -461,9 +461,14 @@ impl Packed {
     }
 
     /// Copies the record at `index` into `record`, which is empty.
-    pub(super) fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
+    pub(super) fn decode(
+        &self,
+        index: usize,
+        record: &mut Record,
+        spare: &mut Spare,
+    ) -> Result<(), ReadError> {
         self.unpack(index)?;
-        self.unpacked().copy(index, record);
+        self.unpacked().copy(index, record, spare);
         Ok(())
     }
 
@@ -554,8 +559,8 @@ impl Packed {
                     &external,
                 )?;
                 for source in &records {
-                    record.clear();
-                    from_cram(&source, &self.header, &mut record, &mut buffer)?;
+                    let mut spare = Spare::of(&mut record);
+                    from_cram(&source, &self.header, &mut record, &mut spare, &mut buffer)?;
                     unpacked.push(&record);
                 }
                 if start == Start::OneBefore {
@@ -615,6 +620,7 @@ fn from_cram(
     source: &cram::Record<'_>,
     header: &sam::Header,
     record: &mut Record,
+    spare: &mut Spare,
     buffer: &mut Vec<u8>,
 ) -> io::Result<()> {
     record
@@ -662,7 +668,7 @@ fn from_cram(
     };
     record.template_length = i64::from(source.template_length()?);
     for field in source.data().iter() {
-        tag(record, field)?;
+        tag(record, spare, field)?;
     }
     Ok(())
 }
@@ -793,12 +799,13 @@ impl Containers {
         header: &Arc<sam::Header>,
         number: u64,
         record: &mut Record,
+        spare: &mut Spare,
     ) -> Result<bool, ReadError> {
         if !self.fill(header, number)? {
             return Ok(false);
         }
         let (packed, given) = self.current.as_mut().expect("a container was just read");
-        packed.decode(*given, record)?;
+        packed.decode(*given, record, spare)?;
         *given += 1;
         Ok(true)
     }

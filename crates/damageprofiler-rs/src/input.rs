@@ -6,7 +6,9 @@ use std::sync::Arc;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::IndexedFasta;
 use damageprofiler_core::resolve::ReferenceCheck;
-use damageprofiler_core::source::{AlignmentFile, ReadError, RecordSource, ReferenceProblem};
+use damageprofiler_core::source::{
+    AlignmentFile, ReadError, RecordSizes, RecordSource, ReferenceProblem,
+};
 
 use crate::exit;
 
@@ -61,24 +63,39 @@ pub fn read_failure(input: &str, error: &ReadError) -> Failure {
 /// mistyped number from starting thousands.
 pub const MOST_THREADS: usize = 256;
 
-/// Opens the alignments. With `stdin`, the name `-` stands for standard input.
-pub fn open(input: &str, stdin: bool, threads: Threads) -> Result<AlignmentFile, Failure> {
-    if stdin && input == "-" {
+/// Opens the alignments, and says how the threads are used for this input.
+/// With `stdin`, the name `-` stands for standard input.
+///
+/// A BAM file has threads of its own that unpack it, as many of the threads
+/// as its first records say that unpacking is of the work; a stream, under
+/// whatever name, cannot be looked into beforehand and gets a third. SAM
+/// text and CRAM have all threads for counting, which for CRAM includes the
+/// unpacking.
+pub fn open(
+    input: &str,
+    stdin: bool,
+    threads: Threads,
+) -> Result<(AlignmentFile, Threads), Failure> {
+    let opened = if stdin && input == "-" {
         AlignmentFile::from_reader_with(std::io::stdin(), threads.unpackers())
+            .map(|file| (file, threads))
     } else {
-        AlignmentFile::open_with(input, threads.unpackers())
-    }
-    .map_err(|error| read_failure(input, &error))
-}
-
-/// The threads as this input uses them: one that no thread of its own
-/// unpacks, which is SAM text and CRAM, has them all for counting.
-pub fn threads_for(input: &AlignmentFile, threads: Threads) -> Threads {
-    if input.has_unpackers() {
+        let sizes = (threads.total() > 1)
+            .then(|| RecordSizes::at_the_start_of(input))
+            .flatten();
+        let threads = match sizes {
+            Some(sizes) => threads.unpacking(sizes.share_of_unpacking()),
+            None => threads,
+        };
+        AlignmentFile::open_with(input, threads.unpackers()).map(|file| (file, threads))
+    };
+    let (file, threads) = opened.map_err(|error| read_failure(input, &error))?;
+    let threads = if file.has_unpackers() {
         threads
     } else {
         threads.all_counting()
-    }
+    };
+    Ok((file, threads))
 }
 
 /// Opens the reference, if one was given, compares it with the header of the

@@ -274,7 +274,10 @@ impl Tally<Counts16> {
 }
 
 impl<C: Cells> EventSink for Tally<C> {
-    #[inline]
+    // Always in line: left to the compiler, the 16-bit counters were called
+    // for every column, with the column handed over in memory, and that cost
+    // more than the counting.
+    #[inline(always)]
     fn column(&mut self, column: &Column) {
         if column.kind == ColumnKind::SoftClip && self.soft_clips == SoftClips::Excluded {
             return;
@@ -298,6 +301,11 @@ impl<C: Cells> EventSink for Tally<C> {
         self.edit_distances.add(summary.edit_distance);
         self.soft_clipped.add(summary.soft_clipped);
         self.reads += 1;
+    }
+
+    #[inline]
+    fn window(&self) -> Option<u32> {
+        Some(self.counts.window())
     }
 }
 

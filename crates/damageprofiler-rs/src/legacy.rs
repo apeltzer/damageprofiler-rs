@@ -248,8 +248,7 @@ fn species(options: &Options) -> Result<Option<Vec<String>>, String> {
 fn run(options: &Options) -> Result<(), Failure> {
     let species = species(options).map_err(Failure::input)?;
     let threads = Threads::new(options.threads);
-    let mut input = input::open(&options.input, false, threads)?;
-    let threads = input::threads_for(&input, threads);
+    let (mut input, threads) = input::open(&options.input, false, threads)?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     if let Some((_, check)) = &reference {
         // The Java tool does not compare the two (D-20), and with MD tags it
