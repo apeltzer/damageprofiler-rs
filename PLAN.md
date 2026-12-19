@@ -206,6 +206,7 @@ As built in M1-07:
 - Options: `-i`, `-o`, `-r` and `--window` (25 unless given). The other options of the tables above arrive with their issues; until then they are unknown options and an error.
 - Files: `damageprofiler-rs.json`, `counts.tsv`, `frequencies.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`, described in [docs/profile-output.md](docs/profile-output.md). Every table has the `stratum` column of the layout below, with the one value `all` until M2-03. The JSON file has format version 0.1 until M3-01 publishes its schema.
 - Added with M2-03: `--by` with the keys `reference`, `sample`, `library` and `read-group`, and `--min-reads-per-stratum` (1 unless given). Several keys give a group per combination of values that has a read. A stratum is named by its values joined with `;`, `*` for a value that is not known and `%` escapes for the few characters that would break a name; `all` comes first. A seventh file, `strata.tsv`, lists every group with its reads, also those too small for the tables. Strata come in the order of the header.
+- Added with M2-04 ([decision record](docs/decisions/0004-sampling.md)): `--subsample FRACTION` with `--seed` (0 unless given), and `--max-reads N`. A record belongs to the share if SipHash-2-4 of its read name under the seed is below the fraction, so the choice depends on nothing but name and seed: not on threads, order, format or platform, and the reads of a pair go together. Records outside the share are not decoded. `--max-reads` counts the first `N` reads of the input and reads no further; it is a cap, not a random choice of `N` reads as `mapDamage -n N` makes one, which would need `N` reads in memory or a second pass. `legacy` has neither option: it has the command line of the Java tool.
 - A substitution frequency is the count of the pair divided by the number of times the reference base was under an `A`, `C`, `G` or `T` of the read, both strands together. Reads showing `N` or a deletion there are not in the denominator.
 - Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
 - When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
@@ -323,6 +324,8 @@ As built with M2-02: nothing that `legacy` or `profile` keeps grows with the num
 
 As built with M2-03 ([decision record](docs/decisions/0003-strata.md)): the counts of a group of reads go through three forms. A list of the cells in use, four bytes each, while at most an eighth of the cells are in use; a 16-bit number for every cell after that, a quarter of the full size; and the 64-bit tensor described above only when a count has passed 65,535. A run without groups counts into the 64-bit tensor as before. Each worker keeps its groups in a map of its own and hands them over to a store shared by all workers when the map passes its share of 256 MB, so memory is that of every group once and not once per thread. `legacy -s/-sf` uses the same store, looks the groups of a read up by the number of its reference sequence, and gives each name its full table only while its files are written. Four million made-up reads on 958,968 of a million contigs: 5.3 s and 2.2 GB on one thread, 1.6 s with sixteen, of which 0.4 GB is the header itself; about 1.9 kB per group of three reads. Many groups of middle size remain the expensive case, at 12 kB each from a few hundred reads on, and writing a million groups into the tables takes 12 GB of disk, which `--min-reads-per-stratum` is there to avoid.
 
+As built with M2-04: the pool can stop a run at a number of counted records (`pool::run_up_to`). Only a worker knows whether a record it decoded was counted, so the reading thread never hands out more records than could all be counted without passing the number: the number, less what was counted in the batches that have come back, less the records still out. What was handed out is then always a beginning of the input that ends with the read that made the number, so the result is that of an input which ends there, for any number of threads and any batch size. A counter can also be asked whether it wants a record before the record is decoded, which is how records outside the share of `--subsample` cost little.
+
 ## 9. Libraries and tooling
 
 Versions are pinned in `Cargo.lock`; the list below names the choice and the reason.
@@ -337,7 +340,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Hash maps | `rustc-hash` | Fast, deterministic iteration is not relied on; output is always sorted |
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
 | Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
-| Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC and subsampling |
+| Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC. Subsampling does not use a stream (M2-04): a stream gives a read the number of its place in the input, and the place changes with the order of the file and with what is read of it. It hashes the read name with SipHash-2-4, in own code checked against the published values |
 | Plots | Own SVG writer or `plotters`; `svg2pdf` for PDF | Pure Rust, no R or Java. Decided in M3-02 |
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
 | Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
@@ -501,7 +504,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M2-01 Multithreaded decoding and worker pool; thread-count invariance test
 - [x] M2-02 Bounded memory, tested above 2^31 records
 - [x] M2-03 All references in one pass; `--by`; sparse strata; `--min-reads-per-stratum`
-- [ ] M2-04 `--max-reads`, `--subsample`, `--seed`
+- [x] M2-04 `--max-reads`, `--subsample`, `--seed`
 - [ ] M2-05 CRAM 3.0 and 3.1 input: container-level worker pool, reference required and checked, files from writers other than samtools
 - [ ] M2-06 Region and reference restriction, using the index when present
 - [ ] M2-07 Profiling and optimisation; criterion micro-benchmarks. Candidate from M1-05: the `dp-1.1` summary statistics repeat one floating-point addition per read, four times over; runs of equal terms can be stepped through without changing a bit

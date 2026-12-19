@@ -31,6 +31,7 @@ use damageprofiler_core::grouping::By;
 use damageprofiler_core::legacy::{self, Compat};
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{self, FILES, Profile, ProfileReport};
+use damageprofiler_core::sampling::Sampling;
 use damageprofiler_core::source::{AlignmentFile, BatchSize};
 use damageprofiler_core::tally::Tally;
 
@@ -450,6 +451,7 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
         reference: None,
         version: "test",
         min_reads_per_stratum,
+        sampling: Sampling::ALL,
     };
     let names: Vec<&str> = with.strata.iter().map(|s| s.name.as_str()).collect();
     let reads: Vec<u64> = with.strata.iter().map(|s| s.counts.reads()).collect();

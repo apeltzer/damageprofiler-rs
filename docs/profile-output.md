@@ -2,7 +2,8 @@
 
 ```sh
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] \
-    [--by reference,library] [--min-reads-per-stratum 1] [--threads 1]
+    [--by reference,library] [--min-reads-per-stratum 1] \
+    [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1]
 ```
 
 writes seven files into the output directory. This page says what is in them.
@@ -52,6 +53,40 @@ With several keys there is a group for every combination that has a read: `--by 
 **Memory.** At a window of 25, a group takes 1 to 5 kB while it has up to a few hundred reads, about 15 kB from then on, and about 50 kB once one of its counts has passed 65,535. The two larger figures are four times that at a window of 100. A group has to be counted before its size is known, so `--min-reads-per-stratum` does not change this. The measurements are in [decisions/0003-strata.md](decisions/0003-strata.md).
 
 The groups do not depend on `--threads`.
+
+## Fewer reads
+
+Two options count fewer reads than the input has. Neither changes how a read is counted, and both can be given together.
+
+### `--subsample FRACTION`: a random share
+
+`--subsample 0.1` counts about one read in ten. The fraction is above 0 and at most 1.
+
+Whether a record belongs to the share depends on its read name and on `--seed`, and on nothing else:
+
+- The same reads are chosen for any number of threads, from SAM and from BAM, in any order of the records, on any machine, and in the next run. `--seed` is 0 unless given; another seed chooses other reads.
+- Records with the same name are chosen together: the two reads of a pair, and the secondary and supplementary alignments of a read.
+- With one seed, the reads of a smaller fraction are among those of a larger one.
+- The share is the fraction on average, not exactly, because every name is a draw of its own. Of a million reads, `0.1` gives 100,000 give or take a few hundred.
+- Records without a name (`*`) are all chosen or all left out, and so are reads from different libraries that happen to have the same name.
+
+A record outside the share is not decoded. It is one of `reads.records` and of `reads.not_sampled` and is in no other number, whatever its flags, and an error in it is not found.
+
+The rule, for anyone who wants to choose the same reads elsewhere: the name is hashed with SipHash-2-4 under the key (seed, 0), and the record is kept if the upper 53 bits of the hash, as a number, are below the fraction times 2^53.
+
+### `--max-reads N`: the first reads
+
+`--max-reads N` stops when `N` reads have been counted. The rest of the input is not read. Reads that are left out for a flag, skipped, or outside the share of `--subsample` do not count towards `N`.
+
+The output is that of an input which ends with the read that made `N`: the files, the messages and the exit code, for any number of threads. `reads.records` is the number of records up to that read, and an error behind it is not found. The summary file says in `reads.stopped_at_max_reads` whether the run stopped this way; whether the input had more reads is then not known.
+
+These are the first reads of the input, not a random choice. In a file sorted by coordinate they are the reads at the start of the first reference sequences, and with `--by reference` only those sequences get a group. For reads from all over the file, use `--subsample`. Both together count the first `N` of the share.
+
+When the input is standard input and the run stops this way, nothing is said about whether the stream ended as a complete file does: its end was not read.
+
+### What they save
+
+A share saves the decoding and counting of the other records, not the reading of the file. A stop saves everything behind it. On a BAM file of 2.9 million records, one thread took 4.0 s for all reads, 2.5 s for `--subsample 0.5`, 1.2 s for `--subsample 0.1` and 0.14 s for `--max-reads 100000`; with sixteen threads 0.34 s, 0.22 s, 0.22 s and 0.02 s ([decision record](decisions/0004-sampling.md)).
 
 ## Symbols
 
@@ -119,8 +154,10 @@ One row per end, strand and position with the number of read bases `A`, `C`, `G`
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
 | `input`, `reference` | The files as they were named on the command line; `reference` is `null` without `-r` |
-| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags`, `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum` |
-| `reads.records` | Records in the input |
+| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags`, `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`) |
+| `reads.records` | Records that were read from the input: all of them, unless the run stopped at `--max-reads` |
+| `reads.stopped_at_max_reads` | `true` if the run stopped because `--max-reads` reads were counted, `false` otherwise |
+| `reads.not_sampled` | Records outside the share of `--subsample`; 0 without it |
 | `reads.used` | Reads that were counted |
 | `reads.filtered` | Reads left out, by flag. A read with several of the flags is counted under the first of `unmapped`, `secondary`, `supplementary`, `qc_fail`, `duplicate` |
 | `reads.skipped` | Reads skipped, by reason: `md_unusable`, `past_reference_end`, `unplaced` |

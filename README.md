@@ -38,11 +38,14 @@ With this tool's own counting and tables:
 damageprofiler-rs profile -i sample.bam -o results/ --window 25
 samtools view -u -q 30 sample.bam | damageprofiler-rs profile -i - -o results/
 damageprofiler-rs profile -i sample.bam -o results/ --by reference,library --min-reads-per-stratum 100
+damageprofiler-rs profile -i sample.bam -o results/ --subsample 0.1 --seed 1
 ```
 
 Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and count on several threads. The default is one. The files, the messages and the exit code are the same for any number.
 
 `profile --by` also counts the reads per reference sequence, sample, library or read group, in the same pass; `--min-reads-per-stratum` keeps small groups out of the tables.
+
+`profile --subsample FRACTION` counts a random share of the reads, chosen by read name and `--seed`, so the same reads are chosen in every run and for any number of threads. `profile --max-reads N` stops after the first `N` counted reads and does not read the rest of the input.
 
 `profile` leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
 
@@ -59,6 +62,7 @@ No comparison of speed or memory with the original tools has been measured yet. 
 
 | More than 2^31 reads: counts and memory | This tool on a single copy of the input. DamageProfiler 1.1 was not run at this size | `profile`, `legacy --compat fixed` and `legacy` with 16 threads on the 125,285 records of `jk2067` given 17,141 times over as one BAM stream: 2,147,510,185 records | Every count is 17,141 times that of the single copy, and every frequency is the same to the last digit. Peak memory 23 to 25 MB, against 19 to 22 MB for the single copy. The record is [tests/scale/record.md](tests/scale/record.md) | 2026-12-19 |
 | `profile --by`: reads per reference sequence, sample, library and read group | DamageProfiler 1.1 with `-s` and `-sf` for the reference sequence; for the rest, this tool on the reads of each group alone | `--by reference` on the 2 recorded runs in which the Java tool wrote a folder per name. Nine lists of keys on 6,000 generated reads with six read groups, also with 2, 3 and 16 threads; `legacy` with a list of six names on 3,000 of them | The rows of a reference sequence hold the numbers of the Java tool's `misincorporation.txt` and `lgdistribution.txt` for that name. Every group has the counts of a run on its reads alone, and the groups add up to all reads | 2026-12-19 |
+| `profile --subsample` and `--max-reads`: fewer reads | This tool on a file that holds those reads alone | 6,000 generated reads as SAM and BAM, some left out for a flag, some skipped, some sharing a name; five fractions and seeds, twelve numbers of reads, both together, with and without `--by reference`; each with 1, 2, 3 and 16 threads and batches of 1 to 512 records | The same counters, groups, left-out and skipped reads as the run on the file with those reads alone. With `--max-reads` the run reads exactly up to the read that makes the number. The hash that chooses the reads gives the values published for SipHash-2-4 | 2026-12-19 |
 | `--threads`: the same output for any number | This tool with one thread | Both commands with 1, 2, 3 and 16 threads on every file in `tests/fixtures` with every reference file there, on 20,000 generated reads as SAM and BAM, and on that BAM file cut off, damaged and with reads that cannot be used; `legacy` with 8 threads in each of the 22 runs on real data above | The same files, messages and exit code, and for a run that fails the same error | 2026-12-19 |
 
 The comparisons on the synthetic files run with `cargo test -p damageprofiler-rs`; `cargo xtask golden --check damageprofiler` shows that the stored Java output is what the container produces. The runs on real data are carried out by `cargo xtask differential`, which runs the Java tool each time; a scheduled workflow does both every night. The run above 2^31 reads is `cargo xtask scale`, which takes about ten minutes and is started by hand. Not compared on real data yet: other organisms, library types and sequencing platforms, the mappers bowtie2, MALT, strobealign and mapAD, and CRAM. [docs/datasets.md](docs/datasets.md) says which data is planned for each.

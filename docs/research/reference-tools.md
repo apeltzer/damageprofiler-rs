@@ -532,6 +532,7 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Insertions and deletions are counted, including `->T` | Confirmed | `mapdamage/indels` |
 | Secondary, QC-fail, duplicate and supplementary reads are dropped | Confirmed: only the plain read appears in the length table | `mapdamage/flags` |
 | Paired reads are left out of the length table | Confirmed. Whether they enter `misincorporation.txt` has not been checked | `mapdamage/flags` |
+| `-n`, `--downsample` | Read in `mapdamage/main.py` of the container and in the help text, not run. A value below 1 keeps a read if the next number of Python's `random.Random(seed)` is below it, in the order of the file. A value of 1 or more is made a whole number, and that many reads are chosen by reservoir sampling: they are held in a list until the file has been read to its end. Without `--downsample-seed` the choice differs from run to run. Which reads are filtered before the choice has not been checked | none |
 
 ### PMDtools 0.60
 

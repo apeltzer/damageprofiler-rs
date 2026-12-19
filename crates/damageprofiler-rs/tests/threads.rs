@@ -182,6 +182,30 @@ fn files_and_messages_are_the_same() {
     assert!(groups.files["counts.tsv"].len() > 2 * profile.files["counts.tsv"].len());
     assert!(groups.files["counts.tsv"].starts_with(&profile.files["counts.tsv"]));
 
+    // A share of the reads, and of those the first so many: the same reads
+    // for any number of threads, from a file and from standard input, which
+    // is then not read to its end.
+    let fewer = ["--subsample", "0.3", "--seed", "2", "--max-reads", "1500"];
+    let from_file = [&["-i", "many.sam", "--by", "reference"], &fewer[..]].concat();
+    let sampled = same_for_all(&directory, "profile", &from_file, None);
+    assert_eq!(sampled.code, Some(0), "{}", sampled.stderr);
+    assert!(
+        sampled.stderr.contains("1500 of ") && sampled.stderr.contains("stopped at 1500 reads"),
+        "{}",
+        sampled.stderr
+    );
+    let from_stdin = [&["-i", "-", "--by", "reference"], &fewer[..]].concat();
+    let sampled_piped = same_for_all(
+        &directory,
+        "profile",
+        &from_stdin,
+        Some(&directory.join("many.sam")),
+    );
+    assert_eq!(sampled_piped.code, Some(0), "{}", sampled_piped.stderr);
+    for name in ["strata.tsv", "counts.tsv", "lengths.tsv"] {
+        assert!(sampled_piped.files[name] == sampled.files[name], "{name}");
+    }
+
     // From standard input, where the end of the input cannot be looked up.
     let piped = same_for_all(
         &directory,
@@ -303,6 +327,66 @@ fn skipped_reads_and_errors_are_reported_the_same() {
         );
         assert!(broken.files.is_empty());
     }
+
+    // With fewer reads than come before that line, it is not read and the
+    // run succeeds. The end of a file is looked up all the same; of standard
+    // input it is not known, and nothing is said about it.
+    let fewer = ["--max-reads", "1000"];
+    let from_file = [&["-i", "broken.sam"], &fewer[..]].concat();
+    let stopped = same_for_all(&directory, "profile", &from_file, None);
+    assert_eq!(stopped.code, Some(0), "{}", stopped.stderr);
+    assert!(
+        stopped.stderr.contains("stopped at 1000 reads")
+            && stopped.stderr.contains("does not end with a line feed"),
+        "{}",
+        stopped.stderr
+    );
+    let from_stdin = [&["-i", "-"], &fewer[..]].concat();
+    let piped = same_for_all(
+        &directory,
+        "profile",
+        &from_stdin,
+        Some(&directory.join("broken.sam")),
+    );
+    assert_eq!(piped.code, Some(0), "{}", piped.stderr);
+    assert!(
+        piped.stderr.contains("stopped at 1000 reads") && !piped.stderr.contains("line feed"),
+        "{}",
+        piped.stderr
+    );
+    for (name, content) in &stopped.files {
+        if name != "damageprofiler-rs.json" {
+            assert!(piped.files[name] == *content, "{name}");
+        }
+    }
+
+    // A BAM file without its closing block, on standard input. Threads that
+    // unpack read ahead and come to the end of the stream; one thread that
+    // stops after two reads of four does not. Neither says anything about
+    // the end.
+    let whole = fs::read(fixtures.join("bam/softclip.bam")).expect("a fixture");
+    fs::write(directory.join("cut.bam"), &whole[..whole.len() - 28]).expect("file written");
+    let cut = same_for_all(
+        &directory,
+        "profile",
+        &["-i", "-", "--max-reads", "2"],
+        Some(&directory.join("cut.bam")),
+    );
+    assert_eq!(cut.code, Some(0), "{}", cut.stderr);
+    assert!(
+        cut.stderr.contains("stopped at 2 reads") && !cut.stderr.contains("cut off"),
+        "{}",
+        cut.stderr
+    );
+    // Read to its end, the stream is known to lack its closing block.
+    let read_out = same_for_all(
+        &directory,
+        "profile",
+        &["-i", "-"],
+        Some(&directory.join("cut.bam")),
+    );
+    assert_eq!(read_out.code, Some(0), "{}", read_out.stderr);
+    assert!(read_out.stderr.contains("cut off"), "{}", read_out.stderr);
 }
 
 #[test]

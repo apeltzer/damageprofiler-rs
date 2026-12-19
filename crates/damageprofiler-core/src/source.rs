@@ -124,6 +124,14 @@ pub trait RawRecords: Default + Send {
         self.len() == 0
     }
 
+    /// The name of the record at `index`, as [`decode`](RawRecords::decode)
+    /// gives it, without decoding the record.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is not below [`len`](RawRecords::len).
+    fn name(&self, index: usize) -> &[u8];
+
     /// Decodes the record at `index` into `record`, replacing its content and
     /// reusing its buffers.
     ///
@@ -382,6 +390,16 @@ impl RawRecords for RawBatch {
         self.len
     }
 
+    fn name(&self, index: usize) -> &[u8] {
+        assert!(index < self.len, "record {index} of {}", self.len);
+        let name = match &self.stored {
+            Stored::Nothing => unreachable!("an empty batch has no record to name"),
+            Stored::Sam(lines, _) => lines[index].name().map(|name| name.as_ref()),
+            Stored::Bam(records) => records[index].name().map(|name| name.as_ref()),
+        };
+        name.unwrap_or(NO_NAME)
+    }
+
     fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
         assert!(index < self.len, "record {index} of {}", self.len);
         record.clear();
@@ -500,8 +518,11 @@ fn tag(record: &mut Record, field: io::Result<(Tag, Value<'_>)>) -> io::Result<(
     Ok(())
 }
 
+/// What a record without a name is called, in SAM and here.
+const NO_NAME: &[u8] = b"*";
+
 fn name(name: Option<&[u8]>, out: &mut Vec<u8>) {
-    out.extend_from_slice(name.unwrap_or(b"*"));
+    out.extend_from_slice(name.unwrap_or(NO_NAME));
 }
 
 fn from_bam(source: &bam::Record, record: &mut Record) -> io::Result<()> {
@@ -703,11 +724,12 @@ impl AlignmentFile {
     /// samtools warns in the first case and reads on; so does this.
     ///
     /// Of an input that was not read to its end, which happens when a run
-    /// stops at a record it cannot use, the end is looked up in the file. For a
+    /// stops at a record it cannot use or because it has counted as many
+    /// reads as it was to count, the end is looked up in the file. For a
     /// stream that is not possible, and the answer is `None`. With threads
     /// that unpack, how far a stream has been read when the run stops depends
-    /// on their timing, so for a stream that ends badly the answer after a
-    /// failed run can be either.
+    /// on their timing, so for a stream that ends badly the answer after
+    /// such a run can be either.
     pub fn sign_of_a_cut(&self) -> Option<&'static str> {
         let last = {
             let tail = self.tail.lock().expect("no thread panics holding the lock");
