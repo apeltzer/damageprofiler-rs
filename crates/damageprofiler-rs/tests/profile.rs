@@ -838,7 +838,7 @@ fn summary_file() {
     lengths.sort_by(f64::total_cmp);
     let n = lengths.len() as f64;
     let mean = lengths.iter().sum::<f64>() / n;
-    let variance = lengths.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / (n - 1.0);
+    let variance = lengths.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / (n - 1.0);
     let median = f64::midpoint(lengths[29], lengths[30]);
     let length = &stratum["length"];
     let close = |value: &Value, expected: f64| {

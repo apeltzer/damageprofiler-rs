@@ -45,6 +45,58 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
+  # The release build on each platform runs both commands on every fixture
+  # and on generated reads, and lists a checksum of everything they write
+  # (docs/decisions/0008-determinism.md). The lists have to be the same.
+  output:
+    name: Output (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            key: linux-x86_64
+            os: ubuntu-latest
+          - name: Linux aarch64
+            key: linux-aarch64
+            os: ubuntu-24.04-arm
+          - name: macOS arm64
+            key: macos-arm64
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask determinism --out checksums/${{ matrix.key }}.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: output-${{ matrix.key }}
+          path: |
+            checksums/
+            target/determinism/out/
+          retention-days: 7
+
+  same-output:
+    name: Same output on every platform
+    needs: output
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: output-*
+      - name: Compare the lists
+        run: |
+          lists=(output-*/checksums/*.tsv)
+          echo "${#lists[@]} lists: ${lists[*]}"
+          test "${#lists[@]}" -eq 3
+          status=0
+          for list in "${lists[@]:1}"; do
+            diff -u "${lists[0]}" "$list" || status=1
+          done
+          exit $status
+
   msrv:
     name: Minimum supported Rust version
     runs-on: ubuntu-latest

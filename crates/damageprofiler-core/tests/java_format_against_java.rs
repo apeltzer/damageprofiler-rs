@@ -53,6 +53,11 @@ impl Differences {
     }
 }
 
+/// 2 to the power of `exponent`, exactly.
+fn two_to(exponent: u32) -> f64 {
+    (1u128 << exponent) as f64
+}
+
 fn compare(path: &Path) -> Differences {
     let file = File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut differences = Differences::default();
@@ -81,7 +86,8 @@ fn compare(path: &Path) -> Differences {
         if wrong.contains(&true) {
             *differences
                 .binary_exponents
-                .entry(value.abs().log2().floor() as i32)
+                // The binary exponent, from the bits.
+                .entry(((value.to_bits() >> 52) & 0x7ff) as i32 - 1023)
                 .or_default() += 1;
             if differences.examples.len() < 40 {
                 let cut = |s: &str| s.chars().take(48).collect::<String>();
@@ -142,9 +148,9 @@ fn the_recorded_values_include_those_that_a_shortest_digits_formatter_gets_wrong
         }
         if value < f64::MIN_POSITIVE {
             subnormal += 1;
-        } else if (2f64.powi(84)..2f64.powi(85)).contains(&value) {
+        } else if (two_to(84)..two_to(85)).contains(&value) {
             near_2_84 += 1;
-        } else if (2f64.powi(53)..2f64.powi(63)).contains(&value) {
+        } else if (two_to(53)..two_to(63)).contains(&value) {
             whole += 1;
         } else if java.len() > shortest.len() {
             longer += 1;
