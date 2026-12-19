@@ -1,5 +1,12 @@
 tool = "java11"
 description = "The order of the rows of editDistance.txt for up to 2,147,483,647 reads: a HashSet that is given room for one element per read, and a HashMap with Double keys filled from it. The largest tables have 2^30 slots, which takes 4 GB of heap."
 inputs = ["../../../fixtures/java/EditDistanceOrderLarge.java", "../../../fixtures/java/edit_distance_order_large.txt"]
-args = ["-Xmx6g", "EditDistanceOrderLarge.java", "edit_distance_order_large.txt"]
+# The serial collector, with nearly all of the heap in the old generation: before it
+# gives up, it moves everything that is still in use to one end of the heap, so a
+# table of 4 GB fits whenever the one before it is no longer in use. With the default
+# collector of Java 11 (G1), one case with a table of that size once ran out of memory
+# on a CI runner, while the cases around it, with tables of the same size, did not.
+# G1 does not move large arrays, so free room in several pieces is the likely reason;
+# the failure could not be made to happen again.
+args = ["-Xmx6g", "-XX:+UseSerialGC", "-Xmn64m", "EditDistanceOrderLarge.java", "edit_distance_order_large.txt"]
 stdout_file = "rows.txt"
