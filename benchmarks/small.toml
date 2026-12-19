@@ -1,0 +1,79 @@
+# The small benchmark (issue M1-12): this tool and DamageProfiler 1.1 on two
+# files, measured with hyperfine on the development machine. `cargo xtask bench`
+# runs it; `cargo xtask bench --record` appends the result to small-history.tsv
+# and rewrites small-latest.md. The full benchmark with every tool is M7.
+#
+# Rules, from PLAN.md section 11: every program runs natively, one after the
+# other, on the same file with a warm page cache; no figure is recorded for a
+# command whose output differs from the original's.
+
+warmup = 1
+runs = 10
+# `cargo xtask bench --check` fails when a command of this tool is slower than
+# its last record on the same machine by more than this.
+regression_percent = 10
+
+# ---------------------------------------------------------------------------
+# The original tool, natively. Downloaded into data/cache/tools and verified.
+# ---------------------------------------------------------------------------
+
+[original]
+name = "DamageProfiler"
+version = "1.1"
+# Key of reference-tools/manifest.toml: the same jar as in the pinned container,
+# and the file-name suffixes that are left out of the comparison of outputs.
+tool = "damageprofiler"
+
+[original.jar]
+id = "damageprofiler-1.1"
+file = "DamageProfiler-1.1-java11.jar"
+url = "https://github.com/Integrative-Transcriptomics/DamageProfiler/releases/download/v1.1/DamageProfiler-1.1-java11.jar"
+sha256 = "009a5d6a638f73ef9b7f9e3cf0182e184a176d8b9e9344d33a850f2b7945a126"
+
+# One Java runtime per platform that has been measured. The container pins
+# OpenJDK 11.0.9.1 for Linux; this is the current release of the same major
+# version for macOS on Apple silicon. `--java` uses another runtime.
+[[original.runtime]]
+id = "temurin-jre-11"
+name = "Eclipse Temurin JRE 11.0.33.1+1"
+os = "macos"
+arch = "aarch64"
+file = "OpenJDK11U-jre_aarch64_mac_hotspot_11.0.33.1_1.tar.gz"
+url = "https://github.com/adoptium/temurin11-binaries/releases/download/jdk-11.0.33.1%2B1/OpenJDK11U-jre_aarch64_mac_hotspot_11.0.33.1_1.tar.gz"
+sha256 = "207b126d486e57135b8e82cd7679cfa1c87e9f9c5378f7c5c5aa214ee4b3fea5"
+java = "jdk-11.0.33.1+1-jre/Contents/Home/bin/java"
+
+# ---------------------------------------------------------------------------
+# Inputs: files of data/datasets.toml
+# ---------------------------------------------------------------------------
+
+[[input]]
+id = "jk2067"
+file = "data/jk2067/JK2067.bam"
+description = "Ancient human, 125,285 reads, 6.3 MB"
+
+[[input]]
+id = "hg00096-chr20"
+file = "data/hg00096-chr20/HG00096.chrom20.bam"
+description = "Modern human, 2,931,500 reads of 100 bases, 318 MB"
+
+# ---------------------------------------------------------------------------
+# Commands. {java}, {jar}, {binary}, {input} and {out} are filled in.
+# ---------------------------------------------------------------------------
+
+[[command]]
+id = "damageprofiler-1.1"
+original = true
+argv = ["{java}", "-Xms512m", "-Xmx1g", "-jar", "{jar}", "-i", "{input}", "-o", "{out}"]
+note = "Heap settings of the Bioconda wrapper. Writes the text files, `dmgprof.json`, a log and its plots; the plots cannot be turned off."
+
+[[command]]
+id = "legacy"
+argv = ["{binary}", "legacy", "-i", "{input}", "-o", "{out}"]
+same_output_as = "damageprofiler-1.1"
+note = "The same text files and `dmgprof.json`, byte for byte. No log and no plots yet (M3)."
+
+[[command]]
+id = "profile"
+argv = ["{binary}", "profile", "-i", "{input}", "-o", "{out}"]
+note = "This tool's own tables; nothing to compare the output with."

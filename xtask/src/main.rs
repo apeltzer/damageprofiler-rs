@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+mod bench;
 mod data;
 mod differential;
 mod golden;
@@ -52,8 +53,24 @@ enum Task {
         #[command(subcommand)]
         action: DataAction,
     },
-    /// Run the benchmark manifest
-    Bench,
+    /// Time this tool and DamageProfiler 1.1 on the inputs of `benchmarks/small.toml` with hyperfine
+    Bench {
+        /// Append the result to `benchmarks/small-history.tsv` and rewrite `benchmarks/small-latest.md`
+        #[arg(long)]
+        record: bool,
+        /// Fail when this tool is slower than its last record by more than the manifest allows
+        #[arg(long)]
+        check: bool,
+        /// Leave the original tool out, which needs no Java runtime
+        #[arg(long)]
+        without_original: bool,
+        /// A `java` program to run the original with, instead of the pinned runtime
+        #[arg(long, value_name = "PATH")]
+        java: Option<std::path::PathBuf>,
+        /// Timed runs per command, instead of the manifest's; not with --record
+        #[arg(long, value_name = "N")]
+        runs: Option<u32>,
+    },
     /// Generate the command reference from the `--help` text
     Docs,
 }
@@ -108,7 +125,19 @@ fn main() -> ExitCode {
             DataAction::Check => data::Action::Check,
             DataAction::Fetch { large, ids } => data::Action::Fetch { large, ids },
         })),
-        Task::Bench => unimplemented("bench", "M7-02"),
+        Task::Bench {
+            record,
+            check,
+            without_original,
+            java,
+            runs,
+        } => report(bench::run(&bench::Options {
+            record,
+            check,
+            without_original,
+            java,
+            runs,
+        })),
         Task::Docs => unimplemented("docs", "M8-02"),
     }
 }

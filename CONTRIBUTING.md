@@ -71,6 +71,10 @@ cargo xtask scale --threads 16 --record     # and write tests/scale/record.md
 
 The run takes too long for every pull request. `crates/damageprofiler-core/tests/counts_beyond_two_to_the_31.rs` is the part that runs with the tests: it multiplies the counters of a small input and checks the files written from them. Run `cargo xtask scale` after a change to the counters, to how records are read or handed to threads, or to how the files are written, and commit the record.
 
+## Benchmark
+
+`cargo xtask bench` times this tool and DamageProfiler 1.1 on two files with hyperfine and compares the result with the last record in `benchmarks/small-history.tsv`. Run `cargo xtask bench --check` before a change to the reading or counting code is merged, and `cargo xtask bench --record` after it, from a clean working tree. [benchmarks/README.md](benchmarks/README.md) says what is measured and how to read it.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).
