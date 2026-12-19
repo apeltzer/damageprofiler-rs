@@ -1,0 +1,5 @@
+date	commit	machine	os	input	command	version	runs	mean_s	stddev_s	min_s	max_s	user_s	system_s	peak_rss_bytes
+2026-12-19	f8c92d3	Apple M3 Max	macOS 27.2.1	jk2067	legacy	0.0.0	10	0.0912	0.0015	0.0898	0.0951	0.0882	0.0024	9977856
+2026-12-19	f8c92d3	Apple M3 Max	macOS 27.2.1	jk2067	profile	0.0.0	10	0.1034	0.0039	0.1015	0.1145	0.1011	0.0016	3522560
+2026-12-19	f8c92d3	Apple M3 Max	macOS 27.2.1	hg00096-chr20	legacy	0.0.0	10	3.5120	0.0263	3.4692	3.5506	3.4710	0.0393	104431616
+2026-12-19	f8c92d3	Apple M3 Max	macOS 27.2.1	hg00096-chr20	profile	0.0.0	10	3.9958	0.0341	3.9548	4.0616	3.9605	0.0345	3686400
