@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --platypus table on the library fixture: all sixteen pairs from each end, in and outside CpG context."
+inputs = []
+args = ["--platypus"]
+stdin = "../../../fixtures/library.sam"
+stdout_file = "platypus.txt"

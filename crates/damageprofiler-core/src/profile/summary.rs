@@ -18,6 +18,7 @@ use super::{PlotOptions, SkipReason, contexts, plot_files};
 use crate::counts::{End, Symbol};
 use crate::filter::{FLAGS, REASONS, ReadFilter, Reason};
 use crate::grouping::{ALL, By, Key};
+use crate::library::{Library, Strandedness, Treatment};
 use crate::record::Strand;
 use crate::sampling::Subsample;
 use crate::tally::Tally;
@@ -168,6 +169,32 @@ fn read_filter(settings: &Value, path: &str) -> Result<ReadFilter> {
     filter
         .checked()
         .map_err(|error| wrong(path, &error.to_string()))
+}
+
+/// The kind of library of the settings. Formats before 1.3 have none, and
+/// were counted for the default; a name that this version does not know is
+/// an error, because the damage of the report would be the wrong one.
+fn library(settings: &Value, path: &str) -> Result<Library> {
+    let mut library = Library::default();
+    if settings.get("library").is_some() {
+        let name = string(settings, path, "library")?;
+        library.strandedness = Strandedness::from_name(name).ok_or_else(|| {
+            wrong(
+                &format!("{path}.library"),
+                &format!("{name:?} is not a kind of library"),
+            )
+        })?;
+    }
+    if settings.get("treatment").is_some() {
+        let name = string(settings, path, "treatment")?;
+        library.treatment = Treatment::from_name(name).ok_or_else(|| {
+            wrong(
+                &format!("{path}.treatment"),
+                &format!("{name:?} is not a treatment"),
+            )
+        })?;
+    }
+    Ok(library)
 }
 
 /// A length or an edit distance.
@@ -333,6 +360,7 @@ pub struct SummaryFile<'a> {
     max_reads: Option<u64>,
     references: Option<Vec<String>>,
     regions: Option<(Option<String>, u64, u64)>,
+    library: Library,
     all: Tally,
     groups: Vec<KeptGroup<'a>>,
 }
@@ -467,6 +495,8 @@ impl<'a> SummaryFile<'a> {
             ))
         };
 
+        let library = library(settings, settings_at)?;
+
         let (reads, reads_at) = field(&document, root, "reads")?;
         let reads_at = reads_at.as_str();
         let records = number(reads, reads_at, "records")?;
@@ -569,6 +599,7 @@ impl<'a> SummaryFile<'a> {
             max_reads,
             references,
             regions,
+            library,
             all,
             groups,
         })
@@ -630,6 +661,7 @@ impl<'a> SummaryFile<'a> {
                 .regions
                 .as_ref()
                 .map(|(file, regions, positions)| (file.as_deref(), *regions, *positions)),
+            library: self.library,
             all: &self.all,
             groups: self
                 .groups

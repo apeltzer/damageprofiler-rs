@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --UDGhalf on the library fixture: Cs and Gs in CpG context, and the first C and the last G in any context."
+inputs = []
+args = ["--deamination", "--UDGhalf"]
+stdin = "../../../fixtures/library.sam"
+stdout_file = "deamination.txt"

@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on the library fixture: only Cs followed by a G and Gs preceded by a C."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../../fixtures/library.sam"
+stdout_file = "deamination.txt"

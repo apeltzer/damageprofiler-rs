@@ -13,7 +13,9 @@
 //!    [`histogram`]s, all integers, which merge by addition.
 //! 5. [`statistics`] summarises the histograms.
 //!
-//! 6. [`profile`] is the `profile` command's own counting and its files.
+//! 6. [`profile`] is the `profile` command's own counting and its files;
+//!    [`library`] says which of its counts show the damage of a kind of
+//!    library.
 //! 7. [`pool`] runs the pass on one thread or on many, with the same result.
 //! 8. [`sampling`] says which reads are counted when not all of them are.
 //!
@@ -30,6 +32,7 @@ pub mod java_format;
 pub mod java_hash;
 mod json_layout;
 pub mod legacy;
+pub mod library;
 pub mod mapdamage;
 pub mod md;
 pub mod plot;

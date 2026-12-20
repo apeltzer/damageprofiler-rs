@@ -1,0 +1,22 @@
+{
+  "description": "PMDtools --deamination --CpG on the library fixture: only Cs followed by a G and Gs preceded by a C.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--CpG"
+  ],
+  "inputs_sha256": {
+    "library.sam": "8ba3a820f381261c6230d0e5d288a17efc7b167ca568db911461cb2722b81150"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T18:47:11Z"
+}

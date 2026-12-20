@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on two reads that show where it takes the CpG context from elsewhere than the reference: from the read after a C, and from the end of the read before a first G."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../../fixtures/library_slips.sam"
+stdout_file = "deamination.txt"

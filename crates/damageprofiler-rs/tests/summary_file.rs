@@ -184,7 +184,8 @@ fn runs(test: &str) -> Vec<Run> {
         args.extend(more.iter().map(|&arg| arg.to_owned()));
         planned.push(args);
     }
-    // Other numbers of reference bases next to the reads, per group too.
+    // Other numbers of reference bases next to the reads, per group too, and
+    // other kinds of library.
     for (input, reference, more) in [
         (
             "two_refs.sam",
@@ -196,6 +197,17 @@ fn runs(test: &str) -> Vec<Run> {
             "softclip.sam",
             "ref1.fa",
             &["--around", "25", "--window", "5"][..],
+        ),
+        // The kinds of library.
+        (
+            "library.sam",
+            "library.fa",
+            &["--library", "ss", "--treatment", "half"][..],
+        ),
+        (
+            "library.sam",
+            "library.fa",
+            &["--treatment", "full", "--by", "reference", "--around", "0"][..],
         ),
     ] {
         let mut args = vec![
@@ -282,7 +294,7 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2"]);
+    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and

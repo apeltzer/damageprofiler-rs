@@ -16,6 +16,7 @@ use std::num::NonZero;
 use super::{PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency};
 use crate::counts::{End, Symbol};
 use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
+use crate::library::{Library, Strandedness, Treatment};
 use crate::plot::{escape, grouped, percent};
 use crate::sampling::Subsample;
 use crate::statistics::Summary;
@@ -89,23 +90,40 @@ fn length_text(value: Option<f64>) -> String {
 /// What a group of the page shows of itself.
 struct Numbers {
     reads: u64,
-    c_to_t: Option<f64>,
-    g_to_a: Option<f64>,
+    /// The damage of the library at the first base of the 5' end.
+    five: Option<f64>,
+    /// The damage of the library at the last base of the 3' end.
+    three: Option<f64>,
     mean: Option<f64>,
     median: Option<f64>,
 }
 
 impl Numbers {
-    fn of(tally: &Tally) -> Self {
+    fn of(tally: &Tally, library: Library) -> Self {
         let lengths = Summary::of(tally.lengths.iter());
         Self {
             reads: tally.reads,
-            c_to_t: frequency(&tally.counts, End::Five, 0, Symbol::C, Symbol::T),
-            g_to_a: frequency(&tally.counts, End::Three, 0, Symbol::G, Symbol::A),
+            five: library.frequency(&tally.counts, End::Five, 0),
+            three: library.frequency(&tally.counts, End::Three, 0),
             mean: lengths.map(|lengths| lengths.mean),
             median: lengths.map(|lengths| lengths.median),
         }
     }
+}
+
+/// The substitution that shows the damage of `library` at `end`, as HTML,
+/// with the contexts that are counted at the first base of the end, or at
+/// every position of the window if `first` is false: `C&gt;T`, `C&gt;T in
+/// CpG`.
+fn damage_html(library: Library, end: End, first: bool) -> String {
+    let (reference, read) = library.substitution(end);
+    let context = match library.treatment {
+        Treatment::None => "",
+        Treatment::Half if first => "",
+        Treatment::Half => " in CpG beyond the first base",
+        Treatment::Full => " in CpG",
+    };
+    format!("{}&gt;{}{context}", reference.to_char(), read.to_char())
 }
 
 /// The counters of a group at full size, one group at a time.
@@ -170,6 +188,8 @@ pub(crate) struct Page<'a> {
     pub(crate) references: Option<Vec<&'a str>>,
     /// The file of `--regions`, its regions and their positions.
     pub(crate) regions: Option<(Option<&'a str>, u64, u64)>,
+    /// The kind of library, which says which counts show its damage.
+    pub(crate) library: Library,
     /// The counters of all reads.
     pub(crate) all: &'a Tally,
     /// The groups in the tables, in their order.
@@ -214,6 +234,7 @@ impl ProfileReport<'_> {
                 let (regions, positions) = chosen.selection.regions()?;
                 Some((chosen.regions, regions, positions))
             }),
+            library: self.library,
             all: &profile.tally,
             groups: written
                 .iter()
@@ -287,13 +308,19 @@ impl Page<'_> {
         if !self.by.is_empty() {
             let keys = &self.by;
             let mut rows = String::new();
-            row(&mut rows, Some(0), "all", &Numbers::of(self.all), used);
+            row(
+                &mut rows,
+                Some(0),
+                "all",
+                &Numbers::of(self.all, self.library),
+                used,
+            );
             for (index, group) in self.groups.iter().enumerate() {
                 if !listed.contains(&index) {
                     continue;
                 }
                 let tally = tally_of(index);
-                let numbers = Numbers::of(&tally);
+                let numbers = Numbers::of(&tally, self.library);
                 let id = index + 1;
                 if drawn.contains(&index) {
                     // Not `view-{id}`, the address of the view: a browser that finds an
@@ -365,11 +392,13 @@ impl Page<'_> {
                  <th scope=\"col\" data-type=\"text\"><button type=\"button\">Group</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Reads</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Share of reads used</button></th>\
-                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">C&gt;T, first 5′ base</button></th>\
-                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">G&gt;A, last 3′ base</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">{five}, first 5′ base</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">{three}, last 3′ base</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean length</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Median length</button></th>\
-                 </tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>\n"
+                 </tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>\n",
+                five = damage_html(self.library, End::Five, true),
+                three = damage_html(self.library, End::Three, true),
             );
         }
 
@@ -408,7 +437,7 @@ impl Page<'_> {
         title: &str,
         options: &PlotOptions,
     ) {
-        let numbers = Numbers::of(tally);
+        let numbers = Numbers::of(tally, self.library);
         let _ = writeln!(out, "<h2 tabindex=\"-1\">{heading}</h2>");
         if !keys.is_empty() {
             let _ = writeln!(out, "<p class=\"keys\">{keys}</p>");
@@ -427,14 +456,20 @@ impl Page<'_> {
         tile(out, "Reads used", &grouped(numbers.reads), reads_note);
         tile(
             out,
-            "C&gt;T, first base at the 5′ end",
-            &decimals(numbers.c_to_t, 3),
+            &format!(
+                "{}, first base at the 5′ end",
+                damage_html(self.library, End::Five, true)
+            ),
+            &decimals(numbers.five, 3),
             "frequency",
         );
         tile(
             out,
-            "G&gt;A, last base at the 3′ end",
-            &decimals(numbers.g_to_a, 3),
+            &format!(
+                "{}, last base at the 3′ end",
+                damage_html(self.library, End::Three, true)
+            ),
+            &decimals(numbers.three, 3),
             "frequency",
         );
         tile(
@@ -458,15 +493,27 @@ impl Page<'_> {
         );
 
         // The numbers of the two damage curves, for those who cannot see the
-        // plot and those who want the digits.
+        // plot and those who want the digits. After UDG treatment, the
+        // damage of the library has columns of its own: it is not in the
+        // curves of every context.
         let positions = options.positions.min(tally.counts.window());
+        let treated = self.library.treatment != Treatment::None;
         out.push_str(
             "<details>\n<summary>The C&gt;T and G&gt;A frequencies as a table</summary>\n\
              <table class=\"damage-table\">\n<thead>\n<tr><th scope=\"col\">Position</th>\
              <th scope=\"col\">C&gt;T from the 5′ end</th><th scope=\"col\">G&gt;A from the 5′ end</th>\
-             <th scope=\"col\">C&gt;T from the 3′ end</th><th scope=\"col\">G&gt;A from the 3′ end</th></tr>\n\
-             </thead>\n<tbody>\n",
+             <th scope=\"col\">C&gt;T from the 3′ end</th><th scope=\"col\">G&gt;A from the 3′ end</th>",
         );
+        if treated {
+            for (end, name) in [(End::Five, "5′"), (End::Three, "3′")] {
+                let _ = write!(
+                    out,
+                    "<th scope=\"col\">{} from the {name} end</th>",
+                    damage_html(self.library, end, false)
+                );
+            }
+        }
+        out.push_str("</tr>\n</thead>\n<tbody>\n");
         for position in 0..positions {
             let _ = write!(out, "<tr><th scope=\"row\">{}</th>", position + 1);
             for end in [End::Five, End::Three] {
@@ -475,6 +522,15 @@ impl Page<'_> {
                         out,
                         "<td>{}</td>",
                         decimals(frequency(&tally.counts, end, position, reference, read), 4)
+                    );
+                }
+            }
+            if treated {
+                for end in [End::Five, End::Three] {
+                    let _ = write!(
+                        out,
+                        "<td>{}</td>",
+                        decimals(self.library.frequency(&tally.counts, end, position), 4)
                     );
                 }
             }
@@ -536,6 +592,26 @@ impl Page<'_> {
         } else {
             self.by.join(", ")
         };
+        if self.library.strandedness == Strandedness::Single {
+            line(
+                out,
+                "Library",
+                "single-stranded: damage shows as C&gt;T at both ends",
+            );
+        }
+        match self.library.treatment {
+            Treatment::None => {}
+            Treatment::Half => line(
+                out,
+                "Treated with UDG",
+                "half: damage counted in CpG context, and at the first and the last base in any",
+            ),
+            Treatment::Full => line(
+                out,
+                "Treated with UDG",
+                "full: damage counted in CpG context only",
+            ),
+        }
         line(out, "Reads grouped by", &by);
         if !self.by.is_empty() {
             line(
@@ -666,8 +742,8 @@ fn row(out: &mut String, view: Option<usize>, name: &str, numbers: &Numbers, use
             reads.to_string(),
             format!("{} %", percent(reads, used.max(1))),
         ),
-        (sort_value(numbers.c_to_t), decimals(numbers.c_to_t, 3)),
-        (sort_value(numbers.g_to_a), decimals(numbers.g_to_a, 3)),
+        (sort_value(numbers.five), decimals(numbers.five, 3)),
+        (sort_value(numbers.three), decimals(numbers.three, 3)),
         (sort_value(numbers.mean), length_text(numbers.mean)),
         (sort_value(numbers.median), length_text(numbers.median)),
     ];

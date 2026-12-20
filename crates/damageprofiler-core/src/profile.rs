@@ -70,6 +70,7 @@ use crate::counts::{Counts, End, Symbol};
 use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
+use crate::library::Library;
 use crate::mapdamage::MapDamage;
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pool::{self, Counter, Stop, Threads};
@@ -92,11 +93,12 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.2.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.3.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
-/// next to the molecules and the bases of the reference sequences.
-pub const FORMAT_VERSION: &str = "1.2";
+/// next to the molecules and the bases of the reference sequences, 1.3 the
+/// kind of library and the damage that it shows.
+pub const FORMAT_VERSION: &str = "1.3";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -786,6 +788,8 @@ pub struct ProfileReport<'a> {
     pub sampling: Sampling,
     /// Which places the reads were taken from, if not from everywhere.
     pub selection: Option<SelectionReport<'a>>,
+    /// The kind of library, which says which counts show its damage.
+    pub library: Library,
 }
 
 /// The places whose reads were looked at, for the summary file.
@@ -1128,8 +1132,28 @@ fn composition_json(counts: &Counts) -> Value {
     Value::Object(ends)
 }
 
+/// The damage that `library` shows, at every position of the window of each
+/// end: the substitution and its frequency, `null` where there is none.
+fn deamination_json(counts: &Counts, library: Library) -> Value {
+    let mut ends = Map::new();
+    for (end, end_name) in ENDS {
+        let (reference, read) = library.substitution(end);
+        let frequencies: Vec<Value> = (0..counts.window())
+            .map(|position| json!(library.frequency(counts, end, position)))
+            .collect();
+        ends.insert(
+            end_name.to_owned(),
+            json!({
+                "substitution": format!("{}>{}", reference.to_char(), read.to_char()),
+                "frequencies": frequencies,
+            }),
+        );
+    }
+    Value::Object(ends)
+}
+
 /// The entry of one stratum in the summary file.
-fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
+fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library) -> Value {
     let all_lengths = || tally.lengths.iter();
     let length = Summary::of(all_lengths()).map_or(Value::Null, |summary| {
         json!({
@@ -1166,6 +1190,10 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
     );
     entry.insert("length".to_owned(), length);
     entry.insert("damage".to_owned(), Value::Object(damage));
+    entry.insert(
+        "deamination".to_owned(),
+        deamination_json(&tally.counts, library),
+    );
     let mut lengths = Map::new();
     for (strand, strand_name) in STRANDS {
         lengths.insert(strand_name.to_string(), pairs(tally.lengths(strand).iter()));
@@ -1313,6 +1341,8 @@ impl ProfileReport<'_> {
                 "positions": "native",
                 "window": self.window(),
                 "around": profile.around(),
+                "library": self.library.strandedness.name(),
+                "treatment": self.library.treatment.name(),
                 "excluded_flags": filter::flag_names(filter.excluded_flags),
                 "required_flags": filter::flag_names(filter.required_flags),
                 "min_mapping_quality": filter.min_mapping_quality,
@@ -1384,7 +1414,12 @@ impl ProfileReport<'_> {
             entry.clear();
             entry.push_str(if first { "\n    " } else { ",\n    " });
             first = false;
-            json_layout::write(&mut entry, &stratum_json(name, keys, tally), 4, true);
+            json_layout::write(
+                &mut entry,
+                &stratum_json(name, keys, tally, self.library),
+                4,
+                true,
+            );
             out.write_all(entry.as_bytes())
         })?;
         out.write_all(b"\n  ]")?;

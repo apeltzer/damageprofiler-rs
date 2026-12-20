@@ -143,7 +143,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
     let few = grouped_reads(&directory, 6, "rg0000");
     let many = grouped_reads(&directory, 105, "rg0000");
     let named = grouped_reads(&directory, 3, "a<b>&\"c'd");
-    let cases: [(&str, Vec<String>, &[&str]); 15] = [
+    let cases: [(&str, Vec<String>, &[&str]); 17] = [
         ("basic", vec!["-i".into(), fixture("basic.sam")], &[]),
         ("flags", vec!["-i".into(), fixture("flags.sam")], &[]),
         (
@@ -284,6 +284,33 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
                 "--window".into(),
                 "1".into(),
             ],
+            &[],
+        ),
+        // The damage of other kinds of library, in the tiles, the table of
+        // the groups and the table of the frequencies.
+        (
+            "single-stranded-full",
+            [
+                "-i",
+                &fixture("library.sam"),
+                "-r",
+                &fixture("library.fa"),
+                "--library",
+                "ss",
+                "--treatment",
+                "full",
+                "--by",
+                "reference",
+            ]
+            .map(String::from)
+            .to_vec(),
+            &[],
+        ),
+        (
+            "half",
+            ["-i", &fixture("library.sam"), "--treatment", "half"]
+                .map(String::from)
+                .to_vec(),
             &[],
         ),
     ];
@@ -457,6 +484,14 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
             })),
             2,
             "a second entry of the same kind".to_owned(),
+        ),
+        (
+            "treatment",
+            Some(changed(&|summary| {
+                summary["settings"]["treatment"] = "partial".into()
+            })),
+            2,
+            "settings.treatment: \"partial\" is not a treatment".to_owned(),
         ),
         (
             "context",

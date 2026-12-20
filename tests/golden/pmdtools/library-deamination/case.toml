@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination table on the library fixture: every C counted from the 5' end and every G from the 3' end."
+inputs = []
+args = ["--deamination"]
+stdin = "../../../fixtures/library.sam"
+stdout_file = "deamination.txt"
