@@ -8,8 +8,9 @@
 //! fewer reads than the input has. The read filters leave reads out by flag,
 //! mapping quality, name and length, and bases by quality. The plots of all
 //! reads go into the folder `plots`, and `report.html` shows them with the
-//! main numbers. The formats of the other tools follow in later milestones;
-//! an option that does not exist yet is an error, not ignored.
+//! main numbers. `--emit mapdamage-2.2.3` writes the tables of mapDamage
+//! 2.2.3 too, into `compat/mapdamage`. The other formats follow in later
+//! milestones; an option that does not exist yet is an error, not ignored.
 
 use std::fs;
 use std::io::BufReader;
@@ -17,15 +18,16 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use damageprofiler_core::filter::{
     self, DEFAULT_EXCLUDED, FilterError, MAX_BASE_QUALITY, ReadFilter, Reason,
 };
 use damageprofiler_core::grouping::By;
+use damageprofiler_core::mapdamage;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
-    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, FILES, PLOTS, PlotOptions, Profile, ProfileError,
-    ProfileReport, REPORT, SelectionReport, SkipReason,
+    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, Emit, FILES, PLOTS, PlotOptions, Profile,
+    ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
@@ -165,6 +167,21 @@ pub struct Options {
     /// given
     #[arg(long, value_name = "TEXT")]
     title: Option<String>,
+
+    /// Write the files of another tool too, in its layout, under compat/.
+    /// Formats separated by commas, or the option given again
+    #[arg(long, value_name = "FORMAT", value_delimiter = ',')]
+    emit: Vec<Format>,
+}
+
+/// A layout of another tool that `--emit` writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Format {
+    /// misincorporation.txt, lgdistribution.txt, 5pCtoT_freq.txt and
+    /// 3pGtoA_freq.txt of mapDamage 2.2.3, in
+    /// compat/mapdamage/results_<input name>/
+    #[value(name = "mapdamage-2.2.3")]
+    MapDamage,
 }
 
 /// The top of the frequency axis, as `--ymax` takes it.
@@ -263,6 +280,20 @@ impl Options {
     }
 
     /// Which reads are counted.
+    fn emit(&self) -> Emit {
+        Emit {
+            mapdamage: self.emit.contains(&Format::MapDamage),
+        }
+    }
+
+    /// The folder of the files of mapDamage.
+    fn mapdamage_folder(&self) -> PathBuf {
+        self.outdir
+            .join("compat")
+            .join("mapdamage")
+            .join(mapdamage::folder(&self.input.to_string_lossy()))
+    }
+
     fn sampling(&self) -> Sampling {
         Sampling {
             subsample: self.subsample.map(|fraction| {
@@ -466,6 +497,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         &sampling,
         chosen.as_ref(),
         &filter,
+        options.emit(),
         threads,
     );
     // Also when counting failed: the last read of a file that was cut off is
@@ -540,6 +572,22 @@ fn run(options: &Options) -> Result<Done, Failure> {
             }
             None => Ok(()),
         })
+        .and_then(|()| match &counted.mapdamage {
+            Some(tables) => {
+                let directory = options.mapdamage_folder();
+                fs::create_dir_all(&directory)?;
+                tables.write_to(
+                    &directory,
+                    &mapdamage::About {
+                        version: damageprofiler_core::VERSION,
+                        input: &input_name,
+                        reference: reference_name.as_deref(),
+                        min_base_quality: filter.min_base_quality,
+                    },
+                )
+            }
+            None => Ok(()),
+        })
         .map_err(|error| {
             Failure::input(format!(
                 "cannot write to {}: {error}",
@@ -561,9 +609,21 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
         if selected { "in the selection " } else { "" },
         FILES.len()
             + if options.no_plots { 0 } else { PLOTS.len() }
-            + usize::from(!options.no_report),
+            + usize::from(!options.no_report)
+            + if counted.mapdamage.is_some() {
+                mapdamage::FILES.len()
+            } else {
+                0
+            },
         options.outdir.display()
     );
+    if counted.mapdamage.is_some() {
+        eprintln!(
+            "  the tables of mapDamage {} in {}",
+            mapdamage::VERSION,
+            options.mapdamage_folder().display()
+        );
+    }
     if let Some(index) = by_index {
         eprintln!(
             "  only the parts of the input that its index {} names were read",

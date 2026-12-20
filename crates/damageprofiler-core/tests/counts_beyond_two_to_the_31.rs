@@ -142,6 +142,7 @@ fn the_tables_of_profile() {
         md_replaced: single.md_replaced * FACTOR,
         by: single.by.clone(),
         strata: Vec::new(),
+        mapdamage: None,
     };
     assert_eq!(many.used(), single.used() * FACTOR);
     assert!(many.used() > 1 << 42);

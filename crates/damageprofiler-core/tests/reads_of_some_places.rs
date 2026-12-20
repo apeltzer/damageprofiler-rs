@@ -27,7 +27,7 @@ use std::time::{Duration, SystemTime};
 use damageprofiler_core::filter::ReadFilter;
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
-use damageprofiler_core::profile::{self, Profile};
+use damageprofiler_core::profile::{self, Emit, Profile};
 use damageprofiler_core::record::Record;
 use damageprofiler_core::sampling::{Sampling, Subsample};
 use damageprofiler_core::selection::{self, Place, Region, Selection};
@@ -162,6 +162,8 @@ fn counted(
         sampling,
         selection.as_ref(),
         &ReadFilter::DEFAULT,
+        // So that mapDamage's counts are compared too.
+        Emit { mapdamage: true },
         threads,
     )
     .unwrap_or_else(|error| panic!("{}: {error}", path.display()))

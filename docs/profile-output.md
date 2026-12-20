@@ -7,10 +7,11 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 
     [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
     [--exclude-flags 0xf04] [--require-flags FLAGS] [--min-mapq 0] [--only-merged] \
     [--min-length N] [--max-length N] [--min-baseq 0] \
-    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report]
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report] \
+    [--emit mapdamage-2.2.3]
 ```
 
-writes seven files and `report.html` into the output directory and three plots into `plots/` below it. This page says what is in them.
+writes seven files and `report.html` into the output directory and three plots into `plots/` below it, and with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`. This page says what is in them.
 
 The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.1, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
@@ -355,6 +356,33 @@ draws the plots and `report.html` again from the summary file, without the input
 The counters are rebuilt from `counts`, `lengths` and `edit_distance` of each entry; the curves and the summary of the lengths, which follow from them, are not read. A file of format 1.x is read, and keys that 1.1 does not have are passed over. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, and a number of reads that the lengths or the edit distances do not add up to. Nothing is written then.
 
 A summary file written by another version of this program is drawn; the footer of the page names both versions, and `report` says so on standard error. The groups stay text until they are drawn, so a file takes about its own size in memory: 43 MB for a file of 30 MB with 5,000 groups.
+
+## The tables of mapDamage 2.2.3
+
+`--emit mapdamage-2.2.3` writes four tables of mapDamage 2.2.3 as well, in its layout, into `compat/mapdamage/results_<input>/`. `<input>` is the file name of the input without its last extension, as mapDamage names its folder, and `stdin` for `-i -`. They are counted in the same pass from the same reads, and the other files do not change with them.
+
+| File | What it holds |
+| --- | --- |
+| `misincorporation.txt` | For every reference sequence of the header in the order of their names, both ends (`3p`, then `5p`), both strands and the positions 1 to 70: how often each reference base was counted, their total, the twelve substitutions, the four deletions (`A>-` …), the four insertions (`->A` …) and the soft-clipped bases (`S`) |
+| `lgdistribution.txt` | Reads that are not part of a pair, by strand and length |
+| `5pCtoT_freq.txt` | The `C>T` frequency at the positions 1 to 25 of the 5' end, of all reference sequences and both strands |
+| `3pGtoA_freq.txt` | The `G>A` frequency at the positions 1 to 25 of the 3' end |
+
+MultiQC's mapDamage module reads the last three, and names the sample after the folder. The tables are counted as mapDamage counts, which is not how the tables of `profile` are counted:
+
+- **Positions** are those of the aligned part of the read, lined up with the reference: an inserted and a deleted base each take a position, and clipped bases take none. A soft clip of `n` bases is counted in the column `S` at the positions 1 to `n` of its end.
+- **A pair of read and reference base** is counted when both are `A`, `C`, `G`, `T` or a gap. The reference base is counted once in its column, and the pair once more if the two differ, so a deleted base counts as a reference base. An `N` on either side is not counted.
+- **The length** of a read in `lgdistribution.txt` is the span of its alignment on the reference, deletions and skipped regions included, and only reads without the flag `paired` have one.
+- **A frequency** is the count of the substitution divided by the count of its reference base, deletions of it included; 0 when that is 0. It is written as R writes numbers: up to 15 significant digits, as few as give the number, and `5e-04` where that is narrower than `0.0005`.
+- **70 and 25 positions** are the defaults of mapDamage's `--length` and `--readplot`; `--window` does not change them.
+
+Which reads are counted is decided as for the other files: the [filters](#filters), `--references`, `--regions`, `--subsample` and `--max-reads` apply. The flags that `profile` leaves out unless told otherwise are those that mapDamage always leaves out. `--min-baseq Q` does what mapDamage's `-Q Q` does: a read base below `Q` and the reference base under it are not counted but keep their position, soft-clipped bases are counted whatever their quality, and the tables have mapDamage's line about it. `--by` does not split these tables.
+
+The reference bases come from the `MD` tags where the reads have usable ones, so these tables can be written without `-r`, which mapDamage always needs. The second line of the two tables with comments then says `the MD tags of its reads as reference` in place of the FASTA file. The first line names this program and its version, and says that the layout is mapDamage's.
+
+Where they differ from mapDamage's tables, [docs/deviations.md](deviations.md#mapdamage-223) says so, D-21 to D-26: the first line, the order of the lengths, skipped regions, reads without qualities, reads past the end of their sequence, and sums too large for R. The cases under `tests/golden/mapdamage/` were recorded from the pinned mapDamage and are compared by `tests/mapdamage.rs`, and `cargo xtask differential` compares seven runs on real data ([tests/differential/record.md](../tests/differential/record.md)). The numbers of the frequency files were compared with R 4.4.2 of the same container: 16,888 fractions in `tests/golden/r/number-formatting`, and a million more once.
+
+Not written yet: `dnacomp.txt`, which needs the reference next to the reads (M4-03), mapDamage's plots and its Bayesian estimates. Its options `--length`, `--readplot` and `--merge-reference-sequences` have no counterpart.
 
 ## Exit codes
 

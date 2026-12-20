@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on a reference with lowercase bases, N and an IUPAC code, and reads with lowercase bases and IUPAC codes."
+inputs = ["../../../fixtures/no_md_masked_within.sam", "../../../fixtures/masked.fa"]
+args = ["-i", "no_md_masked_within.sam", "-r", "masked.fa", "-d", "out", "--no-stats"]
+output_dir = "out"

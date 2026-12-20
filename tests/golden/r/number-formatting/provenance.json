@@ -1,0 +1,23 @@
+{
+  "description": "How the R of the mapDamage container writes a count divided by a count with write.table, as mapDamage 2.2.3 writes 5pCtoT_freq.txt and 3pGtoA_freq.txt.",
+  "tool": "r",
+  "tool_version": "4.4.2",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "R 4.4.2",
+  "command": [
+    "Rscript",
+    "write_table.R",
+    "ratios.txt"
+  ],
+  "inputs_sha256": {
+    "ratios.txt": "9e560aa74433426a7721a51907c947550a41ef6005fb9b2d0a49f69dd4602d9a",
+    "write_table.R": "a5efa85aba0a6db384114bf85ed03ccefa4bd14c97300b729904a71e5a29bbb4"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "fractions.tsv"
+  ],
+  "generated_utc": "2026-12-20T13:09:21Z"
+}

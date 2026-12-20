@@ -418,7 +418,7 @@ No Rust reimplementation of DamageProfiler or mapDamage was found on GitHub or c
 
 ## 7. Not verified
 
-- mapDamage and PMDtools have not been run yet. Their output whitespace and float formatting are inferred from code.
+- What section 8 does not list of mapDamage and PMDtools is inferred from code, not from running them.
 - The full texts of Skoglund 2014 and Briggs 2007 were not retrieved; the model formulas are from code. The DamageProfiler paper supplement was supplied on 2026-12-18 and is summarised in section 9.
 - Whether lowercase MD bases drop mismatches in DamageProfiler (inferred from htsjdk source).
 - The smoother behind mapDamage's GAM for ν.
@@ -531,7 +531,12 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Length is the reference span | Confirmed: 40 for reads with an insertion, 42 and 41 for reads with deletions of 2 and 1 | `mapdamage/indels` |
 | Insertions and deletions are counted, including `->T` | Confirmed | `mapdamage/indels` |
 | Secondary, QC-fail, duplicate and supplementary reads are dropped | Confirmed: only the plain read appears in the length table | `mapdamage/flags` |
-| Paired reads are left out of the length table | Confirmed. Whether they enter `misincorporation.txt` has not been checked | `mapdamage/flags` |
+| Paired reads are left out of the length table | Confirmed. They are counted in `misincorporation.txt`: all six mapped records on `ref1` in `pairs.sam`, mate unmapped included, are at position 1, and only the unpaired read has a length | `mapdamage/flags`, `mapdamage/pairs` |
+| `-Q` masks bases below the threshold | Confirmed, with the comment line `# Bases with a Phred score < 20 were filtered out` | `mapdamage/qualities-q20` |
+| A read without base qualities is counted unmasked under `-Q` | Confirmed: its bases are in the tables and its length in `lgdistribution.txt` | `mapdamage/qualities-q20-unscored` |
+| Skipped regions (`N`) are not handled | Confirmed: the read bases after the region are compared with the reference bases at its start, which gives substitutions that are not in the read; the length is the span with the region | `mapdamage/skipped-regions` |
+| A read past the end of its reference sequence | **New.** The run stops with `ValueError: invalid coordinates` from pysam in `get_around`, exit 1, and no table is written | `mapdamage/past-the-end` |
+| How R writes the fractions of the freq files | **New.** `write.table` writes up to 15 significant digits, as few as give the number back, and decides how many in 80-bit arithmetic on x86-64; 16,888 fractions recorded with R 4.4.2, see [decision 0017](../decisions/0017-mapdamage-tables.md) | `r/number-formatting` |
 | `-n`, `--downsample` | Read in `mapdamage/main.py` of the container and in the help text, not run. A value below 1 keeps a read if the next number of Python's `random.Random(seed)` is below it, in the order of the file. A value of 1 or more is made a whole number, and that many reads are chosen by reservoir sampling: they are held in a list until the file has been read to its end. Without `--downsample-seed` the choice differs from run to run. Which reads are filtered before the choice has not been checked | none |
 
 ### PMDtools 0.60
@@ -551,7 +556,7 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 ### Still to verify
 
 - **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
-- **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, base-quality masking with `-Q`, downsampling, paired reads in `misincorporation.txt`.
+- **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, downsampling.
 - **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes, the reconstruction quirks for reads that combine deletions with insertions or clips, MD tags without `0` separators, the options that are broken upstream.
 
 ## 9. The DamageProfiler paper's supplement

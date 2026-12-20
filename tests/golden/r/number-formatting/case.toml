@@ -1,0 +1,5 @@
+tool = "r"
+description = "How the R of the mapDamage container writes a count divided by a count with write.table, as mapDamage 2.2.3 writes 5pCtoT_freq.txt and 3pGtoA_freq.txt."
+inputs = ["../../../fixtures/r/write_table.R", "../../../fixtures/r/ratios.txt"]
+args = ["write_table.R", "ratios.txt"]
+stdout_file = "fractions.tsv"

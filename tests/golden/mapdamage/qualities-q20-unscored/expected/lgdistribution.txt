@@ -1,0 +1,11 @@
+# table produced by mapDamage version 2.2.3
+# using mapped file qualities.sam and ref1.fa as reference file
+# Quality filtering of bases with a Phred score < 20
+# Std: strand of reads
+Std	Length	Occurences 
++	94	1
++	30	2
++	35	1
++	1	1
+-	94	1
+-	40	1

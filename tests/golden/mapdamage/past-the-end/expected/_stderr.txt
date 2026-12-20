@@ -1,0 +1,14 @@
+Started with the command: /usr/local/bin/mapDamage -i no_md_masked.sam -r masked.fa -d out --no-stats
+Traceback (most recent call last):
+  File "/usr/local/bin/mapDamage", line 11, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/mapdamage/main.py", line 249, in main
+    (before, after) = mapdamage.align.get_around(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/mapdamage/align.py", line 35, in get_around
+    after = ref.fetch(chrom, coord_max, pos_after).upper()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "pysam/libcfaidx.pyx", line 288, in pysam.libcfaidx.FastaFile.fetch
+  File "pysam/libcutils.pyx", line 263, in pysam.libcutils.parse_region
+ValueError: invalid coordinates: start (80) > stop (60)

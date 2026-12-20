@@ -20,6 +20,13 @@
 # without `-o`. A registered deviation is stated with `deviation` and
 # `only_ours`, the folders that only this tool writes; a run fails when the
 # difference found is not exactly the one stated.
+#
+# A run with `original = "mapdamage"` (issue M4-02) compares with mapDamage
+# 2.2.3: `args` are mapDamage's without `-d`, and `ours` the arguments of this
+# tool without `-o`, `profile` with `--emit mapdamage-2.2.3`. mapDamage writes
+# into the folder of the output where `profile` puts its tables. It needs a
+# FASTA file that holds every sequence of the header, so it runs on the inputs
+# that have one.
 
 # ---------------------------------------------------------------------------
 # Derived inputs
@@ -274,3 +281,56 @@ args = ["-i", "data/modern-star-rna/test.rna.paired_end.sorted.bam", "-r", "deri
 name = "minimap2"
 covers = "minimap2 with the short-read preset on a viral genome, no MD tags"
 args = ["-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta"]
+
+# ---------------------------------------------------------------------------
+# Runs against mapDamage 2.2.3
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2782-mapdamage"
+original = "mapdamage"
+covers = "Mitochondrial capture without UDG treatment, merged pairs, MD tags and the FASTA file"
+args = ["-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--no-stats"]
+ours = ["profile", "-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "jk2802-mapdamage"
+original = "mapdamage"
+covers = "Mitochondrial capture with full UDG treatment"
+args = ["-i", "data/jk2802-mammoth-mt/JK2802.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--no-stats"]
+ours = ["profile", "-i", "data/jk2802-mammoth-mt/JK2802.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "jk2782-no-md-mapdamage"
+original = "mapdamage"
+covers = "Reads without MD tags: every reference base comes from the FASTA file"
+args = ["-i", "derived/jk2782.no_md.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--no-stats"]
+ours = ["profile", "-i", "derived/jk2782.no_md.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "jk2782-min-baseq-mapdamage"
+original = "mapdamage"
+covers = "Bases below quality 20 left out: -Q 20 of mapDamage, --min-baseq 20 of this tool"
+args = ["-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "-Q", "20", "--no-stats"]
+ours = ["profile", "-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-r", "derived/Mammoth_MT_Krause.fasta", "--min-baseq", "20", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "bwa-mem-mapdamage"
+original = "mapdamage"
+covers = "bwa mem: pairs, which have no length in lgdistribution.txt, hard clips, secondary alignments"
+args = ["-i", "data/modern-bwa-mem/test.paired_end.sorted.bam", "-r", "derived/chr22_40kb.fasta", "--no-stats"]
+ours = ["profile", "-i", "data/modern-bwa-mem/test.paired_end.sorted.bam", "-r", "derived/chr22_40kb.fasta", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "bwa-mem-duplicates-mapdamage"
+original = "mapdamage"
+covers = "Flagged duplicates, which both leave out"
+args = ["-i", "data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam", "-r", "derived/chr22_40kb.fasta", "--no-stats"]
+ours = ["profile", "-i", "data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam", "-r", "derived/chr22_40kb.fasta", "--emit", "mapdamage-2.2.3"]
+
+[[run]]
+name = "minimap2-mapdamage"
+original = "mapdamage"
+covers = "minimap2 on a viral genome, no MD tags"
+args = ["-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta", "--no-stats"]
+ours = ["profile", "-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta", "--emit", "mapdamage-2.2.3"]

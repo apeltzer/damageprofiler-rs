@@ -1,15 +1,16 @@
-# Differential runs against DamageProfiler 1.1 on real data
+# Differential runs on real data
 
-Written by `cargo xtask differential --record` on 2026-12-19. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
+Written by `cargo xtask differential --record` on 2026-12-20. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
 
-Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input and the same arguments, in directories where the input has the same path, and compares every file DamageProfiler writes except its log and its plots, byte for byte. The datasets are those of [data/datasets.toml](../../data/datasets.toml).
+Each run gives an original tool and this tool the same input, in directories where the input has the same path, and compares the files the original writes, byte for byte. Against DamageProfiler 1.1, `damageprofiler-rs legacy` gets the same arguments, and every file DamageProfiler writes is compared except its log and its plots. Against mapDamage 2.2.3, `damageprofiler-rs profile` writes mapDamage's tables with `--emit mapdamage-2.2.3`, and mapDamage is told to write into the folder where `profile` puts them; the tables are compared without their first line, which names the program, and the rows of `lgdistribution.txt` in the order of strand and length, since mapDamage writes them in the order it first saw them. Its plots and its log are not compared. The datasets are those of [data/datasets.toml](../../data/datasets.toml).
 
 ## Result
 
-- 25 runs, 290 files of DamageProfiler 1.1 compared, **290 identical**. The runs counted 12,637,196 reads together; a file that several runs use counts in each.
+- 32 runs, 318 files of the original tools compared, **318 identical**: 25 runs against DamageProfiler 1.1 with 290 files, 7 against mapDamage 2.2.3 with 28 files. The runs counted 12,652,152 reads together; a file that several runs use counts in each.
+- `dnacomp.txt` of mapDamage, written in 7 runs, is not compared: this tool writes it from M4-03.
 - `jk2067-species-file` shows the registered deviation D-11 ([docs/deviations.md](../../docs/deviations.md)): this tool also writes 10 files in `GL000207.1/`, which DamageProfiler 1.1 does not write. The files both write are identical.
 - Every run was repeated with `--threads 8`: this tool wrote the same files and the same messages as with one thread.
-- MultiQC read the 24 output folders without a registered deviation from both tools and reported 26 samples for each. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
+- MultiQC read the 31 output folders without a registered deviation from both tools and reported 26 samples of DamageProfiler and 33 of mapDamage for each: its mapDamage module also reads the frequency files that DamageProfiler writes. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
 
 ## Tools
 
@@ -17,40 +18,48 @@ Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input 
 | --- | --- | --- | --- |
 | damageprofiler-rs | 0.0.0 | none: built from this repository with `cargo build --release` | |
 | DamageProfiler | 1.1 | `quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f` (1.1--hdfd78af_2) | OpenJDK 11.0.9.1 |
+| mapDamage | 2.2.3 | `quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742` (2.2.3--py312h4711d71_0) | Python 3.12.11, R 4.4.2 |
 | samtools, for the derived inputs | 1.25 | `quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1` (1.25--h9dcdb79_0) |  |
 | MultiQC | 1.35 | `quay.io/biocontainers/multiqc@sha256:ceace1ca5329886d92600c225d34a523020c163b1599403e44c8d895d2dfb2a2` (1.35--pyhdfd78af_2) | Python 3.14.7 |
 
 ## Runs
 
-The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments below and `-o out/<run>`; the command of this tool is `damageprofiler-rs legacy` followed by the same.
+The command of DamageProfiler 1.1 is `damageprofiler` followed by its arguments below and `-o out/<run>`, and that of this tool `damageprofiler-rs legacy` followed by the same. The command of mapDamage 2.2.3 is `mapDamage` followed by its arguments and `-d out/<run>/compat/mapdamage/results_<input>`, where `<input>` is the name of the input without its extension, and that of this tool `damageprofiler-rs` followed by its arguments and `-o out/<run>`.
 
-| Run | What it covers | Arguments | Reads counted | Files compared | Identical |
-| --- | --- | --- | ---: | ---: | ---: |
-| `jk2067` | Ancient human, shotgun, bwa aln, single-end, full UDG; 86 reference sequences in the header, 76 of them with reads | `-i data/jk2067/JK2067.bam` | 125,285 | 10 | 10 |
-| `jk2067-downsampled` | The file the test profile of nf-core/eager starts from | `-i data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` | 12,473 | 10 | 10 |
-| `jk2782-mammoth-mt` | Mitochondrial capture without UDG treatment, merged pairs; seven of eight records are unmapped | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam` | 1,197 | 10 | 10 |
-| `jk2802-mammoth-mt` | Mitochondrial capture with full UDG treatment | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam` | 1,544 | 10 | 10 |
-| `jk2134-ena` | Human mitochondrial genome, merged pairs, soft clips from realignment around the origin | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` | 204,658 | 10 | 10 |
-| `hg00096-chr20` | Modern human without damage: 2.9 million reads of 100 bases, unmerged pairs, soft clips, bwa | `-i data/hg00096-chr20/HG00096.chrom20.bam` | 2,924,253 | 10 | 10 |
-| `jk2067-species-list` | -s with three reference names: one folder per name | `-i data/jk2067/JK2067.bam -s MT,21,X` | 12,339 | 30 | 30 |
-| `jk2067-species-file` | -sf with four names, one of them without reads | `-i data/jk2067/JK2067.bam -sf derived/species_jk2067.txt` | 12,339 | 30 | 30 |
-| `jk2067-threshold-30` | -t 30: the frequency tables stop at position 30 | `-i data/jk2067/JK2067.bam -t 30` | 125,285 | 10 | 10 |
-| `jk2802-only-merged` | -only_merged on a file with merged and unmerged reads | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam -only_merged` | 1,471 | 10 | 10 |
-| `jk2134-only-merged` | -only_merged on 200,000 reads | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam -only_merged` | 199,604 | 10 | 10 |
-| `jk2782-with-reference` | -r on reads that have MD tags | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
-| `jk2782-no-md` | Reads without MD tags: every reference base comes from the FASTA | `-i derived/jk2782.no_md.bam -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
-| `jk2067-chr21-no-md` | Reads without MD tags on a chromosome of 48 million bases with long runs of N | `-i derived/jk2067.chr21.no_md.bam -r derived/chr21.fa` | 1,479 | 10 | 10 |
-| `hg00096-with-reference` | -r with a FASTA that holds one of the 86 sequences of the header (nf-core/eager issue 1127) | `-i data/hg00096-chr20/HG00096.chrom20.bam -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
-| `hg00096-no-md` | 2.9 million reads without MD tags, with soft clips, insertions and deletions, against the FASTA | `-i derived/hg00096.no_md.bam -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
-| `jk2067-downsampled-sam` | SAM text instead of BAM | `-i derived/jk2067_downsampled.sam` | 12,473 | 10 | 10 |
-| `jk2134-by-name` | Another order of the reads, which changes the order of the Java tool's hash maps (D-19) | `-i derived/jk2134.by_name.bam` | 204,658 | 10 | 10 |
-| `jk2782-cram` | CRAM 3.0 instead of BAM: no MD and NM tags, and seven of eight records unmapped | `-i derived/jk2782.v30.cram -r derived/Mammoth_MT_Krause.fasta` | 1,197 | 10 | 10 |
-| `jk2067-chr21-cram` | CRAM 3.0 against a chromosome with long runs of N | `-i derived/jk2067.chr21.v30.cram -r derived/chr21.fa` | 1,479 | 10 | 10 |
-| `hg00096-cram` | CRAM 3.0 of 2.9 million reads in 294 containers, with pairs, soft clips, insertions and deletions | `-i derived/hg00096.v30.cram -r derived/chr20.fa` | 2,924,253 | 10 | 10 |
-| `bwa-mem` | bwa mem: three quarters of the reads longer than 100 bases, hard clips, secondary alignments | `-i data/modern-bwa-mem/test.paired_end.sorted.bam` | 5,642 | 10 | 10 |
-| `bwa-mem-duplicates` | Flagged duplicates, which DamageProfiler 1.1 counts like other reads (D-08) | `-i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam` | 5,642 | 10 | 10 |
-| `star-rna` | STAR: N operators for introns, soft clips, secondary alignments, no MD tags | `-i data/modern-star-rna/test.rna.paired_end.sorted.bam -r derived/chr22_40kb.fasta` | 8,828 | 10 | 10 |
-| `minimap2` | minimap2 with the short-read preset on a viral genome, no MD tags | `-i data/sarscov2-minimap2/test.paired_end.sorted.bam -r derived/sarscov2.fasta` | 197 | 10 | 10 |
+| Run | What it covers | Original | Its arguments | Arguments of this tool | Reads counted | Files compared | Identical |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: |
+| `jk2067` | Ancient human, shotgun, bwa aln, single-end, full UDG; 86 reference sequences in the header, 76 of them with reads | DamageProfiler | `-i data/jk2067/JK2067.bam` | `legacy` and the same | 125,285 | 10 | 10 |
+| `jk2067-downsampled` | The file the test profile of nf-core/eager starts from | DamageProfiler | `-i data/jk2067-downsampled/JK2067_downsampled_s0.1.bam` | `legacy` and the same | 12,473 | 10 | 10 |
+| `jk2782-mammoth-mt` | Mitochondrial capture without UDG treatment, merged pairs; seven of eight records are unmapped | DamageProfiler | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam` | `legacy` and the same | 1,197 | 10 | 10 |
+| `jk2802-mammoth-mt` | Mitochondrial capture with full UDG treatment | DamageProfiler | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam` | `legacy` and the same | 1,544 | 10 | 10 |
+| `jk2134-ena` | Human mitochondrial genome, merged pairs, soft clips from realignment around the origin | DamageProfiler | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam` | `legacy` and the same | 204,658 | 10 | 10 |
+| `hg00096-chr20` | Modern human without damage: 2.9 million reads of 100 bases, unmerged pairs, soft clips, bwa | DamageProfiler | `-i data/hg00096-chr20/HG00096.chrom20.bam` | `legacy` and the same | 2,924,253 | 10 | 10 |
+| `jk2067-species-list` | -s with three reference names: one folder per name | DamageProfiler | `-i data/jk2067/JK2067.bam -s MT,21,X` | `legacy` and the same | 12,339 | 30 | 30 |
+| `jk2067-species-file` | -sf with four names, one of them without reads | DamageProfiler | `-i data/jk2067/JK2067.bam -sf derived/species_jk2067.txt` | `legacy` and the same | 12,339 | 30 | 30 |
+| `jk2067-threshold-30` | -t 30: the frequency tables stop at position 30 | DamageProfiler | `-i data/jk2067/JK2067.bam -t 30` | `legacy` and the same | 125,285 | 10 | 10 |
+| `jk2802-only-merged` | -only_merged on a file with merged and unmerged reads | DamageProfiler | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam -only_merged` | `legacy` and the same | 1,471 | 10 | 10 |
+| `jk2134-only-merged` | -only_merged on 200,000 reads | DamageProfiler | `-i data/jk2134-ena/JK2134.MT_realigned.rmdup.bam -only_merged` | `legacy` and the same | 199,604 | 10 | 10 |
+| `jk2782-with-reference` | -r on reads that have MD tags | DamageProfiler | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta` | `legacy` and the same | 1,197 | 10 | 10 |
+| `jk2782-no-md` | Reads without MD tags: every reference base comes from the FASTA | DamageProfiler | `-i derived/jk2782.no_md.bam -r derived/Mammoth_MT_Krause.fasta` | `legacy` and the same | 1,197 | 10 | 10 |
+| `jk2067-chr21-no-md` | Reads without MD tags on a chromosome of 48 million bases with long runs of N | DamageProfiler | `-i derived/jk2067.chr21.no_md.bam -r derived/chr21.fa` | `legacy` and the same | 1,479 | 10 | 10 |
+| `hg00096-with-reference` | -r with a FASTA that holds one of the 86 sequences of the header (nf-core/eager issue 1127) | DamageProfiler | `-i data/hg00096-chr20/HG00096.chrom20.bam -r derived/chr20.fa` | `legacy` and the same | 2,924,253 | 10 | 10 |
+| `hg00096-no-md` | 2.9 million reads without MD tags, with soft clips, insertions and deletions, against the FASTA | DamageProfiler | `-i derived/hg00096.no_md.bam -r derived/chr20.fa` | `legacy` and the same | 2,924,253 | 10 | 10 |
+| `jk2067-downsampled-sam` | SAM text instead of BAM | DamageProfiler | `-i derived/jk2067_downsampled.sam` | `legacy` and the same | 12,473 | 10 | 10 |
+| `jk2134-by-name` | Another order of the reads, which changes the order of the Java tool's hash maps (D-19) | DamageProfiler | `-i derived/jk2134.by_name.bam` | `legacy` and the same | 204,658 | 10 | 10 |
+| `jk2782-cram` | CRAM 3.0 instead of BAM: no MD and NM tags, and seven of eight records unmapped | DamageProfiler | `-i derived/jk2782.v30.cram -r derived/Mammoth_MT_Krause.fasta` | `legacy` and the same | 1,197 | 10 | 10 |
+| `jk2067-chr21-cram` | CRAM 3.0 against a chromosome with long runs of N | DamageProfiler | `-i derived/jk2067.chr21.v30.cram -r derived/chr21.fa` | `legacy` and the same | 1,479 | 10 | 10 |
+| `hg00096-cram` | CRAM 3.0 of 2.9 million reads in 294 containers, with pairs, soft clips, insertions and deletions | DamageProfiler | `-i derived/hg00096.v30.cram -r derived/chr20.fa` | `legacy` and the same | 2,924,253 | 10 | 10 |
+| `bwa-mem` | bwa mem: three quarters of the reads longer than 100 bases, hard clips, secondary alignments | DamageProfiler | `-i data/modern-bwa-mem/test.paired_end.sorted.bam` | `legacy` and the same | 5,642 | 10 | 10 |
+| `bwa-mem-duplicates` | Flagged duplicates, which DamageProfiler 1.1 counts like other reads (D-08) | DamageProfiler | `-i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam` | `legacy` and the same | 5,642 | 10 | 10 |
+| `star-rna` | STAR: N operators for introns, soft clips, secondary alignments, no MD tags | DamageProfiler | `-i data/modern-star-rna/test.rna.paired_end.sorted.bam -r derived/chr22_40kb.fasta` | `legacy` and the same | 8,828 | 10 | 10 |
+| `minimap2` | minimap2 with the short-read preset on a viral genome, no MD tags | DamageProfiler | `-i data/sarscov2-minimap2/test.paired_end.sorted.bam -r derived/sarscov2.fasta` | `legacy` and the same | 197 | 10 | 10 |
+| `jk2782-mapdamage` | Mitochondrial capture without UDG treatment, merged pairs, MD tags and the FASTA file | mapDamage | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta --no-stats` | `profile -i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta --emit mapdamage-2.2.3` | 1,197 | 4 | 4 |
+| `jk2802-mapdamage` | Mitochondrial capture with full UDG treatment | mapDamage | `-i data/jk2802-mammoth-mt/JK2802.mapped.bam -r derived/Mammoth_MT_Krause.fasta --no-stats` | `profile -i data/jk2802-mammoth-mt/JK2802.mapped.bam -r derived/Mammoth_MT_Krause.fasta --emit mapdamage-2.2.3` | 1,544 | 4 | 4 |
+| `jk2782-no-md-mapdamage` | Reads without MD tags: every reference base comes from the FASTA file | mapDamage | `-i derived/jk2782.no_md.bam -r derived/Mammoth_MT_Krause.fasta --no-stats` | `profile -i derived/jk2782.no_md.bam -r derived/Mammoth_MT_Krause.fasta --emit mapdamage-2.2.3` | 1,197 | 4 | 4 |
+| `jk2782-min-baseq-mapdamage` | Bases below quality 20 left out: -Q 20 of mapDamage, --min-baseq 20 of this tool | mapDamage | `-i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta -Q 20 --no-stats` | `profile -i data/jk2782-mammoth-mt/JK2782.mapped.bam -r derived/Mammoth_MT_Krause.fasta --min-baseq 20 --emit mapdamage-2.2.3` | 1,197 | 4 | 4 |
+| `bwa-mem-mapdamage` | bwa mem: pairs, which have no length in lgdistribution.txt, hard clips, secondary alignments | mapDamage | `-i data/modern-bwa-mem/test.paired_end.sorted.bam -r derived/chr22_40kb.fasta --no-stats` | `profile -i data/modern-bwa-mem/test.paired_end.sorted.bam -r derived/chr22_40kb.fasta --emit mapdamage-2.2.3` | 5,640 | 4 | 4 |
+| `bwa-mem-duplicates-mapdamage` | Flagged duplicates, which both leave out | mapDamage | `-i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam -r derived/chr22_40kb.fasta --no-stats` | `profile -i data/modern-bwa-mem-duplicates/mitochon_standin.recalibrated.sorted.bam -r derived/chr22_40kb.fasta --emit mapdamage-2.2.3` | 3,984 | 4 | 4 |
+| `minimap2-mapdamage` | minimap2 on a viral genome, no MD tags | mapDamage | `-i data/sarscov2-minimap2/test.paired_end.sorted.bam -r derived/sarscov2.fasta --no-stats` | `profile -i data/sarscov2-minimap2/test.paired_end.sorted.bam -r derived/sarscov2.fasta --emit mapdamage-2.2.3` | 197 | 4 | 4 |
 
 ## Inputs
 

@@ -1,0 +1,41 @@
+{
+  "description": "mapDamage 2.2.3 without the Bayesian step on reads of two reference sequences, one of them with | in its name.",
+  "tool": "mapdamage",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11, R 4.4.2",
+  "command": [
+    "mapDamage",
+    "-i",
+    "two_refs.sam",
+    "-r",
+    "two_refs.fa",
+    "-d",
+    "out",
+    "--no-stats"
+  ],
+  "inputs_sha256": {
+    "two_refs.fa": "f0c9cefcc2ed3d3b3bc3c8aa903a82d8e64cea49a3efa09e2c24f114ff182948",
+    "two_refs.sam": "75a628d35d480de40d21dea9b2d9900816924d6047de1ae2a6629acb305b39c8"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "Fragmisincorporation_plot.pdf",
+    "Length_plot.pdf",
+    "Runtime_log.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-20T13:31:13Z"
+}

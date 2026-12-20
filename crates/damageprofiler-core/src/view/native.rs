@@ -59,7 +59,7 @@ const fn complement(base: u8) -> u8 {
 /// foreseen, so a branch on it is often guessed wrong, and that is where the
 /// samples showed most of the time of a column to go
 /// (`docs/decisions/0007-speed.md`).
-const REPORTED: [[u8; 256]; 2] = {
+pub(super) const REPORTED: [[u8; 256]; 2] = {
     let mut reported = [[0; 256]; 2];
     let mut byte = 0;
     while byte < 256 {

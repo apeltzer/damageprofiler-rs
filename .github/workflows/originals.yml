@@ -2,7 +2,8 @@ name: Original tools
 
 # Runs the original tools from their pinned containers: once to check that the
 # recorded output under tests/golden is still what they produce, and once on
-# real data next to this tool (tests/differential/runs.toml).
+# real data next to this tool (tests/differential/runs.toml): DamageProfiler
+# 1.1 next to `legacy`, and mapDamage 2.2.3 next to `profile --emit`.
 
 on:
   schedule:
@@ -37,7 +38,7 @@ jobs:
       - run: cargo xtask golden --check
 
   differential:
-    name: DamageProfiler 1.1 on real data
+    name: DamageProfiler 1.1 and mapDamage 2.2.3 on real data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

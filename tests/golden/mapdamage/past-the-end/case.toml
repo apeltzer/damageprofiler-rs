@@ -1,0 +1,6 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on reads one of which runs past the end of its reference sequence: mapDamage stops with an error (deviation D-25)."
+inputs = ["../../../fixtures/no_md_masked.sam", "../../../fixtures/masked.fa"]
+args = ["-i", "no_md_masked.sam", "-r", "masked.fa", "-d", "out", "--no-stats"]
+output_dir = "out"
+keep_streams = true

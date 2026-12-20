@@ -306,6 +306,41 @@ fn files_and_messages_are_the_same() {
     ] {
         assert!(piped.files[name] == profile.files[name], "{name}");
     }
+
+    // The tables of mapDamage, from a file and from standard input; those of
+    // the tool itself do not change with them.
+    let emit = ["--emit", "mapdamage-2.2.3"];
+    let tables = same_for_all(
+        &directory,
+        "profile",
+        &[&["-i", "many.sam"], &emit[..]].concat(),
+        None,
+    );
+    assert_eq!(tables.code, Some(0), "{}", tables.stderr);
+    assert_eq!(tables.files.len(), 15);
+    for (name, content) in &profile.files {
+        assert!(tables.files[name] == *content, "{name}");
+    }
+    let tables_piped = same_for_all(
+        &directory,
+        "profile",
+        &[&["-i", "-"], &emit[..]].concat(),
+        Some(&directory.join("many.sam")),
+    );
+    assert_eq!(tables_piped.code, Some(0), "{}", tables_piped.stderr);
+    for name in [
+        "misincorporation.txt",
+        "lgdistribution.txt",
+        "5pCtoT_freq.txt",
+        "3pGtoA_freq.txt",
+    ] {
+        let from_file = &tables.files[&format!("compat/mapdamage/results_many/{name}")];
+        let from_stdin = &tables_piped.files[&format!("compat/mapdamage/results_stdin/{name}")];
+        // The second line names the input.
+        let named =
+            |text: &[u8]| String::from_utf8_lossy(text).replace("file many.sam and", "file - and");
+        assert_eq!(named(from_file), named(from_stdin), "{name}");
+    }
 }
 
 #[test]

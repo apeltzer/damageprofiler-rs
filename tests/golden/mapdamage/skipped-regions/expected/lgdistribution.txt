@@ -1,0 +1,7 @@
+# table produced by mapDamage version 2.2.3
+# using mapped file skipped_regions.sam and ref1.fa as reference file
+# Std: strand of reads
+Std	Length	Occurences 
++	70	1
++	40	2
+-	140	1

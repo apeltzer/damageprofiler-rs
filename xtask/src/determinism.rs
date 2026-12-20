@@ -95,14 +95,20 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|&arg| arg.to_owned()).collect()
 }
 
-/// Every fixture through both commands, without a reference and with each.
+/// Every fixture through both commands, without a reference and with each,
+/// and through `profile` with the tables of mapDamage.
 fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
     let mut runs = Vec::new();
     let references = fixture_references(root)?;
     for input in fixture_inputs(root)? {
         for reference in std::iter::once(None).chain(references.iter().map(Some)) {
-            for command in ["profile", "legacy"] {
-                let mut args = strings(&[command, "-i", &input]);
+            for command in [
+                &["profile"][..],
+                &["profile", "--emit", "mapdamage-2.2.3"],
+                &["legacy"],
+            ] {
+                let mut args = strings(command);
+                args.extend(strings(&["-i", &input]));
                 if let Some(reference) = reference {
                     args.extend(strings(&["-r", reference]));
                 }
@@ -154,6 +160,8 @@ fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
         &["profile", "--window", "7"],
         &["profile", "--window", "300"],
         &["profile", "--by", "reference"],
+        &["profile", "--emit", "mapdamage-2.2.3", "--threads", "4"],
+        &["profile", "--emit", "mapdamage-2.2.3", "--min-baseq", "20"],
         &[
             "profile",
             "--subsample",
@@ -197,33 +205,23 @@ fn real_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
     }
     let mut runs = Vec::new();
     let mut missing = 0;
-    for (name, args) in differential::runs(root)? {
-        let there = args
+    for (name, commands) in differential::runs(root)? {
+        let there = commands
             .iter()
+            .flatten()
             .filter(|arg| arg.starts_with("data/") || arg.starts_with("derived/"))
             .all(|path| directory.join(path).exists());
         if !there {
             missing += 1;
             continue;
         }
-        let mut legacy = strings(&["legacy"]);
-        legacy.extend(args.iter().cloned());
-        runs.push(Run {
-            name: format!("{name}: {}", legacy.join(" ")),
-            args: legacy,
-            directory: directory.clone(),
-        });
-        let mut profile = strings(&["profile"]);
-        for pair in args.windows(2) {
-            if pair[0] == "-i" || pair[0] == "-r" {
-                profile.extend(pair.iter().cloned());
-            }
+        for args in commands {
+            runs.push(Run {
+                name: format!("{name}: {}", args.join(" ")),
+                args,
+                directory: directory.clone(),
+            });
         }
-        runs.push(Run {
-            name: format!("{name}: {}", profile.join(" ")),
-            args: profile,
-            directory: directory.clone(),
-        });
     }
     if missing > 0 {
         eprintln!(

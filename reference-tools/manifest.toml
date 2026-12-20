@@ -38,6 +38,17 @@ command = ["mapDamage"]
 runtime = "Python 3.12.11, R 4.4.2"
 ignore = [".pdf", "Runtime_log.txt"]
 
+# The R inside the mapDamage container, which writes mapDamage's frequency files.
+[tools.r]
+version = "4.4.2"
+image = "quay.io/biocontainers/mapdamage2"
+tag = "2.2.3--py312h4711d71_0"
+digest = "sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742"
+platform = "linux/amd64"
+command = ["Rscript"]
+runtime = "R 4.4.2"
+ignore = []
+
 [tools.pmdtools]
 version = "0.60"
 image = "quay.io/biocontainers/pmdtools"
