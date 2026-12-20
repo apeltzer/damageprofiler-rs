@@ -14,8 +14,9 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use super::report::{Group, Page};
-use super::{EXCLUDED_FLAGS, PlotOptions, SkipReason, contexts, plot_files};
+use super::{PlotOptions, SkipReason, contexts, plot_files};
 use crate::counts::{End, Symbol};
+use crate::filter::{FLAGS, REASONS, ReadFilter, Reason};
 use crate::grouping::{ALL, By, Key};
 use crate::record::Strand;
 use crate::sampling::Subsample;
@@ -90,6 +91,83 @@ fn number(object: &Value, path: &str, key: &str) -> Result<u64> {
 fn string<'a>(object: &'a Value, path: &str, key: &str) -> Result<&'a str> {
     let (value, at) = field(object, path, key)?;
     value.as_str().ok_or_else(|| wrong(&at, "not a string"))
+}
+
+/// The flags named in the list `key` of the settings, if it is there.
+fn flags(settings: &Value, path: &str, key: &str) -> Result<Option<u16>> {
+    if settings.get(key).is_none() {
+        return Ok(None);
+    }
+    let (names, at) = field(settings, path, key)?;
+    let mut bits = 0;
+    for (index, name) in list(names, &at)?.iter().enumerate() {
+        let at = format!("{at}[{index}]");
+        let name = name.as_str().ok_or_else(|| wrong(&at, "not a string"))?;
+        let (_, bit, _) = FLAGS
+            .iter()
+            .find(|(ours, _, _)| *ours == name)
+            .ok_or_else(|| wrong(&at, &format!("{name:?} is not a flag")))?;
+        bits |= bit;
+    }
+    Ok(Some(bits))
+}
+
+/// The filter of the settings. Format 1.0 has none of its keys but the
+/// excluded flags, which are then those of [`ReadFilter::DEFAULT`]; a key
+/// that is not there has its default.
+fn read_filter(settings: &Value, path: &str) -> Result<ReadFilter> {
+    let mut filter = ReadFilter::DEFAULT;
+    if settings.get("required_flags").is_none() {
+        return Ok(filter);
+    }
+    if let Some(bits) = flags(settings, path, "excluded_flags")? {
+        filter.excluded_flags = bits;
+    }
+    if let Some(bits) = flags(settings, path, "required_flags")? {
+        filter.required_flags = bits;
+    }
+    let optional = |key: &str| -> Result<Option<(&Value, String)>> {
+        match settings.get(key) {
+            None => Ok(None),
+            Some(_) => field(settings, path, key).map(Some),
+        }
+    };
+    if let Some((value, at)) = optional("min_mapping_quality")? {
+        filter.min_mapping_quality =
+            u8::try_from(whole(value, &at)?).map_err(|_| wrong(&at, "above 255"))?;
+    }
+    if let Some((value, at)) = optional("only_merged")? {
+        filter.only_merged = value
+            .as_bool()
+            .ok_or_else(|| wrong(&at, "not true or false"))?;
+    }
+    if let Some((value, at)) = optional("min_length")? {
+        filter.min_length = if value.is_null() {
+            None
+        } else {
+            Some(small(value, &at)?)
+        };
+    }
+    if let Some((value, at)) = optional("max_length")? {
+        filter.max_length = if value.is_null() {
+            None
+        } else {
+            Some(small(value, &at)?)
+        };
+    }
+    if let Some((value, at)) = optional("min_base_quality")? {
+        filter.min_base_quality =
+            u8::try_from(whole(value, &at)?).map_err(|_| wrong(&at, "above 255"))?;
+    }
+    if filter.excluded_flags & crate::record::Flags::UNMAPPED == 0 {
+        return Err(wrong(
+            &format!("{path}.excluded_flags"),
+            "without unmapped, which are always left out",
+        ));
+    }
+    filter
+        .checked()
+        .map_err(|error| wrong(path, &error.to_string()))
 }
 
 /// A length or an edit distance.
@@ -247,7 +325,8 @@ pub struct SummaryFile<'a> {
     records: u64,
     stopped_at_max_reads: bool,
     not_sampled: u64,
-    filtered: [u64; 5],
+    filter: ReadFilter,
+    filtered: [u64; REASONS],
     skipped: [u64; 3],
     md_replaced: u64,
     subsample: Option<Subsample>,
@@ -328,6 +407,7 @@ impl<'a> SummaryFile<'a> {
         }
         let by = By::new(keys).map_err(|error| wrong(&by_at, &error.to_string()))?;
         let min_reads_per_stratum = number(settings, settings_at, "min_reads_per_stratum")?;
+        let filter = read_filter(settings, settings_at)?;
         let (fraction, fraction_at) = field(settings, settings_at, "subsample")?;
         let (seed, seed_at) = field(settings, settings_at, "seed")?;
         let subsample = match (fraction.as_f64(), seed.is_null()) {
@@ -396,10 +476,14 @@ impl<'a> SummaryFile<'a> {
             .ok_or_else(|| wrong(&stopped_at, "not true or false"))?;
         let not_sampled = number(reads, reads_at, "not_sampled")?;
         let used = number(reads, reads_at, "used")?;
-        let (flags, flags_at) = field(reads, reads_at, "filtered")?;
-        let mut filtered = [0; 5];
-        for (count, (name, _)) in filtered.iter_mut().zip(EXCLUDED_FLAGS) {
-            *count = number(flags, &flags_at, name)?;
+        // The five reasons of format 1.0 are always there, the others from
+        // format 1.1 on.
+        let (reasons_left_out, left_out_at) = field(reads, reads_at, "filtered")?;
+        let mut filtered = [0; REASONS];
+        for (count, reason) in filtered.iter_mut().zip(Reason::ALL) {
+            if reason.index() < 5 || reasons_left_out.get(reason.name()).is_some() {
+                *count = number(reasons_left_out, &left_out_at, reason.name())?;
+            }
         }
         let (reasons, reasons_at) = field(reads, reads_at, "skipped")?;
         let mut skipped = [0; 3];
@@ -477,6 +561,7 @@ impl<'a> SummaryFile<'a> {
             records,
             stopped_at_max_reads,
             not_sampled,
+            filter,
             filtered,
             skipped,
             md_replaced,
@@ -531,6 +616,7 @@ impl<'a> SummaryFile<'a> {
             records: self.records,
             stopped_at_max_reads: self.stopped_at_max_reads,
             not_sampled: self.not_sampled,
+            filter: self.filter,
             filtered: self.filtered,
             skipped: self.skipped,
             md_replaced: self.md_replaced,

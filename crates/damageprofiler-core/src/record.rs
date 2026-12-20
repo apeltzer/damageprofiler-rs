@@ -13,10 +13,16 @@ pub struct Flags(pub u16);
 impl Flags {
     /// Template has several segments (0x1).
     pub const PAIRED: u16 = 0x1;
+    /// Each segment properly aligned (0x2).
+    pub const PROPER_PAIR: u16 = 0x2;
     /// Segment is unmapped (0x4).
     pub const UNMAPPED: u16 = 0x4;
+    /// Next segment of the template is unmapped (0x8).
+    pub const MATE_UNMAPPED: u16 = 0x8;
     /// Sequence is stored reverse-complemented (0x10).
     pub const REVERSE: u16 = 0x10;
+    /// Sequence of the next segment is stored reverse-complemented (0x20).
+    pub const MATE_REVERSE: u16 = 0x20;
     /// First segment of the template (0x40).
     pub const FIRST: u16 = 0x40;
     /// Last segment of the template (0x80).

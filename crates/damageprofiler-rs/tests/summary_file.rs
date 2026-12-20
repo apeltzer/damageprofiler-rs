@@ -219,16 +219,47 @@ fn runs(test: &str) -> Vec<Run> {
         .collect()
 }
 
+/// Every schema kept in `schema/`, that of each version written so far, is
+/// a schema of draft 2020-12 whose name, identifier and one value of
+/// `format_version` are those of its version.
 #[test]
 fn the_schema_is_a_schema_of_draft_2020_12() {
-    let schema = schema();
-    assert_eq!(
-        schema["$schema"],
-        "https://json-schema.org/draft/2020-12/schema"
-    );
-    if let Err(error) = jsonschema::meta::validate(&schema) {
-        panic!("{error}");
+    let mut versions = Vec::new();
+    for entry in fs::read_dir(repository().join("schema")).expect("the schema folder") {
+        let path = entry.expect("an entry").path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("a name in UTF-8")
+            .to_owned();
+        let version = name
+            .strip_prefix("damageprofiler-rs-")
+            .and_then(|rest| rest.strip_suffix(".schema.json"))
+            .unwrap_or_else(|| panic!("{name} is not the schema of a version"));
+        let text = fs::read_to_string(&path).expect("the schema is read");
+        let schema: Value = serde_json::from_str(&text).expect("the schema is JSON");
+        assert_eq!(
+            schema["$schema"], "https://json-schema.org/draft/2020-12/schema",
+            "{name}"
+        );
+        if let Err(error) = jsonschema::meta::validate(&schema) {
+            panic!("{name}: {error}");
+        }
+        assert_eq!(
+            schema["$id"],
+            format!(
+                "https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/{name}"
+            )
+        );
+        assert_eq!(
+            schema["properties"]["format_version"],
+            json!({ "const": version }),
+            "{name}"
+        );
+        versions.push(version.to_owned());
     }
+    versions.sort();
+    assert_eq!(versions, ["1.0", "1.1"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and
@@ -442,12 +473,30 @@ fn the_schema_refuses_what_it_does_not_describe() {
     assert_eq!(errors(&validator, &valid), Vec::<String>::new());
 
     type Change = fn(&mut Value);
-    let changes: [(&str, Change); 14] = [
+    let changes: [(&str, Change); 20] = [
         ("a key at the top", |document| {
             document["extra"] = json!(1);
         }),
         ("another format version", |document| {
-            document["format_version"] = json!("1.1");
+            document["format_version"] = json!("1.0");
+        }),
+        ("unmapped reads counted", |document| {
+            document["settings"]["excluded_flags"] = json!(["secondary"]);
+        }),
+        ("unmapped reads required", |document| {
+            document["settings"]["required_flags"] = json!(["unmapped"]);
+        }),
+        ("a flag that is not one", |document| {
+            document["settings"]["required_flags"] = json!(["merged"]);
+        }),
+        ("a base quality above that of SAM", |document| {
+            document["settings"]["min_base_quality"] = json!(94);
+        }),
+        ("no shortest length", |document| {
+            document["settings"]["min_length"] = json!(0);
+        }),
+        ("a reason to leave a read out that is not one", |document| {
+            document["reads"]["filtered"]["other"] = json!(0);
         }),
         ("a key in the settings", |document| {
             document["settings"]["extra"] = json!(null);

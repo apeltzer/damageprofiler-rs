@@ -23,6 +23,7 @@
 //! Java tool.
 
 pub mod counts;
+pub mod filter;
 pub mod grouping;
 pub mod histogram;
 pub mod java_format;

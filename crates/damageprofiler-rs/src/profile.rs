@@ -5,10 +5,11 @@
 //! `--by` the reads are also counted per reference sequence, sample, library
 //! or read group, in the same pass. `--references` and `--regions` take the
 //! reads of some places only, and `--subsample` and `--max-reads` count
-//! fewer reads than the input has. The plots of all reads go into the folder
-//! `plots`. The report, filters and the formats of the other tools follow in
-//! later milestones; an option that does not exist yet is an error, not
-//! ignored.
+//! fewer reads than the input has. The read filters leave reads out by flag,
+//! mapping quality, name and length, and bases by quality. The plots of all
+//! reads go into the folder `plots`, and `report.html` shows them with the
+//! main numbers. The formats of the other tools follow in later milestones;
+//! an option that does not exist yet is an error, not ignored.
 
 use std::fs;
 use std::io::BufReader;
@@ -17,11 +18,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
+use damageprofiler_core::filter::{
+    self, DEFAULT_EXCLUDED, FilterError, MAX_BASE_QUALITY, ReadFilter, Reason,
+};
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
-    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, PLOTS, PlotOptions,
-    Profile, ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason,
+    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, FILES, PLOTS, PlotOptions, Profile, ProfileError,
+    ProfileReport, REPORT, SelectionReport, SkipReason,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
@@ -97,6 +101,42 @@ pub struct Options {
     #[arg(long, value_name = "N")]
     max_reads: Option<NonZero<u64>>,
 
+    /// Leave out reads with any of these flags: a number such as 0xf04, or
+    /// names separated by commas, such as secondary,duplicate. Unmapped reads
+    /// are always left out [default: unmapped,secondary,supplementary,
+    /// qc_fail,duplicate]
+    #[arg(long, value_name = "FLAGS", value_parser = flags)]
+    exclude_flags: Option<u16>,
+
+    /// Leave out reads without all of these flags, given as for
+    /// --exclude-flags
+    #[arg(long, value_name = "FLAGS", value_parser = flags)]
+    require_flags: Option<u16>,
+
+    /// Leave out reads with a lower mapping quality. Reads whose mapping
+    /// quality is not available (255) are kept
+    #[arg(long, value_name = "Q", default_value_t = 0)]
+    min_mapq: u8,
+
+    /// Count only merged reads: those whose names begin with M_ or MT_, as
+    /// AdapterRemoval names them
+    #[arg(long)]
+    only_merged: bool,
+
+    /// Leave out molecules shorter than this, in bases with those clipped off
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    min_length: Option<u32>,
+
+    /// Leave out molecules longer than this
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    max_length: Option<u32>,
+
+    /// Do not count read bases of a lower base quality, nor the reference
+    /// bases they are aligned to. Reads without base qualities are left out
+    #[arg(long, value_name = "Q", default_value_t = 0,
+          value_parser = clap::value_parser!(u8).range(0..=i64::from(MAX_BASE_QUALITY)))]
+    min_baseq: u8,
+
     /// Threads to work with. The output is the same for any number
     #[arg(short = '@', long, value_name = "N", default_value_t = 1,
           value_parser = clap::value_parser!(u32).range(1..=input::MOST_THREADS as i64))]
@@ -135,6 +175,11 @@ pub(crate) fn top_frequency(text: &str) -> Result<f64, String> {
     } else {
         Err("a frequency above 0 and at most 1".to_owned())
     }
+}
+
+/// A set of flags, as `--exclude-flags` and `--require-flags` take it.
+fn flags(text: &str) -> Result<u16, String> {
+    filter::parse_flags(text).map_err(|error| error.to_string())
 }
 
 /// A fraction of the reads, as `--subsample` takes it.
@@ -186,6 +231,35 @@ impl Options {
             .clone()
             .unwrap_or_else(|| profile::default_title(&self.input.to_string_lossy()));
         Ok(Some((title, positions, self.ymax)))
+    }
+
+    /// Which reads and bases are counted; a usage error if no read could
+    /// pass.
+    fn filter(&self) -> Result<ReadFilter, Failure> {
+        ReadFilter {
+            excluded_flags: self.exclude_flags.unwrap_or(DEFAULT_EXCLUDED),
+            required_flags: self.require_flags.unwrap_or(0),
+            min_mapping_quality: self.min_mapq,
+            only_merged: self.only_merged,
+            min_length: self.min_length,
+            max_length: self.max_length,
+            min_base_quality: self.min_baseq,
+        }
+        .checked()
+        .map_err(|error| {
+            let mut message = error.to_string();
+            if matches!(error, FilterError::RequiredAndExcluded(_)) && self.exclude_flags.is_none()
+            {
+                message.push_str(&format!(
+                    " (without --exclude-flags, those are {})",
+                    filter::flag_names(DEFAULT_EXCLUDED).join(",")
+                ));
+            }
+            Failure {
+                code: crate::exit::USAGE,
+                message,
+            }
+        })
     }
 
     /// Which reads are counted.
@@ -290,6 +364,32 @@ impl Options {
     }
 }
 
+/// Why reads were left out, for the summary on standard error: the flag, or
+/// the option that left them out.
+fn left_out(filter: &ReadFilter, reason: Reason) -> String {
+    match reason {
+        Reason::Flag(_) => reason.name().to_owned(),
+        Reason::WithoutRequiredFlags => format!(
+            "without all of {} (--require-flags)",
+            filter::flag_names(filter.required_flags).join(",")
+        ),
+        Reason::MappingQuality => format!(
+            "mapping quality below {} (--min-mapq)",
+            filter.min_mapping_quality
+        ),
+        Reason::NotMerged => "not merged (--only-merged)".to_owned(),
+        Reason::Length => match (filter.min_length, filter.max_length) {
+            (Some(min), Some(max)) => {
+                format!("length outside {min} to {max} (--min-length, --max-length)")
+            }
+            (Some(min), None) => format!("shorter than {min} (--min-length)"),
+            (None, Some(max)) => format!("longer than {max} (--max-length)"),
+            (None, None) => "length".to_owned(),
+        },
+        Reason::NoBaseQualities => "no base qualities (--min-baseq)".to_owned(),
+    }
+}
+
 /// Says what there is to say about the index of the input, and gives the
 /// index if the input is read by it.
 fn warn_of_index(used: IndexUse) -> Option<PathBuf> {
@@ -323,6 +423,7 @@ type Done = (Profile, usize, Option<PathBuf>);
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<Done, Failure> {
     let plots = options.plots()?;
+    let filter = options.filter()?;
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let (mut input, threads) = input::open(&input_name, true, threads)?;
@@ -364,6 +465,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         &options.by,
         &sampling,
         chosen.as_ref(),
+        &filter,
         threads,
     );
     // Also when counting failed: the last read of a file that was cut off is
@@ -494,9 +596,9 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
     {
         eprintln!("  stopped at {most} reads (--max-reads); the rest of the input was not read");
     }
-    for ((name, _), count) in EXCLUDED_FLAGS.iter().zip(counted.filtered) {
+    for (reason, count) in Reason::ALL.into_iter().zip(counted.filtered) {
         if count > 0 {
-            eprintln!("  {count} left out: {name}");
+            eprintln!("  {count} left out: {}", left_out(&counted.filter, reason));
         }
     }
     if counted.md_replaced > 0 {

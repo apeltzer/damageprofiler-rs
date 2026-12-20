@@ -143,7 +143,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
     let few = grouped_reads(&directory, 6, "rg0000");
     let many = grouped_reads(&directory, 105, "rg0000");
     let named = grouped_reads(&directory, 3, "a<b>&\"c'd");
-    let cases: [(&str, Vec<String>, &[&str]); 14] = [
+    let cases: [(&str, Vec<String>, &[&str]); 15] = [
         ("basic", vec!["-i".into(), fixture("basic.sam")], &[]),
         ("flags", vec!["-i".into(), fixture("flags.sam")], &[]),
         (
@@ -196,7 +196,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
             "minimum",
             vec![
                 "-i".into(),
-                few,
+                few.clone(),
                 "--by".into(),
                 "read-group".into(),
                 "--min-reads-per-stratum".into(),
@@ -250,6 +250,31 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
                 "300".into(),
             ],
             &["--plot-positions", "300"],
+        ),
+        (
+            "filtered",
+            [
+                "-i",
+                &few,
+                "--by",
+                "read-group",
+                "--exclude-flags",
+                "unmapped,dup",
+                "--require-flags",
+                "reverse",
+                "--min-mapq",
+                "37",
+                "--only-merged",
+                "--min-length",
+                "30",
+                "--max-length",
+                "200",
+                "--min-baseq",
+                "20",
+            ]
+            .map(String::from)
+            .to_vec(),
+            &[],
         ),
         (
             "one-position",
@@ -463,6 +488,22 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
             2,
             "settings.by[0]: \"lane\" is not a key of --by".to_owned(),
         ),
+        (
+            "flag",
+            Some(changed(&|summary| {
+                summary["settings"]["required_flags"] = serde_json::json!(["merged"]);
+            })),
+            2,
+            "settings.required_flags[0]: \"merged\" is not a flag".to_owned(),
+        ),
+        (
+            "unmapped",
+            Some(changed(&|summary| {
+                summary["settings"]["excluded_flags"] = serde_json::json!(["duplicate"]);
+            })),
+            2,
+            "settings.excluded_flags: without unmapped, which are always left out".to_owned(),
+        ),
     ];
     for (name, content, code, message) in &cases {
         let file = format!("{name}.json");
@@ -549,6 +590,53 @@ fn a_file_of_a_later_format_one_is_read() {
     );
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(drawn(&directory.join("later")) == drawn(&directory.join("basic")));
+}
+
+/// A file of format 1.0, which has neither the settings of the filters nor
+/// their reasons, is that of a run with the filters of `profile` unless told
+/// otherwise.
+#[test]
+fn a_file_of_format_1_0_is_read() {
+    let directory = work("format-1-0");
+    let mut summary = summary_of_basic(&directory);
+    summary["format_version"] = "1.0".into();
+    let settings = summary["settings"].as_object_mut().expect("settings");
+    for key in [
+        "required_flags",
+        "min_mapping_quality",
+        "only_merged",
+        "min_length",
+        "max_length",
+        "min_base_quality",
+    ] {
+        settings.remove(key).expect("a key of format 1.1");
+    }
+    let filtered = summary["reads"]["filtered"]
+        .as_object_mut()
+        .expect("reads left out");
+    filtered.retain(|key, _| {
+        [
+            "unmapped",
+            "secondary",
+            "supplementary",
+            "qc_fail",
+            "duplicate",
+        ]
+        .contains(&key.as_str())
+    });
+    assert_eq!(filtered.len(), 5);
+    fs::write(
+        directory.join("earlier.json"),
+        serde_json::to_string_pretty(&summary).expect("JSON"),
+    )
+    .expect("file written");
+    let output = run(
+        &directory,
+        &["report", "-i", "earlier.json", "-o", "earlier"],
+        None,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(drawn(&directory.join("earlier")) == drawn(&directory.join("basic")));
 }
 
 #[test]

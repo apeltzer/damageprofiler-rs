@@ -135,6 +135,7 @@ fn the_tables_of_profile() {
         tally: multiplied(&single.tally),
         records: single.records * FACTOR,
         not_sampled: 0,
+        filter: single.filter,
         filtered: single.filtered.map(|count| count * FACTOR),
         skipped: single.skipped.map(|count| count * FACTOR),
         skipped_examples: single.skipped_examples.clone(),

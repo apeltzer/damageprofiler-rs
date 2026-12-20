@@ -13,10 +13,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZero;
 
-use super::{
-    EXCLUDED_FLAGS, PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency,
-};
+use super::{PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency};
 use crate::counts::{End, Symbol};
+use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
 use crate::plot::{escape, grouped, percent};
 use crate::sampling::Subsample;
 use crate::statistics::Summary;
@@ -37,13 +36,21 @@ pub const MOST_GROUPS_DRAWN: usize = 100;
 const STYLE: &str = include_str!("report.css");
 const SCRIPT: &str = include_str!("report.js");
 
-/// The flags of [`EXCLUDED_FLAGS`], in its order, as the report names them.
-const FLAG_LABELS: [&str; 5] = [
+/// The flags of [`FLAGS`], in its order, as the report names the reads
+/// that have them.
+const FLAG_LABELS: [&str; 12] = [
     "unmapped",
     "secondary alignments",
     "supplementary alignments",
     "failing quality checks",
     "duplicates",
+    "paired reads",
+    "properly paired reads",
+    "reads whose mate is unmapped",
+    "reads on the reverse strand",
+    "reads whose mate is on the reverse strand",
+    "first reads of a pair",
+    "last reads of a pair",
 ];
 
 /// The reasons of [`SkipReason::ALL`], in its order, as the report names
@@ -55,7 +62,7 @@ const SKIP_LABELS: [&str; 3] = [
 ];
 
 // A label for each flag and each reason.
-const _: () = assert!(FLAG_LABELS.len() == EXCLUDED_FLAGS.len());
+const _: () = assert!(FLAG_LABELS.len() == FLAGS.len());
 const _: () = assert!(SKIP_LABELS.len() == SkipReason::ALL.len());
 
 /// A frequency with `places` decimals, or a dash.
@@ -147,8 +154,10 @@ pub(crate) struct Page<'a> {
     pub(crate) stopped_at_max_reads: bool,
     /// Records outside the random share.
     pub(crate) not_sampled: u64,
-    /// Reads left out for each flag, in the order of [`EXCLUDED_FLAGS`].
-    pub(crate) filtered: [u64; 5],
+    /// Which reads and bases were counted.
+    pub(crate) filter: ReadFilter,
+    /// Reads left out for each reason, in the order of [`Reason::ALL`].
+    pub(crate) filtered: [u64; REASONS],
     /// Reads skipped for each reason, in the order of [`SkipReason::ALL`].
     pub(crate) skipped: [u64; 3],
     /// Reads whose bases came from the reference.
@@ -187,6 +196,7 @@ impl ProfileReport<'_> {
             records: profile.records,
             stopped_at_max_reads: self.stopped_at_max_reads(),
             not_sampled: profile.not_sampled,
+            filter: profile.filter,
             filtered: profile.filtered,
             skipped: profile.skipped,
             md_replaced: profile.md_replaced,
@@ -497,8 +507,14 @@ impl Page<'_> {
         if self.subsample.is_some() {
             line(out, "Not in the random share", &grouped(self.not_sampled));
         }
-        for (label, count) in FLAG_LABELS.iter().zip(self.filtered) {
-            line(out, &format!("Left out: {label}"), &grouped(count));
+        for (reason, count) in Reason::ALL.into_iter().zip(self.filtered) {
+            if self.filter.checks(reason) {
+                line(
+                    out,
+                    &format!("Left out: {}", reason_label(&self.filter, reason)),
+                    &grouped(count),
+                );
+            }
         }
         for (label, count) in SKIP_LABELS.iter().zip(self.skipped) {
             line(out, &format!("Skipped: {label}"), &grouped(count));
@@ -538,6 +554,45 @@ impl Page<'_> {
         if let Some(most) = self.max_reads {
             line(out, "Reads at most", &grouped(most));
         }
+        let filter = &self.filter;
+        if filter.excluded_flags != DEFAULT_EXCLUDED {
+            line(
+                out,
+                "Reads with one of these flags left out",
+                &filter::flag_names(filter.excluded_flags).join(", "),
+            );
+        }
+        if filter.required_flags != 0 {
+            line(
+                out,
+                "Reads without all of these flags left out",
+                &filter::flag_names(filter.required_flags).join(", "),
+            );
+        }
+        if filter.min_mapping_quality > 0 {
+            line(
+                out,
+                "Lowest mapping quality",
+                &filter.min_mapping_quality.to_string(),
+            );
+        }
+        if filter.only_merged {
+            line(
+                out,
+                "Only merged reads",
+                "names that begin with <code>M_</code> or <code>MT_</code>",
+            );
+        }
+        if filter.min_length.is_some() || filter.max_length.is_some() {
+            line(out, "Lengths of the reads", &lengths_text(filter));
+        }
+        if filter.min_base_quality > 0 {
+            line(
+                out,
+                "Lowest base quality",
+                &filter.min_base_quality.to_string(),
+            );
+        }
         if let Some(references) = &self.references {
             let names: Vec<String> = references.iter().map(|name| escape(name)).collect();
             line(out, "Reads on the reference sequences", &names.join(", "));
@@ -557,6 +612,31 @@ impl Page<'_> {
             );
         }
         out.push_str("</tbody>\n</table>\n</section>\n");
+    }
+}
+
+/// The lengths that a filter lets through, in words.
+fn lengths_text(filter: &ReadFilter) -> String {
+    match (filter.min_length, filter.max_length) {
+        (Some(min), Some(max)) => format!("{min} to {max}"),
+        (Some(min), None) => format!("{min} or more"),
+        (None, Some(max)) => format!("{max} or less"),
+        (None, None) => "any".to_owned(),
+    }
+}
+
+/// What the report calls the reads that a reason left out.
+fn reason_label(filter: &ReadFilter, reason: Reason) -> String {
+    match reason {
+        Reason::Flag(index) => FLAG_LABELS[index].to_owned(),
+        Reason::WithoutRequiredFlags => format!(
+            "without all of {}",
+            filter::flag_names(filter.required_flags).join(", ")
+        ),
+        Reason::MappingQuality => format!("mapping quality below {}", filter.min_mapping_quality),
+        Reason::NotMerged => "not merged".to_owned(),
+        Reason::Length => format!("length other than {}", lengths_text(filter)),
+        Reason::NoBaseQualities => "no base qualities".to_owned(),
     }
 }
 
