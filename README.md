@@ -64,6 +64,8 @@ Both commands take `--threads N` (`profile` also `-@ N`) to unpack the input and
 damageprofiler-rs report -i results/damageprofiler-rs.json -o results/ --ymax 0.3
 ```
 
+MultiQC reads the output of `legacy` with its DamageProfiler module, as it reads the Java tool's. It does not yet read the output of `profile`: a change to MultiQC that does is ready in [contrib/multiqc](contrib/multiqc/damageprofiler-rs.patch) and is to be proposed after the first release ([docs/decisions/0015-multiqc.md](docs/decisions/0015-multiqc.md)).
+
 `profile` leaves out duplicates and secondary, supplementary and QC-fail reads, does not count soft-clipped bases, and counts insertions and deletions. The files are described in [docs/profile-output.md](docs/profile-output.md). Every difference from DamageProfiler 1.1, in either command, is listed in [docs/deviations.md](docs/deviations.md).
 
 ## Validation status

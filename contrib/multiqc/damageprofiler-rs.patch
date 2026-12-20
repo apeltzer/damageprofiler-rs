@@ -1,0 +1,511 @@
+MultiQC: read the summary file of damageprofiler-rs `profile` in the DamageProfiler module.
+
+A proposal for MultiQC, not yet submitted: see docs/decisions/0015-multiqc.md for what it does
+and how it was tested. It is a diff against MultiQC main at commit 6dfee3f4c791 (2026-12-19);
+in a MultiQC checkout of that commit, `git apply damageprofiler-rs.patch` applies it. MultiQC is
+licensed under the GNU General Public License v3.0, and so is this change.
+
+diff --git a/multiqc/modules/damageprofiler/damageprofiler.py b/multiqc/modules/damageprofiler/damageprofiler.py
+index 03bcd22..d46a480 100644
+--- a/multiqc/modules/damageprofiler/damageprofiler.py
++++ b/multiqc/modules/damageprofiler/damageprofiler.py
+@@ -1,5 +1,6 @@
+ import json
+ import logging
++import os
+ 
+ from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
+ from multiqc.plots import linegraph
+@@ -8,6 +9,15 @@ log = logging.getLogger(__name__)
+ 
+ 
+ class MultiqcModule(BaseMultiqcModule):
++    """
++    The module also reads the summary file `damageprofiler-rs.json` of
++    [damageprofiler-rs](https://github.com/apeltzer/damageprofiler-rs) `profile`, a Rust rewrite of
++    DamageProfiler. The numbers of all reads are shown in the same plots and columns; the sample is
++    named after the input file, as DamageProfiler names it. Their versions are listed as
++    damageprofiler-rs in the software versions. The `dmgprof.json` files that damageprofiler-rs
++    `legacy` writes are those of DamageProfiler and are read as such.
++    """
++
+     def __init__(self):
+         super().__init__(
+             name="DamageProfiler",
+@@ -94,6 +104,10 @@ class MultiqcModule(BaseMultiqcModule):
+             log.warning(f"Could not parse DamageProfiler JSON: '{f['fn']}': {e}")
+             return
+ 
++        if parsed_json.get("tool_name") == "damageprofiler-rs":
++            self.parse_damageprofiler_rs(f, parsed_json)
++            return
++
+         # Get sample name from JSON first
+         s_name = self.clean_s_name(parsed_json["metadata"]["sample_name"], f)
+         self.add_data_source(f, s_name)
+@@ -117,6 +131,57 @@ class MultiqcModule(BaseMultiqcModule):
+         # Add summary metrics
+         self.summary_metrics_data[s_name] = parsed_json["summary_stats"]
+ 
++    def parse_damageprofiler_rs(self, f, parsed_json):
++        """Read the numbers of all reads from the summary file of damageprofiler-rs `profile`.
++
++        All reads are the first entry of `strata`. A frequency is null where no read had the
++        reference base at that position, and the length is null when no read was counted.
++        """
++        version = str(parsed_json.get("format_version", ""))
++        if version.split(".")[0] != "1":
++            log.warning(f"Skipping '{f['fn']}': damageprofiler-rs summary file format {version} is not supported")
++            return
++        try:
++            stratum = parsed_json["strata"][0]
++            fiveprime = stratum["damage"]["5p"]["C>T"]
++            threeprime = stratum["damage"]["3p"]["G>A"]
++            forward = {length: count for length, count in stratum["lengths"]["+"]}
++            reverse = {length: count for length, count in stratum["lengths"]["-"]}
++            length = stratum["length"]
++            input_name = parsed_json["input"]
++        except (KeyError, IndexError, TypeError, ValueError) as e:
++            log.warning(f"Skipping '{f['fn']}': not a damageprofiler-rs summary file: {e}")
++            return
++
++        # Named after the input file, as DamageProfiler names its samples; for standard input,
++        # after the folder of the summary file.
++        if input_name == "-":
++            s_name = self.clean_s_name(os.path.basename(os.path.abspath(f["root"])), f)
++        else:
++            s_name = self.clean_s_name(os.path.basename(input_name), f)
++        self.add_data_source(f, s_name)
++        self.add_software_version(
++            parsed_json.get("tool_version"),
++            s_name,
++            software_name="damageprofiler-rs",
++            license="GNU General Public License v3.0 or later",
++            license_url="https://github.com/apeltzer/damageprofiler-rs/blob/main/LICENSE",
++            doi=[],
++        )
++
++        self.fivepCtoTfreq_data[s_name] = fiveprime
++        self.threepGtoAfreq_data[s_name] = threeprime
++        self.lgdist_fw_data[s_name] = forward
++        self.lgdist_rv_data[s_name] = reverse
++        if length is None:
++            self.summary_metrics_data[s_name] = {}
++        else:
++            self.summary_metrics_data[s_name] = {
++                "std": length["std_dev"],
++                "median": length["median"],
++                "mean_readlength": length["mean"],
++            }
++
+     #### Tables from here on
+ 
+     def dmgprof_misinc_stats(self, dict_to_plot, readend, substitution):
+@@ -234,11 +299,10 @@ class MultiqcModule(BaseMultiqcModule):
+         # Create tuples out of entries
+         for key in self.threepGtoAfreq_data:
+             pos = list(range(1, len(self.threepGtoAfreq_data.get(key))))
+-            # Multiply values by 100 to get %
+-            tmp = [i * 100.0 for i in self.threepGtoAfreq_data.get(key)]
+-            tuples = list(zip(pos, tmp))
+-            # Get a dictionary out of it
+-            data = dict(tuples)
++            # Multiply values by 100 to get %; damageprofiler-rs gives none where no read had a G
++            tmp = [None if i is None else i * 100.0 for i in self.threepGtoAfreq_data.get(key)]
++            # Get a dictionary out of it, without the positions that have no frequency
++            data = {x: y for x, y in zip(pos, tmp) if y is not None}
+             dict_to_add[key] = data
+ 
+         config = {
+@@ -262,10 +326,9 @@ class MultiqcModule(BaseMultiqcModule):
+         # Create tuples out of entries
+         for key in self.fivepCtoTfreq_data:
+             pos = list(range(1, len(self.fivepCtoTfreq_data.get(key))))
+-            tmp = [i * 100.0 for i in self.fivepCtoTfreq_data.get(key)]
+-            tuples = list(zip(pos, tmp))
+-            # Get a dictionary out of it
+-            data = dict(tuples)
++            tmp = [None if i is None else i * 100.0 for i in self.fivepCtoTfreq_data.get(key)]
++            # Get a dictionary out of it, without the positions that have no frequency
++            data = {x: y for x, y in zip(pos, tmp) if y is not None}
+             dict_to_add[key] = data
+ 
+         config = {
+diff --git a/multiqc/modules/damageprofiler/tests/__init__.py b/multiqc/modules/damageprofiler/tests/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/multiqc/modules/damageprofiler/tests/test_damageprofiler.py b/multiqc/modules/damageprofiler/tests/test_damageprofiler.py
+new file mode 100644
+index 0000000..a328a5d
+--- /dev/null
++++ b/multiqc/modules/damageprofiler/tests/test_damageprofiler.py
+@@ -0,0 +1,353 @@
++"""Unit tests for the DamageProfiler module with reports of DamageProfiler and of damageprofiler-rs.
++
++damageprofiler-rs (https://github.com/apeltzer/damageprofiler-rs) is a Rust rewrite of DamageProfiler.
++Its `profile` command writes the summary file `damageprofiler-rs.json`, which the module reads besides
++DamageProfiler's `dmgprof.json`. The DamageProfiler report is a real one, of DamageProfiler 1.1 on a
++60-read test file. The damageprofiler-rs reports are real ones of the same reads, cut down to the keys
++that the module reads.
++"""
++
++import json
++
++import pytest
++
++from multiqc import report
++from multiqc.base_module import ModuleNoSamplesFound
++from multiqc.modules.damageprofiler import MultiqcModule
++
++DAMAGEPROFILER_JSON = """{
++  "metadata": {
++    "tool_name": "DamageProfiler",
++    "version": "1.1",
++    "sample_name": "basic.sam"
++  },
++  "lendist_fw": {
++    "32": 1,
++    "64": 1,
++    "35": 2,
++    "67": 3,
++    "68": 1,
++    "37": 1,
++    "69": 1,
++    "44": 2,
++    "45": 1,
++    "46": 2,
++    "47": 1,
++    "50": 1,
++    "51": 1,
++    "52": 2,
++    "54": 2,
++    "56": 1,
++    "58": 2,
++    "59": 1,
++    "60": 1,
++    "30": 1,
++    "62": 2,
++    "31": 1
++  },
++  "dmg_5p": [
++    0.3076923076923077,
++    0.36363636363636365,
++    0.1111111111111111,
++    0.08333333333333333,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0625,
++    0.058823529411764705,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0
++  ],
++  "summary_stats": {
++    "std": 12.014562203031614,
++    "median": 50.0,
++    "mean_readlength": 49.300970873786405
++  },
++  "dmg_3p": [
++    0.5,
++    0.25,
++    0.18181818181818182,
++    0.0,
++    0.15384615384615385,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0625,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0
++  ],
++  "lendist_rv": {
++    "64": 1,
++    "33": 4,
++    "66": 1,
++    "35": 2,
++    "36": 2,
++    "68": 2,
++    "37": 1,
++    "38": 1,
++    "39": 1,
++    "40": 1,
++    "44": 2,
++    "45": 1,
++    "47": 1,
++    "48": 1,
++    "52": 1,
++    "55": 1,
++    "56": 1,
++    "57": 2,
++    "58": 1,
++    "30": 1,
++    "62": 1
++  }
++}"""
++
++# The numbers of all reads of the 60-read test file, as damageprofiler-rs 0.0.0 counts them.
++FIVE_PRIME = [
++    0.3076923076923077,
++    0.36363636363636365,
++    0.1111111111111111,
++    0.08333333333333333,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0625,
++    0.058823529411764705,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++]
++THREE_PRIME = [
++    0.5,
++    0.25,
++    0.18181818181818182,
++    0.0,
++    0.15384615384615385,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0625,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++    0.0,
++]
++FORWARD = [
++    [30, 1],
++    [31, 1],
++    [32, 1],
++    [35, 2],
++    [37, 1],
++    [44, 2],
++    [45, 1],
++    [46, 2],
++    [47, 1],
++    [50, 1],
++    [51, 1],
++    [52, 2],
++    [54, 2],
++    [56, 1],
++    [58, 2],
++    [59, 1],
++    [60, 1],
++    [62, 2],
++    [64, 1],
++    [67, 3],
++    [68, 1],
++    [69, 1],
++]
++REVERSE = [
++    [30, 1],
++    [33, 4],
++    [35, 2],
++    [36, 2],
++    [37, 1],
++    [38, 1],
++    [39, 1],
++    [40, 1],
++    [44, 2],
++    [45, 1],
++    [47, 1],
++    [48, 1],
++    [52, 1],
++    [55, 1],
++    [56, 1],
++    [57, 2],
++    [58, 1],
++    [62, 1],
++    [64, 1],
++    [66, 1],
++    [68, 2],
++]
++LENGTH = {"max": 69, "mean": 49.18333333333333, "median": 49.0, "min": 30, "std_dev": 12.168995984748953}
++
++
++def damageprofiler_rs_json(
++    input_name="basic_rs.sam",
++    format_version="1.0",
++    reads=60,
++    length=LENGTH,
++    five_prime=FIVE_PRIME,
++    three_prime=THREE_PRIME,
++    forward=FORWARD,
++    reverse=REVERSE,
++) -> str:
++    report_data = {
++        "tool_name": "damageprofiler-rs",
++        "tool_version": "0.0.0",
++        "format_version": format_version,
++        "input": input_name,
++        "strata": [
++            {
++                "name": "all",
++                "reads": reads,
++                "length": length,
++                "damage": {"5p": {"C>T": five_prime}, "3p": {"G>A": three_prime}},
++                "lengths": {"+": forward, "-": reverse},
++            }
++        ],
++    }
++    return json.dumps(report_data, indent=2)
++
++
++@pytest.fixture
++def run_damageprofiler_module(tmp_path):
++    """Factory: write each `path: content` pair below a temp dir and run the DamageProfiler module on it."""
++
++    def _run(files: dict[str, str]):
++        for path, content in files.items():
++            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
++            (tmp_path / path).write_text(content)
++        report.reset()
++        report.analysis_files = [tmp_path]
++        report.search_files(["damageprofiler"])
++        return MultiqcModule()
++
++    return _run
++
++
++def test_damageprofiler_report(run_damageprofiler_module):
++    module = run_damageprofiler_module({"basic/dmgprof.json": DAMAGEPROFILER_JSON})
++
++    assert module.fivepCtoTfreq_data["basic"][0] == pytest.approx(0.3076923076923077)
++    assert module.summary_metrics_data["basic"]["median"] == pytest.approx(50.0)
++    assert report.software_versions["DamageProfiler"] == {"DamageProfiler": ["1.1"]}
++
++
++def test_damageprofiler_rs_report(run_damageprofiler_module):
++    """The numbers of all reads go into the same plots and columns; the version is listed as damageprofiler-rs."""
++    module = run_damageprofiler_module({"basic_rs/damageprofiler-rs.json": damageprofiler_rs_json()})
++
++    assert module.fivepCtoTfreq_data["basic_rs"] == FIVE_PRIME
++    assert module.threepGtoAfreq_data["basic_rs"] == THREE_PRIME
++    assert module.lgdist_fw_data["basic_rs"] == {length: count for length, count in FORWARD}
++    assert module.lgdist_rv_data["basic_rs"] == {length: count for length, count in REVERSE}
++    assert module.summary_metrics_data["basic_rs"] == {
++        "std": LENGTH["std_dev"],
++        "median": LENGTH["median"],
++        "mean_readlength": LENGTH["mean"],
++    }
++    assert report.software_versions["DamageProfiler"] == {"damageprofiler-rs": ["0.0.0"]}
++
++
++def test_damageprofiler_and_damageprofiler_rs_reports_together(run_damageprofiler_module):
++    module = run_damageprofiler_module(
++        {
++            "basic/dmgprof.json": DAMAGEPROFILER_JSON,
++            "basic_rs/damageprofiler-rs.json": damageprofiler_rs_json(),
++        }
++    )
++
++    assert set(module.summary_metrics_data) == {"basic", "basic_rs"}
++    assert report.software_versions["DamageProfiler"] == {"DamageProfiler": ["1.1"], "damageprofiler-rs": ["0.0.0"]}
++
++
++def test_damageprofiler_rs_report_without_reads(run_damageprofiler_module):
++    """Without reads, every frequency and the length are null; the sample is listed without them."""
++    module = run_damageprofiler_module(
++        {
++            "empty/damageprofiler-rs.json": damageprofiler_rs_json(
++                input_name="header_only.sam",
++                reads=0,
++                length=None,
++                five_prime=[None] * 25,
++                three_prime=[None] * 25,
++                forward=[],
++                reverse=[],
++            )
++        }
++    )
++
++    assert module.summary_metrics_data["header_only"] == {}
++    assert module.fivepCtoTfreq_data["header_only"] == [None] * 25
++
++
++def test_damageprofiler_rs_report_of_standard_input(run_damageprofiler_module):
++    """A run on standard input is named after the folder of its summary file."""
++    module = run_damageprofiler_module({"sample_a/damageprofiler-rs.json": damageprofiler_rs_json(input_name="-")})
++
++    assert set(module.summary_metrics_data) == {"sample_a"}
++
++
++def test_damageprofiler_rs_report_of_another_format_is_skipped(run_damageprofiler_module):
++    with pytest.raises(ModuleNoSamplesFound):
++        run_damageprofiler_module({"basic_rs/damageprofiler-rs.json": damageprofiler_rs_json(format_version="2.0")})
++
++
++def test_json_of_another_tool_is_ignored(run_damageprofiler_module):
++    with pytest.raises(ModuleNoSamplesFound):
++        run_damageprofiler_module(
++            {"other.json": json.dumps({"tool_name": "other-tool", "input": "other.bam"}, indent=2)}
++        )
+diff --git a/multiqc/search_patterns.yaml b/multiqc/search_patterns.yaml
+index 5babca4..72e390b 100644
+--- a/multiqc/search_patterns.yaml
++++ b/multiqc/search_patterns.yaml
+@@ -340,7 +340,10 @@ cutadapt:
+   - fn: "*.json"
+     contents: "Cutadapt report"
+ damageprofiler:
+-  fn: "*dmgprof.json"
++  - fn: "*dmgprof.json"
++  - fn: "*.json"
++    contents: '"tool_name": "damageprofiler-rs"'
++    num_lines: 5
+ deacon:
+   fn: "*.json"
+   contents: '"version": "deacon'

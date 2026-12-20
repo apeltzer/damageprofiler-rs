@@ -541,7 +541,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M3-04 Self-contained HTML report with a stratum browser
 - [x] M3-05 `report` command
 - [x] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
-- [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
+- [x] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
 
 ### M4: mapDamage2 and PMDtools counting features
 
@@ -619,7 +619,7 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | OP-13 | **Datasets.** Which public datasets fill the matrix in section 10, and where large files are stored. | Decided 2026-12-18: cover every row of the matrix; reuse the five samples of the paper's Table S1 so the benchmarks relate to the published ones; one dataset per library type; nf-core/test-datasets for CI-sized files. Nothing is stored by this project: files are downloaded from ENA and the other original sources and verified by checksum. The result is [data/datasets.toml](data/datasets.toml). Still without a dataset: a single-stranded library (M7-03). | M0-07, M0-09 |
 | OP-14 | **Benchmark machine and orchestration.** | Decided 2026-12-18: the only machine available is the development machine, an Apple M3 Max running macOS. All benchmarks run there, natively; section 11 holds the consequences. A manifest-driven script, not a workflow manager, so the commands in the report are the commands that ran. | M7 |
 | OP-15 | **Release cadence.** Is 0.1 the drop-in, with 1.0 only after the benchmark? | Yes, as listed in section 13. | all |
-| OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. | M3-07, M8-01 |
+| OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. As built with M3-07 ([decision record](docs/decisions/0015-multiqc.md)): the change to MultiQC's DamageProfiler module, which reads the numbers of all reads from `damageprofiler-rs.json`, is in `contrib/multiqc/damageprofiler-rs.patch`, tested against MultiQC main, and is to be submitted after the first release. `legacy` output needs no change. | M3-07, M8-01 |
 | OP-17 | **Tracking.** Keep the checkboxes here, or mirror milestones and issues to GitHub. | Mirror to GitHub after approval; this file stays the source for scope and decisions. | M0-01 |
 | OP-18 | **Toolchain on this machine.** Rust is not installed; reference tools need Docker images. | Install Rust with rustup; pull the pinned images when M0-05 starts. | M0-03 |
 | OP-19 | **Governance and outreach.** Who is named as maintainer, and whether to inform the DamageProfiler, mapDamage and pmdshodh authors before the first release. | Decided 2026-12-18: the repository owner is the only maintainer. Nobody is contacted before a release. Every tool, method and dataset used is credited in `CREDITS.md`, and that file is updated in the same change that starts using one. | M0-02 |
