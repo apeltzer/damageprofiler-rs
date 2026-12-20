@@ -36,6 +36,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 | [Apache Commons Math](https://commons.apache.org/proper/commons-math/) by the Apache Software Foundation | Not a dependency. DamageProfiler 1.1 computes its summary statistics with commons-math3 3.5, so the formulas of its `Mean`, `Variance` and `Percentile` classes are reimplemented in `crates/damageprofiler-core/src/statistics.rs` to give the same numbers | Apache-2.0 |
 | Adobe Core 14 font metrics by Adobe Systems | Not a dependency. The advance widths of Helvetica and Helvetica-Bold for the printable ASCII characters are in `crates/damageprofiler-core/src/plot/pdf.rs`, with Adobe's copyright notice, to place the text of the plots; PDF readers draw the text in their own copy of these standard fonts | Adobe's terms for the Core 14 AFM files |
 | [Gson](https://github.com/google/gson) by Google and contributors | Not a dependency. DamageProfiler 1.1 writes `dmgprof.json` with Gson 2.2.2, so its pretty-printed layout and string escaping are reproduced in `crates/damageprofiler-core/src/legacy.rs` | Apache-2.0 |
+| [R](https://www.r-project.org/) by the R Core Team | Not a dependency. mapDamage 2.2.3 writes its frequency files with R's `write.table`, so the way R 4.4.2 chooses the digits of a number, in `scientific` and `formatReal` of `src/main/format.c`, is reimplemented in `crates/damageprofiler-core/src/r_format.rs` to give the same text | GPL-2.0-or-later |
 
 ## Tools used for testing and benchmarking
 

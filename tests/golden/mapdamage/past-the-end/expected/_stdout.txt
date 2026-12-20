@@ -1,0 +1,2 @@
+	Reading from 'no_md_masked.sam'
+	Writing results to 'out/'

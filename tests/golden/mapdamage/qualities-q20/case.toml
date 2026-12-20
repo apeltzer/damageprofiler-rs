@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step, leaving out bases of a quality below 20, on reads with base qualities of every value."
+inputs = ["../../../fixtures/qualities_scored.sam", "../../../fixtures/ref1.fa"]
+args = ["-i", "qualities_scored.sam", "-r", "ref1.fa", "-Q", "20", "-d", "out", "--no-stats"]
+output_dir = "out"

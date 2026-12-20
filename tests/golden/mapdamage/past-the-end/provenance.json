@@ -1,0 +1,31 @@
+{
+  "description": "mapDamage 2.2.3 without the Bayesian step on reads one of which runs past the end of its reference sequence: mapDamage stops with an error (deviation D-25).",
+  "tool": "mapdamage",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11, R 4.4.2",
+  "command": [
+    "mapDamage",
+    "-i",
+    "no_md_masked.sam",
+    "-r",
+    "masked.fa",
+    "-d",
+    "out",
+    "--no-stats"
+  ],
+  "inputs_sha256": {
+    "masked.fa": "fed2e90188e8911ab4fb17d06fd138f23ff1fdce0677598afdc86565e6791057",
+    "no_md_masked.sam": "f7d22fcbf5655e639440a6b4d0d16c1a6ce0288e220153f6ae341cd16b2ba952"
+  },
+  "exit_code": 1,
+  "files_written": [
+    "Runtime_log.txt"
+  ],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-20T13:35:26Z"
+}

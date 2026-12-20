@@ -62,6 +62,7 @@ use std::fmt::Write as _;
 use std::io::{self, Write as _};
 use std::num::NonZero;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
@@ -69,6 +70,7 @@ use crate::counts::{Counts, End, Symbol};
 use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
+use crate::mapdamage::MapDamage;
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
@@ -232,6 +234,21 @@ pub struct Profile {
     pub skipped_examples: Vec<String>,
     /// Reads with an unusable `MD` tag whose bases came from the reference.
     pub md_replaced: u64,
+    /// The counts of mapDamage's tables, if they were asked for.
+    pub mapdamage: Option<MapDamage>,
+}
+
+/// The files in the layouts of other tools that a run counts for, besides its
+/// own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Emit {
+    /// The tables of mapDamage 2.2.3 ([`crate::mapdamage`]).
+    pub mapdamage: bool,
+}
+
+impl Emit {
+    /// None of them.
+    pub const NONE: Self = Self { mapdamage: false };
 }
 
 impl Profile {
@@ -247,6 +264,7 @@ impl Profile {
             skipped: [0; 3],
             skipped_examples: Vec::new(),
             md_replaced: 0,
+            mapdamage: None,
         }
     }
 
@@ -262,6 +280,9 @@ impl Profile {
             *mine += theirs;
         }
         self.md_replaced += other.md_replaced;
+        if let (Some(mine), Some(theirs)) = (&mut self.mapdamage, &other.mapdamage) {
+            mine.add(theirs);
+        }
     }
 
     /// Number of reads that were counted.
@@ -404,6 +425,10 @@ impl Counter for ProfileCounter<'_> {
                         )
                     }
                 };
+                let walked = walked.and_then(|()| match &mut self.sums.mapdamage {
+                    Some(mapdamage) => mapdamage.count(record, &aligned, quality),
+                    None => Ok(()),
+                });
                 walked.map_err(|source| ProfileError::Record {
                     read: read(),
                     source,
@@ -485,6 +510,7 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
         sampling,
         None,
         &ReadFilter::DEFAULT,
+        Emit::NONE,
         threads,
     )
 }
@@ -496,7 +522,8 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
 /// the sum of the groups. `selection` says which places the reads are taken
 /// from, if not from everywhere, and `sampling` which of those reads are
 /// looked at, if not all of them. `filter` leaves reads and bases out of
-/// those. The result does not depend on `threads` ([`pool`]), nor on whether
+/// those. `emit` says what else is counted of the reads that are left. The
+/// result does not depend on `threads` ([`pool`]), nor on whether
 /// `source` hands out every record or only those that may be in the
 /// selection.
 #[allow(clippy::too_many_arguments)]
@@ -508,11 +535,20 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     sampling: &Sampling,
     selection: Option<&Selection>,
     filter: &ReadFilter,
+    emit: Emit,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
     let mut profile = Profile::new(window);
     profile.filter = *filter;
+    if emit.mapdamage {
+        let names: Arc<[String]> = header
+            .references
+            .iter()
+            .map(|reference| String::from_utf8_lossy(&reference.name).into_owned())
+            .collect();
+        profile.mapdamage = Some(MapDamage::new(names));
+    }
     let mut examples = Vec::new();
     let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
     let shared = Shared::new(threads);
@@ -522,7 +558,10 @@ pub fn count_selected<S: RecordSource + ?Sized>(
         sampling.max_reads.map(NonZero::get),
         || ProfileCounter {
             resolver: ReferenceResolver::new(&header, reference),
-            sums: Profile::new(window),
+            sums: Profile {
+                mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
+                ..Profile::new(window)
+            },
             groups: stratifier
                 .as_ref()
                 .map(|stratifier| (stratifier, shared.local())),

@@ -1,0 +1,5 @@
+# table produced by mapDamage version 2.2.3
+# using mapped file pairs.sam and two_refs.fa as reference file
+# Std: strand of reads
+Std	Length	Occurences 
++	40	1

@@ -11,8 +11,9 @@
 //!
 //! * [`Dp11View`] sees an alignment as DamageProfiler 1.1 does.
 //! * [`NativeView`] is the convention of the `profile` command.
+//! * [`MapDamageView`] is that of mapDamage 2.2.3.
 //!
-//! The views for mapDamage and PMDtools follow in milestones M4 and M6.
+//! The view for PMDtools follows in milestone M6.
 //!
 //! A view does no counting and applies no filter. It hands columns to an
 //! [`EventSink`]; which positions and which reads are counted is the sink's
@@ -21,11 +22,13 @@
 use crate::record::{CigarKind, Record, Strand};
 
 mod dp11;
+mod mapdamage;
 mod native;
 #[cfg(test)]
 mod plain;
 
 pub use dp11::Dp11View;
+pub use mapdamage::MapDamageView;
 pub use native::NativeView;
 
 /// Stands for "no base on this side" in a [`Column`]: the reference byte of an

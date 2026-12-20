@@ -1,5 +1,13 @@
 //! Differential runs on real data: the original tool and this tool get the same
-//! input and the same arguments, and their output folders are compared file by file.
+//! input, and their output folders are compared file by file.
+//!
+//! The original is DamageProfiler 1.1, which gets the same arguments as
+//! `damageprofiler-rs legacy`, or mapDamage 2.2.3, whose tables `profile`
+//! writes with `--emit mapdamage-2.2.3`. mapDamage is told to write into the
+//! folder of the output where `profile` puts them, so that the paths are the
+//! same; its tables are compared without their first line, which names the
+//! program, and the rows of `lgdistribution.txt` in the order of strand and
+//! length, as mapDamage writes them in the order it first saw them.
 //!
 //! The runs are named in `tests/differential/runs.toml`. The original runs in the
 //! container pinned in `reference-tools/manifest.toml`; this tool is built from
@@ -26,8 +34,14 @@ use crate::golden::{self, Outputs, Tool};
 const PLAN: &str = "tests/differential/runs.toml";
 /// Where `--record` writes the validation record.
 const RECORD: &str = "tests/differential/record.md";
-/// The original tool these runs compare with; a key of the tool manifest.
+/// The original tool a run compares with unless it names another; a key of
+/// the tool manifest.
 const ORIGINAL: &str = "damageprofiler";
+/// The other original tool a run can name.
+const MAPDAMAGE: &str = "mapdamage";
+/// Files of an original tool that this tool does not write yet: the tool, the
+/// file and the issue that adds it. They are not compared.
+const NOT_YET: [(&str, &str, &str); 1] = [(MAPDAMAGE, "dnacomp.txt", "M4-03")];
 
 /// `tests/differential/runs.toml`.
 #[derive(Deserialize)]
@@ -67,13 +81,87 @@ struct Run {
     name: String,
     /// Which part of the test matrix it covers.
     covers: String,
-    /// Arguments of the original tool, without `-o`.
+    /// The original tool, a key of the tool manifest: DamageProfiler 1.1
+    /// unless given.
+    #[serde(default = "damageprofiler")]
+    original: String,
+    /// Arguments of the original tool, without its output folder.
     args: Vec<String>,
+    /// Arguments of this tool, without `-o`, when the original is not
+    /// DamageProfiler 1.1. With DamageProfiler 1.1 they are `legacy` and
+    /// `args`.
+    #[serde(default)]
+    ours: Vec<String>,
     /// Identifier of the registered deviation this run shows, if any.
     deviation: Option<String>,
     /// Folders of the output that only this tool writes, by that deviation.
     #[serde(default)]
     only_ours: Vec<String>,
+}
+
+fn damageprofiler() -> String {
+    ORIGINAL.to_owned()
+}
+
+impl Run {
+    /// The command line of this tool, without the output folder.
+    fn our_args(&self) -> Vec<String> {
+        if self.original == ORIGINAL {
+            std::iter::once("legacy".to_owned())
+                .chain(self.args.iter().cloned())
+                .collect()
+        } else {
+            self.ours.clone()
+        }
+    }
+
+    /// The paths of both command lines that name inputs.
+    fn inputs(&self) -> impl Iterator<Item = &String> {
+        inputs(&self.args).chain(inputs(&self.ours))
+    }
+
+    /// The folder below the output folder of the run where mapDamage's
+    /// tables are: `compat/mapdamage/results_` and the name of the input
+    /// without its extension, as `profile` names it.
+    fn mapdamage_folder(&self) -> Option<String> {
+        let input = self.args.windows(2).find(|pair| pair[0] == "-i")?[1].as_str();
+        let name = input.rsplit('/').next().unwrap_or(input);
+        let stem = match name.rfind('.') {
+            Some(dot) if name[..dot].bytes().any(|byte| byte != b'.') => &name[..dot],
+            _ => name,
+        };
+        Some(format!("compat/mapdamage/results_{stem}"))
+    }
+}
+
+/// A table of mapDamage as it is compared: without the comment line that
+/// names the program, and for `lgdistribution.txt` with the rows after the
+/// line of column names in order.
+fn comparable_table(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    if lines
+        .first()
+        .is_some_and(|line| line.starts_with("# table produced by "))
+    {
+        lines.remove(0);
+    }
+    if name.ends_with("lgdistribution.txt")
+        && let Some(header) = lines.iter().position(|line| line.starts_with("Std\t"))
+    {
+        let rows = &mut lines[header + 1..];
+        let key = |line: &&str| -> (String, u64) {
+            let mut fields = line.split('\t');
+            let strand = fields.next().unwrap_or_default().to_owned();
+            let length = fields
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(u64::MAX);
+            (strand, length)
+        };
+        rows.sort_by_key(key);
+    }
+    lines.concat().into_bytes()
 }
 
 /// How the files of two output folders relate.
@@ -157,6 +245,8 @@ impl Comparison {
 /// What a run came to.
 struct Outcome {
     comparison: Comparison,
+    /// Files of the original that this tool does not write yet ([`NOT_YET`]).
+    not_yet: Vec<String>,
     problem: Option<String>,
     /// Reads this tool counted, from its summary on standard error.
     reads: Option<u64>,
@@ -276,15 +366,48 @@ fn validate(
             !run.covers.is_empty(),
             "run `{name}` does not say what it covers"
         );
+        let output =
+            |arg: &String| ["-o", "--output", "--outdir", "-d", "--folder"].contains(&arg.as_str());
         ensure!(
-            !run.args.iter().any(|arg| arg == "-o" || arg == "--output"),
+            !run.args.iter().chain(&run.ours).any(output),
             "run `{name}`: the output folder is set by the harness"
+        );
+        match run.original.as_str() {
+            ORIGINAL => ensure!(
+                run.ours.is_empty(),
+                "run `{name}`: `ours` is for an original other than DamageProfiler 1.1, \
+                 which `legacy` gets the arguments of"
+            ),
+            MAPDAMAGE => {
+                ensure!(
+                    run.ours.first().is_some_and(|command| command == "profile")
+                        && run
+                            .ours
+                            .windows(2)
+                            .any(|pair| pair == ["--emit", "mapdamage-2.2.3"]),
+                    "run `{name}`: `ours` has to run `profile` with `--emit mapdamage-2.2.3`"
+                );
+                ensure!(
+                    run.mapdamage_folder().is_some(),
+                    "run `{name}`: mapDamage's arguments name no input with -i"
+                );
+                ensure!(
+                    run.deviation.is_none(),
+                    "run `{name}`: a deviation from mapDamage cannot be stated yet"
+                );
+            }
+            other => bail!("run `{name}`: no comparison with `{other}`"),
+        }
+        ensure!(
+            tools.contains_key(&run.original),
+            "run `{name}`: no tool `{}` in the manifest",
+            run.original
         );
         ensure!(
             inputs(&run.args).next().is_some(),
             "run `{name}` names no input below data/ or derived/"
         );
-        for input in inputs(&run.args) {
+        for input in run.inputs() {
             known(input, &made).with_context(|| format!("run `{name}`"))?;
         }
         ensure!(
@@ -299,7 +422,7 @@ fn validate(
 fn needed<'a>(plan: &'a Plan, runs: &[&Run]) -> Vec<&'a Derived> {
     let mut wanted: BTreeSet<String> = runs
         .iter()
-        .flat_map(|run| inputs(&run.args))
+        .flat_map(|run| run.inputs())
         .filter_map(|path| path.strip_prefix("derived/"))
         .map(str::to_owned)
         .collect();
@@ -530,11 +653,15 @@ fn derive(
     Ok(())
 }
 
-/// The reads this tool says it counted: the sum over the lines of its summary.
+/// The reads this tool says it counted: the sum over the lines of its summary,
+/// those of `legacy` (`N reads ... counted`) or that of `profile` (`N of M
+/// records ... counted`).
 fn reads_counted(stderr: &str) -> Option<u64> {
     let counts: Vec<u64> = stderr
         .lines()
-        .filter(|line| line.contains(" reads") && line.contains(" counted"))
+        .filter(|line| {
+            (line.contains(" reads") || line.contains(" records ")) && line.contains(" counted")
+        })
         .filter_map(|line| line.split_whitespace().next()?.parse().ok())
         .collect();
     (!counts.is_empty()).then(|| counts.iter().sum())
@@ -561,6 +688,13 @@ fn output_folder(run: &Run) -> String {
 
 fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Outcome> {
     let folder = output_folder(run);
+    let mapdamage = run.original == MAPDAMAGE;
+    // mapDamage writes into the folder where this tool puts its tables.
+    let tables = run.mapdamage_folder().filter(|_| mapdamage);
+    let original_output = match &tables {
+        Some(tables) => vec!["-d".to_owned(), format!("{folder}/{tables}")],
+        None => vec!["-o".to_owned(), folder.clone()],
+    };
 
     let mut docker = work.docker(original, false);
     docker
@@ -569,15 +703,14 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
         .arg(golden::image(original))
         .args(&original.command)
         .args(&run.args)
-        .args(["-o", &folder]);
+        .args(&original_output);
     let started = Instant::now();
     let original_code = run_logged(docker, &work.logs, &format!("{}.original", run.name))?;
     let original_seconds = started.elapsed().as_secs_f64();
 
     let mut ours = Command::new(binary);
     ours.current_dir(&work.ours)
-        .arg("legacy")
-        .args(&run.args)
+        .args(run.our_args())
         .args(["-o", &folder])
         .stdin(Stdio::null());
     let started = Instant::now();
@@ -590,8 +723,7 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
     let mut threaded = Command::new(binary);
     threaded
         .current_dir(&work.threaded)
-        .arg("legacy")
-        .args(&run.args)
+        .args(run.our_args())
         .args(["-o", &folder, "--threads", &THREADS.to_string()])
         .stdin(Stdio::null());
     let threaded_code = run_logged(threaded, &work.logs, &format!("{}.ours-threads", run.name))?;
@@ -622,6 +754,26 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
     original_files.retain(|name, _| !ignored(name));
     let mut our_files = all_ours.clone();
     our_files.retain(|name, _| !ignored(name));
+    let mut not_yet = Vec::new();
+    if let Some(tables) = &tables {
+        // Of this tool's output only the tables in mapDamage's layout.
+        let prefix = format!("{tables}/");
+        our_files.retain(|name, _| name.starts_with(&prefix));
+        original_files.retain(|name, _| {
+            let later = NOT_YET.iter().any(|(tool, file, _)| {
+                *tool == run.original && name.strip_prefix(&prefix) == Some(*file)
+            });
+            if later {
+                not_yet.push(name.clone());
+            }
+            !later
+        });
+        for files in [&mut original_files, &mut our_files] {
+            for (name, bytes) in files.iter_mut() {
+                *bytes = comparable_table(name, bytes);
+            }
+        }
+    }
     let comparison = Comparison::of(&original_files, &our_files);
 
     let mut problems = Vec::new();
@@ -632,7 +784,8 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
         problems.push(format!("this tool ended with {our_code:?}"));
     }
     problems.extend(comparison.verdict(run));
-    if original_code == Some(0) && our_code == Some(0) && original_plots != our_plots {
+    if !mapdamage && original_code == Some(0) && our_code == Some(0) && original_plots != our_plots
+    {
         problems.push(format!(
             "the plot files have other names: {original_plots:?} and {our_plots:?}"
         ));
@@ -656,6 +809,7 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
     }
     Ok(Outcome {
         comparison,
+        not_yet,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
         reads: reads_counted(&stderr),
         original_seconds,
@@ -667,8 +821,8 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
 struct Downstream {
     /// Output folders it was given, per side.
     folders: usize,
-    /// Samples its DamageProfiler module reported, per side.
-    samples: usize,
+    /// Samples its DamageProfiler and its mapDamage module reported, per side.
+    samples: (usize, usize),
     /// Top-level entries of `multiqc_data.json` that were compared.
     entries: usize,
     problem: Option<String>,
@@ -695,11 +849,18 @@ fn differing_entries(a: &serde_json::Value, b: &serde_json::Value) -> Result<(us
     Ok((keys.len(), differing))
 }
 
-/// The samples of MultiQC's DamageProfiler module.
-fn samples(data: &serde_json::Value) -> usize {
-    data.pointer("/report_saved_raw_data/multiqc_damageprofiler_metrics")
-        .and_then(serde_json::Value::as_object)
-        .map_or(0, serde_json::Map::len)
+/// The samples of MultiQC's DamageProfiler module and of its mapDamage
+/// module, which has them in the general statistics only.
+fn samples(data: &serde_json::Value) -> (usize, usize) {
+    let count = |pointer: &str| {
+        data.pointer(pointer)
+            .and_then(serde_json::Value::as_object)
+            .map_or(0, serde_json::Map::len)
+    };
+    (
+        count("/report_saved_raw_data/multiqc_damageprofiler_metrics"),
+        count("/report_general_stats_data/mapdamage"),
+    )
 }
 
 fn multiqc(runs: &[&Run], tool: &Tool, work: &Work) -> Result<Downstream> {
@@ -737,23 +898,23 @@ fn multiqc(runs: &[&Run], tool: &Tool, work: &Work) -> Result<Downstream> {
         parsed.push(data);
     }
 
-    let expected: usize = runs
-        .iter()
-        .map(|run| {
-            golden::read_tree(&work.original.join(&run.name)).map(|files| {
-                files
-                    .keys()
-                    .filter(|name| name.ends_with("dmgprof.json"))
-                    .count()
-            })
-        })
-        .sum::<Result<usize>>()?;
+    // MultiQC's mapDamage module takes every folder with a 5' frequency file
+    // as a sample, and DamageProfiler writes one into each of its folders too.
+    let (mut damageprofiler, mut mapdamage) = (0, 0);
+    for run in runs {
+        for name in golden::read_tree(&work.original.join(&run.name))?.keys() {
+            damageprofiler += usize::from(name.ends_with("dmgprof.json"));
+            mapdamage += usize::from(name.rsplit('/').next() == Some("5pCtoT_freq.txt"));
+        }
+    }
+    let expected = (damageprofiler, mapdamage);
     let (entries, differing) = differing_entries(&parsed[0], &parsed[1])?;
     let found = (samples(&parsed[0]), samples(&parsed[1]));
     let mut problems = Vec::new();
     if found != (expected, expected) {
         problems.push(format!(
-            "{expected} dmgprof.json files, but MultiQC reports {} samples for the original and {} for this tool",
+            "{damageprofiler} dmgprof.json files and {mapdamage} 5pCtoT_freq.txt files, but \
+             MultiQC reports {:?} samples for the original and {:?} for this tool",
             found.0, found.1
         ));
     }
@@ -782,6 +943,15 @@ fn grouped(number: u64) -> String {
         text.push(digit);
     }
     text
+}
+
+/// The name of an original tool in the record.
+fn tool_name(key: &str) -> &str {
+    match key {
+        ORIGINAL => "DamageProfiler",
+        MAPDAMAGE => "mapDamage",
+        other => other,
+    }
 }
 
 fn pinned(name: &str, tool: &Tool) -> String {
@@ -814,26 +984,50 @@ fn record(
     let identical: usize = runs.iter().map(|(_, o)| o.comparison.identical.len()).sum();
     let reads: u64 = runs.iter().filter_map(|(_, o)| o.reads).sum();
 
+    let against = |key: &str| {
+        let (runs, files) = runs
+            .iter()
+            .filter(|(run, _)| run.original == key)
+            .fold((0, 0), |(runs, files), (_, outcome)| {
+                (runs + 1, files + outcome.comparison.compared())
+            });
+        let name = format!("{} {}", tool_name(key), tools[key].version);
+        (runs, files, name)
+    };
+    let (dp_runs, dp_files, dp_name) = against(ORIGINAL);
+    let (md_runs, md_files, md_name) = against(MAPDAMAGE);
+
     let mut text = String::new();
-    writeln!(
-        text,
-        "# Differential runs against DamageProfiler 1.1 on real data\n"
-    )?;
+    writeln!(text, "# Differential runs on real data\n")?;
     writeln!(
         text,
         "Written by `cargo xtask differential --record` on {date}. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.\n"
     )?;
     writeln!(
         text,
-        "Each run gives DamageProfiler 1.1 and `damageprofiler-rs legacy` the same input and the same arguments, in directories where the input has the same path, and compares every file DamageProfiler writes except its log and its plots, byte for byte. The datasets are those of [data/datasets.toml](../../data/datasets.toml).\n"
+        "Each run gives an original tool and this tool the same input, in directories where the input has the same path, and compares the files the original writes, byte for byte. Against {dp_name}, `damageprofiler-rs legacy` gets the same arguments, and every file DamageProfiler writes is compared except its log and its plots. Against {md_name}, `damageprofiler-rs profile` writes mapDamage's tables with `--emit mapdamage-2.2.3`, and mapDamage is told to write into the folder where `profile` puts them; the tables are compared without their first line, which names the program, and the rows of `lgdistribution.txt` in the order of strand and length, since mapDamage writes them in the order it first saw them. Its plots and its log are not compared. The datasets are those of [data/datasets.toml](../../data/datasets.toml).\n"
     )?;
     writeln!(text, "## Result\n")?;
     writeln!(
         text,
-        "- {} runs, {files} files of DamageProfiler 1.1 compared, **{identical} identical**. The runs counted {} reads together; a file that several runs use counts in each.",
+        "- {} runs, {files} files of the original tools compared, **{identical} identical**: {dp_runs} runs against {dp_name} with {dp_files} files, {md_runs} against {md_name} with {md_files} files. The runs counted {} reads together; a file that several runs use counts in each.",
         runs.len(),
         grouped(reads)
     )?;
+    for (tool, file, issue) in NOT_YET {
+        let left: usize = runs
+            .iter()
+            .filter(|(run, _)| run.original == tool)
+            .map(|(_, outcome)| outcome.not_yet.len())
+            .sum();
+        if left > 0 {
+            writeln!(
+                text,
+                "- `{file}` of {}, written in {left} runs, is not compared: this tool writes it from {issue}.",
+                tool_name(tool)
+            )?;
+        }
+    }
     for (run, outcome) in runs {
         if let Some(deviation) = &run.deviation {
             writeln!(
@@ -855,8 +1049,8 @@ fn record(
     )?;
     writeln!(
         text,
-        "- MultiQC read the {} output folders without a registered deviation from both tools and reported {} samples for each. The {} entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.\n",
-        downstream.folders, downstream.samples, downstream.entries
+        "- MultiQC read the {} output folders without a registered deviation from both tools and reported {} samples of DamageProfiler and {} of mapDamage for each: its mapDamage module also reads the frequency files that DamageProfiler writes. The {} entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.\n",
+        downstream.folders, downstream.samples.0, downstream.samples.1, downstream.entries
     )?;
 
     writeln!(text, "## Tools\n")?;
@@ -869,6 +1063,9 @@ fn record(
         "| damageprofiler-rs | {version} | none: built from this repository with `cargo build --release` | |"
     )?;
     text.push_str(&pinned("DamageProfiler", &tools[ORIGINAL]));
+    if md_runs > 0 {
+        text.push_str(&pinned("mapDamage", &tools[MAPDAMAGE]));
+    }
     text.push_str(&pinned(
         "samtools, for the derived inputs",
         &tools["samtools"],
@@ -878,19 +1075,26 @@ fn record(
     writeln!(text, "\n## Runs\n")?;
     writeln!(
         text,
-        "The command of DamageProfiler 1.1 is `damageprofiler` followed by the arguments below and `-o out/<run>`; the command of this tool is `damageprofiler-rs legacy` followed by the same.\n"
+        "The command of DamageProfiler 1.1 is `damageprofiler` followed by its arguments below and `-o out/<run>`, and that of this tool `damageprofiler-rs legacy` followed by the same. The command of mapDamage 2.2.3 is `mapDamage` followed by its arguments and `-d out/<run>/compat/mapdamage/results_<input>`, where `<input>` is the name of the input without its extension, and that of this tool `damageprofiler-rs` followed by its arguments and `-o out/<run>`.\n"
     )?;
     writeln!(
         text,
-        "| Run | What it covers | Arguments | Reads counted | Files compared | Identical |\n| --- | --- | --- | ---: | ---: | ---: |"
+        "| Run | What it covers | Original | Its arguments | Arguments of this tool | Reads counted | Files compared | Identical |\n| --- | --- | --- | --- | --- | ---: | ---: | ---: |"
     )?;
+    let code = |args: &[String]| format!("`{}`", args.join(" ").replace('|', "\\|"));
     for (run, outcome) in runs {
         writeln!(
             text,
-            "| `{}` | {} | `{}` | {} | {} | {} |",
+            "| `{}` | {} | {} | {} | {} | {} | {} | {} |",
             run.name,
             run.covers,
-            run.args.join(" ").replace('|', "\\|"),
+            tool_name(&run.original),
+            code(&run.args),
+            if run.original == ORIGINAL {
+                "`legacy` and the same".to_owned()
+            } else {
+                code(&run.ours)
+            },
             outcome.reads.map_or("?".to_string(), grouped),
             outcome.comparison.compared(),
             outcome.comparison.identical.len()
@@ -899,7 +1103,7 @@ fn record(
 
     writeln!(text, "\n## Inputs\n")?;
     writeln!(text, "| File | SHA-256 | Made by |\n| --- | --- | --- |")?;
-    let used: BTreeSet<&String> = runs.iter().flat_map(|(run, _)| inputs(&run.args)).collect();
+    let used: BTreeSet<&String> = runs.iter().flat_map(|(run, _)| run.inputs()).collect();
     let chosen: Vec<&Run> = runs.iter().map(|(run, _)| *run).collect();
     let made: Vec<&Derived> = needed(plan, &chosen);
     let sources: BTreeSet<&String> = made
@@ -943,9 +1147,12 @@ fn record(
 
 /// Runs the comparisons whose name contains `filter`. With `write_record`, all
 /// of them, and the validation record is replaced when they pass.
-/// The name and the arguments of every run of the plan, for other tasks that
-/// run this tool on the same data.
-pub(crate) fn runs(root: &Path) -> Result<Vec<(String, Vec<String>)>> {
+/// The name of every run of the plan and command lines of this tool on its
+/// input, without the output folder, for other tasks that run this tool on
+/// the same data. For a run against DamageProfiler 1.1 they are `legacy`
+/// with its arguments and `profile` with its input and reference, for another
+/// run the arguments of this tool.
+pub(crate) fn runs(root: &Path) -> Result<Vec<(String, Vec<Vec<String>>)>> {
     let plan: Plan = toml::from_str(
         &fs::read_to_string(root.join(PLAN)).with_context(|| format!("reading {PLAN}"))?,
     )
@@ -953,7 +1160,19 @@ pub(crate) fn runs(root: &Path) -> Result<Vec<(String, Vec<String>)>> {
     Ok(plan
         .run
         .into_iter()
-        .map(|run| (run.name, run.args))
+        .map(|run| {
+            let mut commands = vec![run.our_args()];
+            if run.original == ORIGINAL {
+                let mut profile = vec!["profile".to_owned()];
+                for pair in run.args.windows(2) {
+                    if pair[0] == "-i" || pair[0] == "-r" {
+                        profile.extend(pair.iter().cloned());
+                    }
+                }
+                commands.push(profile);
+            }
+            (run.name, commands)
+        })
         .collect())
 }
 
@@ -970,9 +1189,6 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     )
     .with_context(|| format!("parsing {PLAN}"))?;
     validate(&plan, &tools, &data, &root).with_context(|| format!("in {PLAN}"))?;
-    let original = tools
-        .get(ORIGINAL)
-        .with_context(|| format!("no tool `{ORIGINAL}` in the manifest"))?;
     let multiqc_tool = tools
         .get("multiqc")
         .context("no tool `multiqc` in the manifest")?;
@@ -988,7 +1204,7 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     let derived = needed(&plan, &runs);
     let missing: BTreeSet<&str> = runs
         .iter()
-        .flat_map(|run| inputs(&run.args))
+        .flat_map(|run| run.inputs())
         .chain(derived.iter().flat_map(|derived| derived.sources()))
         .filter(|path| path.starts_with("data/") && !work.host(&root, path).is_file())
         .filter_map(|path| path.split('/').nth(1))
@@ -1016,8 +1232,11 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
 
     // Before any container starts, so that Docker's messages about fetching an
     // image are not in the logs of a run.
-    for tool in [original, multiqc_tool]
-        .into_iter()
+    let originals: BTreeSet<&str> = runs.iter().map(|run| run.original.as_str()).collect();
+    for tool in originals
+        .iter()
+        .map(|name| &tools[*name])
+        .chain([multiqc_tool])
         .chain(derived.iter().filter_map(|derived| {
             let key = derived
                 .tool
@@ -1034,8 +1253,8 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
 
     let mut outcomes = Vec::new();
     for run in &runs {
-        let outcome =
-            execute(run, original, &binary, &work).with_context(|| format!("run {}", run.name))?;
+        let outcome = execute(run, &tools[&run.original], &binary, &work)
+            .with_context(|| format!("run {}", run.name))?;
         let verdict = match (&outcome.problem, &run.deviation) {
             (Some(_), _) => "FAILED".to_string(),
             (None, Some(deviation)) => deviation.clone(),
@@ -1064,7 +1283,7 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
         // MultiQC has nothing to read that both tools are expected to write alike.
         Downstream {
             folders: 0,
-            samples: 0,
+            samples: (0, 0),
             entries: 0,
             problem: None,
         }
@@ -1076,8 +1295,9 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
             println!("skipped   MultiQC: every chosen run has a registered deviation");
         }
         None => println!(
-            "identical MultiQC: {} samples from {} folders, {} entries of multiqc_data.json",
-            downstream.samples, downstream.folders, downstream.entries
+            "identical MultiQC: {} samples of DamageProfiler and {} of mapDamage from {} folders, \
+             {} entries of multiqc_data.json",
+            downstream.samples.0, downstream.samples.1, downstream.folders, downstream.entries
         ),
         Some(problem) => println!("FAILED    MultiQC: {problem}"),
     }
@@ -1126,7 +1346,9 @@ mod tests {
         Run {
             name: "r".into(),
             covers: "c".into(),
+            original: ORIGINAL.into(),
             args: vec!["-i".into(), "data/a/b.bam".into()],
+            ours: Vec::new(),
             deviation: (!only_ours.is_empty()).then(|| "D-11".to_string()),
             only_ours: only_ours.iter().map(|s| (*s).to_string()).collect(),
         }
@@ -1157,6 +1379,14 @@ mod tests {
         let run = "[[run]]\nname = \"r\"\ncovers = \"c\"\n";
         assert_eq!(
             check(&format!("{run}args = [\"-i\", \"data/a/b.bam\"]")),
+            Ok(())
+        );
+        const OURS: &str =
+            "ours = [\"profile\", \"-i\", \"data/a/b.bam\", \"--emit\", \"mapdamage-2.2.3\"]";
+        assert_eq!(
+            check(&format!(
+                "{run}original = \"mapdamage\"\nargs = [\"-i\", \"data/a/b.bam\"]\n{OURS}"
+            )),
             Ok(())
         );
         for (text, message) in [
@@ -1206,6 +1436,34 @@ mod tests {
                     "{run}args = [\"-i\", \"data/a/b.bam\"]\n[[derived]]\nname = \"../x\"\ndescription = \"d\"\ncopy = \"data/a/b.bam\""
                 ),
                 "not a plain file name",
+            ),
+            (
+                format!("{run}args = [\"-i\", \"data/a/b.bam\"]\nours = [\"profile\"]"),
+                "`ours` is for an original other than",
+            ),
+            (
+                format!("{run}original = \"mapdamage\"\nargs = [\"-i\", \"data/a/b.bam\"]"),
+                "has to run `profile` with `--emit mapdamage-2.2.3`",
+            ),
+            (
+                format!(
+                    "{run}original = \"mapdamage\"\nargs = [\"-i\", \"data/a/b.bam\", \"-d\", \"x\"]\n{OURS}"
+                ),
+                "set by the harness",
+            ),
+            (
+                format!("{run}original = \"mapdamage\"\nargs = [\"data/a/b.bam\"]\n{OURS}"),
+                "name no input with -i",
+            ),
+            (
+                format!(
+                    "{run}original = \"mapdamage\"\nargs = [\"-i\", \"data/a/b.bam\"]\n{OURS}\ndeviation = \"D-1\"\nonly_ours = [\"x\"]"
+                ),
+                "cannot be stated yet",
+            ),
+            (
+                format!("{run}original = \"pmdtools\"\nargs = [\"-i\", \"data/a/b.bam\"]"),
+                "no comparison with `pmdtools`",
             ),
         ] {
             let error = check(&text).expect_err(&text);
@@ -1267,6 +1525,32 @@ mod tests {
         // What a derived input is made from is made first.
         assert_eq!(names(&["sorted"]), ["a.bam", "a.sorted.bam"]);
         assert_eq!(names(&["plain", "reference", "sorted"]).len(), 4);
+    }
+
+    #[test]
+    fn the_tables_of_mapdamage_are_compared_without_their_first_line() {
+        let table = "# table produced by X\n# using mapped file a.bam\nStd\tLength\tOccurences \n-\t40\t1\n+\t100\t2\n+\t31\t5\n";
+        assert_eq!(
+            String::from_utf8(comparable_table("x/lgdistribution.txt", table.as_bytes())).unwrap(),
+            "# using mapped file a.bam\nStd\tLength\tOccurences \n+\t31\t5\n+\t100\t2\n-\t40\t1\n"
+        );
+        // Other tables keep the order of their rows, and a table without
+        // comments its first line.
+        assert_eq!(
+            comparable_table("x/5pCtoT_freq.txt", b"pos\t5pC>T\n2\t0\n1\t0\n"),
+            b"pos\t5pC>T\n2\t0\n1\t0\n"
+        );
+        let mut run = a_run(&[]);
+        run.args = vec![
+            "--no-stats".into(),
+            "-i".into(),
+            "data/a/JK2782.mapped.bam".into(),
+        ];
+        assert_eq!(
+            run.mapdamage_folder().as_deref(),
+            Some("compat/mapdamage/results_JK2782.mapped")
+        );
+        assert_eq!(run.our_args()[..2], ["legacy", "--no-stats"]);
     }
 
     #[test]
@@ -1384,13 +1668,13 @@ mod tests {
     fn multiqc_data_is_compared_without_the_time_of_the_run() {
         let a = serde_json::json!({
             "report_creation_date": "2026-12-19, 10:00 UTC",
-            "report_general_stats_data": {"s": {"mean": 48.5}},
+            "report_general_stats_data": {"s": {"mean": 48.5}, "mapdamage": {"m": {}}},
             "report_saved_raw_data": {"multiqc_damageprofiler_metrics": {"s": {}, "t": {}}},
         });
         let mut b = a.clone();
         b["report_creation_date"] = "2026-12-19, 10:01 UTC".into();
         assert_eq!(differing_entries(&a, &b).unwrap(), (2, vec![]));
-        assert_eq!(samples(&a), 2);
+        assert_eq!(samples(&a), (2, 1));
 
         b["report_general_stats_data"]["s"]["mean"] = 48.500_000_000_000_01.into();
         assert_eq!(
@@ -1400,7 +1684,7 @@ mod tests {
         // An entry that only one side has is a difference.
         b["report_plot_data"] = serde_json::json!({});
         assert_eq!(differing_entries(&a, &b).unwrap().1.len(), 2);
-        assert_eq!(samples(&serde_json::json!({})), 0);
+        assert_eq!(samples(&serde_json::json!({})), (0, 0));
         assert!(differing_entries(&serde_json::json!([]), &a).is_err());
     }
 }

@@ -1296,6 +1296,24 @@ fn errors() {
         vec!["-i", basic, "-o", "profile/_errors", "--max-reads", "1.5"],
         vec!["-i", basic, "-o", "profile/_errors", "--seed", "-1"],
         vec!["-i", basic, "-o", "profile/_errors", "--seed", "x"],
+        // A format that is none yet, and one without its version.
+        vec![
+            "-i",
+            basic,
+            "-o",
+            "profile/_errors",
+            "--emit",
+            "pmdtools-0.60",
+        ],
+        vec!["-i", basic, "-o", "profile/_errors", "--emit", "mapdamage"],
+        vec![
+            "-i",
+            basic,
+            "-o",
+            "profile/_errors",
+            "--emit",
+            "mapdamage-2.2.3,",
+        ],
     ] {
         let output = run(&arguments);
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
