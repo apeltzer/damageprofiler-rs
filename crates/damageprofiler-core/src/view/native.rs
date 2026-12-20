@@ -4,7 +4,8 @@ use super::{
     AlignedReference, AlignmentView, CLIP, Column, ColumnKind, Context, EventSink, GAP, Reach,
     Shape, WalkError,
 };
-use crate::record::{CigarKind, CigarOp, Record};
+use crate::counts::Symbol;
+use crate::record::{CigarKind, CigarOp, Record, Strand};
 
 /// The native position convention (PLAN.md, OP-08).
 ///
@@ -49,6 +50,48 @@ const fn complement(base: u8) -> u8 {
         b'D' => b'H',
         b'H' => b'D',
         other => other,
+    }
+}
+
+/// The reference bases next to the two ends of the molecule of `record`, by
+/// the native rules: in `five` those before its 5' end and in `three` those
+/// after its 3' end, each the one next to the end first, folded to uppercase
+/// and complemented for a reverse-strand read. An end that is clipped, soft
+/// or hard, gets none, because where the molecule ends on the reference is
+/// not known there.
+pub fn flanks(
+    record: &Record,
+    reference: &AlignedReference<'_>,
+    five: &mut Vec<Symbol>,
+    three: &mut Vec<Symbol>,
+) {
+    five.clear();
+    three.clear();
+    let clipped = |op: Option<&CigarOp>| {
+        op.is_some_and(|op| matches!(op.kind, CigarKind::SoftClip | CigarKind::HardClip))
+    };
+    let left = if clipped(record.cigar.first()) {
+        &[][..]
+    } else {
+        reference.left
+    };
+    let right = if clipped(record.cigar.last()) {
+        &[][..]
+    } else {
+        reference.right
+    };
+    let reverse = record.strand() == Strand::Reverse;
+    let reported = &REPORTED[usize::from(reverse)];
+    let symbol = |&base: &u8| match Symbol::of(reported[usize::from(base)]) {
+        Symbol::Gap => Symbol::Other,
+        symbol => symbol,
+    };
+    if reverse {
+        five.extend(right.iter().map(symbol));
+        three.extend(left.iter().rev().map(symbol));
+    } else {
+        five.extend(left.iter().rev().map(symbol));
+        three.extend(right.iter().map(symbol));
     }
 }
 
@@ -324,6 +367,37 @@ mod tests {
     use super::*;
     use crate::view::testing::{Collect, from_five_prime, record, walk};
 
+    #[test]
+    fn flanks_are_taken_in_molecule_order_and_not_at_clipped_ends() {
+        let text = |symbols: &[Symbol]| -> String {
+            symbols.iter().map(|symbol| symbol.to_char()).collect()
+        };
+        let reference = AlignedReference {
+            left: b"acgN",
+            right: b"TTGr-",
+            ..AlignedReference::new(b"AAAA")
+        };
+        let (mut five, mut three) = (Vec::new(), Vec::new());
+        let mut both = |cigar: &str, reverse: bool| {
+            flanks(
+                &record(cigar, "AAAA", reverse),
+                &reference,
+                &mut five,
+                &mut three,
+            );
+            (text(&five), text(&three))
+        };
+        // Forward: before the 5' end from the base next to it outwards, folded
+        // to uppercase; anything not a base is N.
+        assert_eq!(both("4M", false), ("NGCA".into(), "TTGNN".into()));
+        // Reverse: the right side is before the 5' end, complemented.
+        assert_eq!(both("4M", true), ("AACNN".into(), "NCGT".into()));
+        assert_eq!(both("1S3M", false), (String::new(), "TTGNN".into()));
+        assert_eq!(both("3M1H", false), ("NGCA".into(), String::new()));
+        assert_eq!(both("1S3M", true), ("AACNN".into(), String::new()));
+        assert_eq!(both("1H2M1S", true), (String::new(), String::new()));
+    }
+
     fn contexts(sink: &Collect) -> Vec<Context> {
         let mut columns = sink.columns.clone();
         columns.sort_by_key(|c| c.pos5);
@@ -447,6 +521,8 @@ mod tests {
             bases: b"GC",
             before: Some(b'c'),
             after: Some(b'T'),
+            left: b"c",
+            right: b"T",
         };
         NativeView.walk(&r, &flanked, &mut sink).unwrap();
         assert_eq!(contexts(&sink), [Context::CpG, Context::NonCpG]);

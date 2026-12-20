@@ -184,6 +184,29 @@ fn runs(test: &str) -> Vec<Run> {
         args.extend(more.iter().map(|&arg| arg.to_owned()));
         planned.push(args);
     }
+    // Other numbers of reference bases next to the reads, per group too.
+    for (input, reference, more) in [
+        (
+            "two_refs.sam",
+            "two_refs.fa",
+            &["--by", "reference", "--around", "3"][..],
+        ),
+        ("basic.sam", "ref1.fa", &["--around", "0"][..]),
+        (
+            "softclip.sam",
+            "ref1.fa",
+            &["--around", "25", "--window", "5"][..],
+        ),
+    ] {
+        let mut args = vec![
+            "-i".to_owned(),
+            path_text(&fixtures.join(input)),
+            "-r".to_owned(),
+            path_text(&fixtures.join(reference)),
+        ];
+        args.extend(more.iter().map(|&arg| arg.to_owned()));
+        planned.push(args);
+    }
     for bed in [
         "at_the_edge.bed",
         "edges.bed",
@@ -259,7 +282,7 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1"]);
+    assert_eq!(versions, ["1.0", "1.1", "1.2"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and
@@ -354,6 +377,7 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
     for run in &runs {
         let document = run.json();
         let window = document["settings"]["window"].as_u64().expect("window");
+        let around = document["settings"]["around"].as_u64().expect("around");
         let mut counts =
             String::from("stratum\tend\tstrand\tposition\treference\tread\tcontext\tcount\n");
         let mut lengths = String::from("stratum\tstrand\tlength\tcount\n");
@@ -406,6 +430,18 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
             }
             for end in ["5p", "3p"] {
                 for strand in ["+", "-"] {
+                    // The reference bases next to the end first, the
+                    // farthest first; index 0 of the lists is next to it.
+                    let flanks = &stratum["flanks"][end][strand];
+                    for distance in (0..around as usize).rev() {
+                        let _ = write!(composition, "{name}\t{end}\t{strand}\t-{}", distance + 1);
+                        for base in ["A", "C", "G", "T", "N"] {
+                            let along = flanks[base].as_array().expect("flanks along");
+                            assert_eq!(along.len() as u64, around, "{}", run.name);
+                            let _ = write!(composition, "\t{}", number(&along[distance]));
+                        }
+                        composition.push('\n');
+                    }
                     let bases = &stratum["composition"][end][strand];
                     for position in 0..window as usize {
                         let _ = write!(composition, "{name}\t{end}\t{strand}\t{}", position + 1);
@@ -473,7 +509,7 @@ fn the_schema_refuses_what_it_does_not_describe() {
     assert_eq!(errors(&validator, &valid), Vec::<String>::new());
 
     type Change = fn(&mut Value);
-    let changes: [(&str, Change); 20] = [
+    let changes: [(&str, Change); 25] = [
         ("a key at the top", |document| {
             document["extra"] = json!(1);
         }),
@@ -553,6 +589,35 @@ fn the_schema_refuses_what_it_does_not_describe() {
         }),
         ("a base of the composition that is not one", |document| {
             document["strata"][0]["composition"]["3p"]["-"]["U"] = json!([0, 0, 0]);
+        }),
+        ("no number of bases next to the reads", |document| {
+            document["settings"]
+                .as_object_mut()
+                .expect("settings")
+                .remove("around");
+        }),
+        (
+            "a stratum without the bases next to its reads",
+            |document| {
+                document["strata"][1]
+                    .as_object_mut()
+                    .expect("a group")
+                    .remove("flanks");
+            },
+        ),
+        ("a base next to the reads that is not one", |document| {
+            document["strata"][0]["flanks"]["5p"]["+"]["U"] = json!([]);
+        }),
+        (
+            "a composition of the reference without its sequences",
+            |document| {
+                document["reference_composition"] =
+                    json!({ "A": 1, "C": 1, "G": 1, "T": 1, "N": 0 });
+            },
+        ),
+        ("a negative count of reference bases", |document| {
+            document["reference_composition"] =
+                json!({ "sequences": 1, "A": -1, "C": 1, "G": 1, "T": 1, "N": 0 });
         }),
     ];
     for (what, change) in changes {

@@ -40,8 +40,9 @@ const ORIGINAL: &str = "damageprofiler";
 /// The other original tool a run can name.
 const MAPDAMAGE: &str = "mapdamage";
 /// Files of an original tool that this tool does not write yet: the tool, the
-/// file and the issue that adds it. They are not compared.
-const NOT_YET: [(&str, &str, &str); 1] = [(MAPDAMAGE, "dnacomp.txt", "M4-03")];
+/// file and the issue that adds it. They are not compared. None since M4-03
+/// added `dnacomp.txt`.
+const NOT_YET: [(&str, &str, &str); 0] = [];
 
 /// `tests/differential/runs.toml`.
 #[derive(Deserialize)]

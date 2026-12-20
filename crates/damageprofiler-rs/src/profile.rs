@@ -8,9 +8,11 @@
 //! fewer reads than the input has. The read filters leave reads out by flag,
 //! mapping quality, name and length, and bases by quality. The plots of all
 //! reads go into the folder `plots`, and `report.html` shows them with the
-//! main numbers. `--emit mapdamage-2.2.3` writes the tables of mapDamage
-//! 2.2.3 too, into `compat/mapdamage`. The other formats follow in later
-//! milestones; an option that does not exist yet is an error, not ignored.
+//! main numbers. With `-r`, the reference bases next to the ends of the
+//! molecules are counted too, `--around` of them. `--emit mapdamage-2.2.3`
+//! writes the tables of mapDamage 2.2.3 too, into `compat/mapdamage`. The
+//! other formats follow in later milestones; an option that does not exist
+//! yet is an error, not ignored.
 
 use std::fs;
 use std::io::BufReader;
@@ -26,8 +28,8 @@ use damageprofiler_core::grouping::By;
 use damageprofiler_core::mapdamage;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
-    self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, Emit, FILES, PLOTS, PlotOptions, Profile,
-    ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason,
+    self, DEFAULT_AROUND, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, Emit, FILES, PLOTS, PlotOptions,
+    Profile, ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason, Window,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
@@ -56,6 +58,11 @@ pub struct Options {
     #[arg(long, value_name = "N", default_value_t = DEFAULT_WINDOW,
           value_parser = clap::value_parser!(u32).range(1..=10_000))]
     window: u32,
+
+    /// Number of reference bases to count next to each end of the molecule,
+    /// 0 for none. Needs --reference; 10 with it unless given
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(0..=1_000))]
+    around: Option<u32>,
 
     /// Count the reads per group as well as all together. One or more of
     /// reference, sample, library, read-group, separated by commas
@@ -177,9 +184,9 @@ pub struct Options {
 /// A layout of another tool that `--emit` writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Format {
-    /// misincorporation.txt, lgdistribution.txt, 5pCtoT_freq.txt and
-    /// 3pGtoA_freq.txt of mapDamage 2.2.3, in
-    /// compat/mapdamage/results_<input name>/
+    /// misincorporation.txt, dnacomp.txt (with --reference),
+    /// lgdistribution.txt, 5pCtoT_freq.txt and 3pGtoA_freq.txt of mapDamage
+    /// 2.2.3, in compat/mapdamage/results_<input name>/
     #[value(name = "mapdamage-2.2.3")]
     MapDamage,
 }
@@ -277,6 +284,26 @@ impl Options {
                 message,
             }
         })
+    }
+
+    /// How much of each end is counted; a usage error if reference bases are
+    /// asked for without a reference.
+    fn window(&self) -> Result<Window, Failure> {
+        let around = match (self.around, &self.reference) {
+            (Some(around), None) if around > 0 => {
+                return Err(Failure {
+                    code: crate::exit::USAGE,
+                    message: format!(
+                        "--around {around} needs --reference: the bases next to the reads are \
+                         taken from it"
+                    ),
+                });
+            }
+            (Some(around), _) => around,
+            (None, Some(_)) => DEFAULT_AROUND,
+            (None, None) => 0,
+        };
+        Ok(Window::new(self.window, around))
     }
 
     /// Which reads are counted.
@@ -455,6 +482,7 @@ type Done = (Profile, usize, Option<PathBuf>);
 fn run(options: &Options) -> Result<Done, Failure> {
     let plots = options.plots()?;
     let filter = options.filter()?;
+    let window = options.window()?;
     let input_name = options.input.to_string_lossy();
     let threads = Threads::new(options.threads as usize);
     let (mut input, threads) = input::open(&input_name, true, threads)?;
@@ -492,7 +520,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
     let counted = profile::count_selected(
         &mut input,
         provider,
-        options.window,
+        window,
         &options.by,
         &sampling,
         chosen.as_ref(),
@@ -611,7 +639,7 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
             + if options.no_plots { 0 } else { PLOTS.len() }
             + usize::from(!options.no_report)
             + if counted.mapdamage.is_some() {
-                mapdamage::FILES.len()
+                mapdamage::MapDamage::files(options.reference.is_some()).count()
             } else {
                 0
             },
@@ -619,9 +647,14 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
     );
     if counted.mapdamage.is_some() {
         eprintln!(
-            "  the tables of mapDamage {} in {}",
+            "  the tables of mapDamage {} in {}{}",
             mapdamage::VERSION,
-            options.mapdamage_folder().display()
+            options.mapdamage_folder().display(),
+            if options.reference.is_some() {
+                ""
+            } else {
+                ", without dnacomp.txt, which needs --reference"
+            }
         );
     }
     if let Some(index) = by_index {

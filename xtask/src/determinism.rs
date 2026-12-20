@@ -105,8 +105,13 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
             for command in [
                 &["profile"][..],
                 &["profile", "--emit", "mapdamage-2.2.3"],
+                &["profile", "--around", "25", "--by", "reference"],
                 &["legacy"],
             ] {
+                // Reference bases next to the reads need a reference.
+                if command.contains(&"--around") && reference.is_none() {
+                    continue;
+                }
                 let mut args = strings(command);
                 args.extend(strings(&["-i", &input]));
                 if let Some(reference) = reference {
@@ -147,12 +152,38 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
+/// A FASTA file for the sequences of the generated reads, of bases that do not
+/// depend on the reads: the reads have `MD` tags, so only the bases next to
+/// them and the bases of the sequences are taken from it.
+fn generated_reference() -> String {
+    let mut text = String::new();
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    for (name, length) in many_reads::REFERENCES {
+        text.push_str(&format!(">{name}\n"));
+        for at in 0..length {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            // Some lowercase and some N, as in a soft-masked reference.
+            let base = b"ACGTacgtN"[(state >> 33) as usize % 9];
+            text.push(char::from(base));
+            if at % 60 == 59 || at + 1 == length {
+                text.push('\n');
+            }
+        }
+    }
+    text
+}
+
 /// Generated reads, with the options that change what is counted and with
-/// several threads.
+/// several threads. The reads are in no order, so with the reference only the
+/// bases around each read are read from it, once a thread sees that.
 fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
     let file = work.join("many.sam");
     fs::write(&file, many_reads::sam(&many_reads::records(20_000)))?;
+    fs::write(work.join("many.fa"), generated_reference())?;
     let input = "target/determinism/many.sam";
+    let reference = "target/determinism/many.fa";
     let mut runs = Vec::new();
     for options in [
         &["profile"][..],
@@ -162,6 +193,28 @@ fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
         &["profile", "--by", "reference"],
         &["profile", "--emit", "mapdamage-2.2.3", "--threads", "4"],
         &["profile", "--emit", "mapdamage-2.2.3", "--min-baseq", "20"],
+        &["profile", "-r", reference],
+        &[
+            "profile",
+            "-r",
+            reference,
+            "--threads",
+            "4",
+            "--by",
+            "reference",
+        ],
+        &[
+            "profile",
+            "-r",
+            reference,
+            "--around",
+            "3",
+            "--emit",
+            "mapdamage-2.2.3",
+            "--threads",
+            "3",
+        ],
+        &["legacy", "-r", reference, "--threads", "4"],
         &[
             "profile",
             "--subsample",

@@ -6,7 +6,9 @@
 //! of two sets of rules: those of DamageProfiler 1.1 and those of the native
 //! mode.
 
-use std::sync::Arc;
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use crate::md::{MdError, MdFit, htsjdk_md, reference_from_md};
 use crate::record::{CigarKind, Record};
@@ -137,11 +139,27 @@ impl ReferenceCheck {
 /// Produces the [`AlignedReference`] of one record after the other.
 ///
 /// It keeps the reference sequence it used last, so records sorted by position
-/// cost one lookup per sequence, and reuses its buffers.
+/// cost one lookup per sequence, and reuses its buffers. Once a record lies
+/// on a sequence that comes before the one of the record before it in the
+/// header, the input is not sorted by position, and the native rules then
+/// read only the bases around each record from the reference instead of its
+/// whole sequence.
 pub struct ReferenceResolver<'a> {
     header: &'a Header,
     provider: Option<&'a dyn ReferenceProvider>,
     contig: Option<(u32, Arc<[u8]>)>,
+    /// The bases around the record at hand, for input not sorted by position:
+    /// the sequence, where on it they start, and the bases.
+    piece: Option<(u32, u64)>,
+    piece_bases: Vec<u8>,
+    /// Whether the bases at hand are in `piece_bases` rather than `contig`.
+    using_piece: bool,
+    /// The sequence of the record that was placed last.
+    last: Option<u32>,
+    unsorted: bool,
+    /// Flanking bases wanted on each side, by the native rules.
+    around: u32,
+    compositions: Option<&'a Compositions>,
     bases: Vec<u8>,
     md: Vec<u8>,
 }
@@ -162,9 +180,39 @@ impl<'a> ReferenceResolver<'a> {
             header,
             provider,
             contig: None,
+            piece: None,
+            piece_bases: Vec::new(),
+            using_piece: false,
+            last: None,
+            unsorted: false,
+            around: 0,
+            compositions: None,
             bases: Vec::new(),
             md: Vec::new(),
         }
+    }
+
+    /// Up to `around` bases on each side of every alignment, by the native
+    /// rules, in [`AlignedReference::left`] and [`AlignedReference::right`],
+    /// if there is a reference.
+    #[must_use]
+    pub const fn with_flanks(mut self, around: u32) -> Self {
+        self.around = around;
+        self
+    }
+
+    /// Counts the bases of every sequence that is read whole, by the native
+    /// rules, into `compositions`.
+    #[must_use]
+    pub const fn with_compositions(mut self, compositions: &'a Compositions) -> Self {
+        self.compositions = Some(compositions);
+        self
+    }
+
+    /// Whether a record was seen on a sequence before the one of the record
+    /// placed before it, so that the input is not sorted by position.
+    pub const fn is_unsorted(&self) -> bool {
+        self.unsorted
     }
 
     /// Makes the reference sequence that the record is aligned to the one at
@@ -188,7 +236,106 @@ impl<'a> ReferenceResolver<'a> {
             self.contig = None;
             self.contig = Some((id, provider.sequence(&info.name)?));
         }
+        self.using_piece = false;
         Ok(position)
+    }
+
+    /// The length of a sequence of the header in the reference.
+    fn length_of(&self, id: u32) -> Result<u64, ResolveError> {
+        let provider = self.provider.expect("only called with a provider");
+        let info = self
+            .header
+            .reference(Some(id))
+            .ok_or(ResolveError::Unplaced)?;
+        provider.length(&info.name).ok_or_else(|| {
+            ResolveError::Reference(ReferenceError::UnknownSequence(
+                String::from_utf8_lossy(&info.name).into_owned(),
+            ))
+        })
+    }
+
+    /// Makes the bases `start..end` of sequence `id` the ones at hand: the
+    /// whole sequence while the input looks sorted by position, otherwise
+    /// only those.
+    fn hold(&mut self, id: u32, start: u64, end: u64) -> Result<(), ResolveError> {
+        if matches!(&self.contig, Some((held, _)) if *held == id) {
+            self.using_piece = false;
+            return Ok(());
+        }
+        if let Some((held, from)) = self.piece
+            && held == id
+            && from <= start
+            && end <= from + self.piece_bases.len() as u64
+        {
+            self.using_piece = true;
+            return Ok(());
+        }
+        if self.last.is_some_and(|last| id < last) {
+            self.unsorted = true;
+        }
+        self.last = Some(id);
+        let provider = self.provider.expect("only called with a provider");
+        let name = &self
+            .header
+            .reference(Some(id))
+            .ok_or(ResolveError::Unplaced)?
+            .name;
+        if self.unsorted {
+            self.piece = None;
+            self.piece_bases.clear();
+            provider.region(name, start, end, &mut self.piece_bases)?;
+            self.piece = Some((id, start));
+            self.using_piece = true;
+        } else {
+            // Let go of the previous sequence before the next one is read.
+            self.contig = None;
+            let sequence = provider.sequence(name)?;
+            if let Some(compositions) = self.compositions {
+                compositions.count(id, &sequence);
+            }
+            self.contig = Some((id, sequence));
+            self.using_piece = false;
+        }
+        Ok(())
+    }
+
+    /// The bases at hand and where on their sequence they start.
+    fn held(&self) -> (&[u8], u64) {
+        held(
+            &self.contig,
+            self.piece,
+            &self.piece_bases,
+            self.using_piece,
+        )
+    }
+
+    /// Makes the flanking bases of a record the ones at hand and says where
+    /// they are in them, left and right, for a record whose bases came from
+    /// its `MD` tag. Nothing if the record is not placed or the reference does
+    /// not have its sequence.
+    fn flanks_of(&mut self, record: &Record) -> Result<Option<[Range<usize>; 2]>, ResolveError> {
+        let (Some(id), Some(position)) = (record.reference_id, record.position) else {
+            return Ok(None);
+        };
+        let length = match self.length_of(id) {
+            Ok(length) => length,
+            Err(
+                ResolveError::Unplaced
+                | ResolveError::Reference(ReferenceError::UnknownSequence(_)),
+            ) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        // An alignment past the end of the sequence gets what there is.
+        let start = position.min(length);
+        let end = (position + record.reference_span()).min(length);
+        let around = u64::from(self.around);
+        let (from, to) = (start.saturating_sub(around), (end + around).min(length));
+        self.hold(id, from, to)?;
+        let (_, offset) = self.held();
+        let at = |x: u64| (x - offset) as usize;
+        Ok(Some([at(from)..at(start), at(end)..at(to)]))
     }
 
     /// The pseudo-reference DamageProfiler 1.1 works with.
@@ -240,10 +387,15 @@ impl<'a> ReferenceResolver<'a> {
 
     /// The reference bases for the native mode.
     ///
-    /// * With a usable `MD` tag, the bases come from it. The bases next to the
-    ///   alignment are then unknown.
+    /// * With a usable `MD` tag, the bases come from it. The bases before and
+    ///   after the alignment, for the context of the bases at its edges, are
+    ///   then unknown.
     /// * Otherwise they are cut from the reference as stored, together with the
     ///   base before and the base after the alignment where there is one.
+    ///
+    /// Either way, with [`with_flanks`](Self::with_flanks) and a reference,
+    /// up to that many bases on each side of the alignment are cut from the
+    /// reference as `left` and `right`.
     ///
     /// Which of the two should win when both are available is settled with the
     /// context-aware counting of milestone M4; until then the tag wins, because
@@ -256,7 +408,23 @@ impl<'a> ReferenceResolver<'a> {
         let own = match &record.md {
             Some(md) => {
                 match reference_from_md(&record.cigar, &record.sequence, md, &mut self.bases) {
-                    Ok(fit) => return Ok((AlignedReference::new(&self.bases), Origin::Md(fit))),
+                    Ok(fit) => {
+                        let flanks = if self.around > 0 && self.provider.is_some() {
+                            self.flanks_of(record)?
+                        } else {
+                            None
+                        };
+                        let (held, _) = self.held();
+                        let (left, right) = flanks.map_or((&[][..], &[][..]), |[left, right]| {
+                            (&held[left], &held[right])
+                        });
+                        let reference = AlignedReference {
+                            left,
+                            right,
+                            ..AlignedReference::new(&self.bases)
+                        };
+                        return Ok((reference, Origin::Md(fit)));
+                    }
                     Err(error) => Some(error),
                 }
             }
@@ -265,37 +433,125 @@ impl<'a> ReferenceResolver<'a> {
         if self.provider.is_none() {
             return Err(own.map_or(ResolveError::NoMd, ResolveError::Md));
         }
-        let position = self.place(record)?;
-        let contig: &[u8] = match &self.contig {
-            Some((_, contig)) => contig,
-            None => unreachable!("a sequence was just put there"),
+        let (Some(id), Some(position)) = (record.reference_id, record.position) else {
+            return Err(ResolveError::Unplaced);
         };
-        let length = contig.len() as u64;
+        let length = self.length_of(id)?;
         let end = position + record.reference_span();
         if end > length {
             return Err(ResolveError::PastTheEnd { end, length });
         }
+        // One base on each side at least, for the context of the bases at
+        // the edges.
+        let around = u64::from(self.around);
+        let wing = around.max(1);
+        self.hold(id, position.saturating_sub(wing), (end + wing).min(length))?;
+        let (held, offset) = held(
+            &self.contig,
+            self.piece,
+            &self.piece_bases,
+            self.using_piece,
+        );
+        let at = |x: u64| (x - offset) as usize;
         self.bases.clear();
-        let mut at = position as usize;
+        let mut on = position;
         for op in &record.cigar {
-            let len = op.len as usize;
+            let len = u64::from(op.len);
             if op.kind == CigarKind::Skip {
-                at += len;
+                on += len;
             } else if op.kind.consumes_reference() {
-                self.bases.extend_from_slice(&contig[at..at + len]);
-                at += len;
+                self.bases.extend_from_slice(&held[at(on)..at(on + len)]);
+                on += len;
             }
         }
         let reference = AlignedReference {
             bases: &self.bases,
-            before: position.checked_sub(1).map(|i| contig[i as usize]),
-            after: contig.get(end as usize).copied(),
+            before: position.checked_sub(1).map(|i| held[at(i)]),
+            after: (end < length).then(|| held[at(end)]),
+            left: &held[at(position.saturating_sub(around))..at(position)],
+            right: &held[at(end)..at((end + around).min(length))],
         };
         Ok((
             reference,
             own.map_or(Origin::Reference, Origin::ReferenceAfterMd),
         ))
     }
+}
+
+/// [`ReferenceResolver::held`] of its fields, so that the others can be
+/// changed while the bases are borrowed.
+fn held<'b>(
+    contig: &'b Option<(u32, Arc<[u8]>)>,
+    piece: Option<(u32, u64)>,
+    piece_bases: &'b [u8],
+    using_piece: bool,
+) -> (&'b [u8], u64) {
+    if using_piece {
+        (piece_bases, piece.map_or(0, |(_, from)| from))
+    } else {
+        (contig.as_ref().map_or(&[][..], |(_, contig)| contig), 0)
+    }
+}
+
+/// The bases of the reference sequences that were read whole, counted once
+/// each, whichever thread read them.
+#[derive(Debug, Default)]
+pub struct Compositions(Vec<(AtomicBool, OnceLock<Composition>)>);
+
+/// How many bases of a sequence are `A`, `C`, `G`, `T` and something else,
+/// whatever their case.
+pub type Composition = [u64; 5];
+
+impl Compositions {
+    /// Room for the sequences of a header with `sequences` of them.
+    pub fn new(sequences: usize) -> Self {
+        Self(
+            (0..sequences)
+                .map(|_| (AtomicBool::new(false), OnceLock::new()))
+                .collect(),
+        )
+    }
+
+    /// Counts the bases of sequence `id`, unless another caller counts or
+    /// has counted them. A caller that finds them taken goes on at once and
+    /// does not wait for the count.
+    pub fn count(&self, id: u32, sequence: &[u8]) {
+        if let Some((taken, counted)) = self.0.get(id as usize)
+            && !taken.swap(true, Ordering::Relaxed)
+        {
+            let _ = counted.set(composition(sequence));
+        }
+    }
+
+    /// The bases of sequence `id`, if they have been counted. Ask once
+    /// every caller of [`count`](Self::count) has returned.
+    pub fn get(&self, id: u32) -> Option<Composition> {
+        self.0.get(id as usize)?.1.get().copied()
+    }
+}
+
+/// Counts the bases of a sequence: `A`, `C`, `G`, `T` in either case, and all
+/// others together.
+pub fn composition(sequence: &[u8]) -> Composition {
+    // Four tables, so that a run of one base does not wait for its own count.
+    let mut tables = [[0u64; 256]; 4];
+    let (chunks, rest) = sequence.as_chunks::<4>();
+    for chunk in chunks {
+        for (table, &base) in tables.iter_mut().zip(chunk) {
+            table[usize::from(base)] += 1;
+        }
+    }
+    for &base in rest {
+        tables[0][usize::from(base)] += 1;
+    }
+    let of = |base: u8| -> u64 {
+        tables
+            .iter()
+            .map(|table| table[usize::from(base)] + table[usize::from(base.to_ascii_lowercase())])
+            .sum()
+    };
+    let [a, c, g, t] = [of(b'A'), of(b'C'), of(b'G'), of(b'T')];
+    [a, c, g, t, sequence.len() as u64 - a - c - g - t]
 }
 
 #[cfg(test)]
@@ -581,7 +837,21 @@ mod tests {
         }
     }
 
-    struct Counting(MemoryReference, AtomicUsize);
+    /// Counts whole sequences and regions read.
+    struct Counting(MemoryReference, AtomicUsize, AtomicUsize);
+
+    impl Counting {
+        fn new(memory: MemoryReference) -> Self {
+            Self(memory, AtomicUsize::new(0), AtomicUsize::new(0))
+        }
+
+        fn reads(&self) -> (usize, usize) {
+            (
+                self.1.load(Ordering::Relaxed),
+                self.2.load(Ordering::Relaxed),
+            )
+        }
+    }
 
     impl ReferenceProvider for Counting {
         fn sequence(&self, name: &[u8]) -> Result<Arc<[u8]>, ReferenceError> {
@@ -592,23 +862,202 @@ mod tests {
         fn length(&self, name: &[u8]) -> Option<u64> {
             self.0.length(name)
         }
+
+        fn region(
+            &self,
+            name: &[u8],
+            start: u64,
+            end: u64,
+            out: &mut Vec<u8>,
+        ) -> Result<(), ReferenceError> {
+            self.2.fetch_add(1, Ordering::Relaxed);
+            self.0.region(name, start, end, out)
+        }
+    }
+
+    fn both() -> MemoryReference {
+        let mut memory = memory();
+        memory.insert(b"chr2", b"TTTTTTTT");
+        memory
+    }
+
+    fn on(id: u32) -> Record {
+        Record {
+            reference_id: Some(id),
+            ..record(0, "4M", "ACGT", None)
+        }
     }
 
     #[test]
     fn a_sequence_is_looked_up_once_for_consecutive_reads() {
         let header = header();
-        let mut memory = memory();
-        memory.insert(b"chr2", b"TTTTTTTT");
-        let counting = Counting(memory, AtomicUsize::new(0));
+        let counting = Counting::new(both());
         let mut resolver = ReferenceResolver::new(&header, Some(&counting));
-        let on = |id: u32| Record {
-            reference_id: Some(id),
-            ..record(0, "4M", "ACGT", None)
-        };
         for id in [0, 0, 0, 1, 1, 0] {
-            resolver.native(&on(id)).unwrap();
             resolver.htsjdk(&on(id)).unwrap();
         }
-        assert_eq!(counting.1.load(Ordering::Relaxed), 3);
+        assert_eq!(counting.reads(), (3, 0));
+
+        let counting = Counting::new(both());
+        let mut resolver = ReferenceResolver::new(&header, Some(&counting)).with_flanks(10);
+        for id in [0, 0, 0, 1, 1] {
+            resolver.native(&on(id)).unwrap();
+        }
+        assert_eq!(counting.reads(), (2, 0));
+        assert!(!resolver.is_unsorted());
+    }
+
+    /// Bases, neighbours and flanks as text.
+    fn flanked(reference: &AlignedReference<'_>) -> [String; 3] {
+        let text = |bases: &[u8]| String::from_utf8(bases.to_vec()).unwrap();
+        [
+            text(reference.left),
+            text(reference.bases),
+            text(reference.right),
+        ]
+    }
+
+    #[test]
+    fn flanks_come_from_the_reference_whatever_gave_the_bases() {
+        //                    0123456789012345
+        // const CHR1: &[u8] = b"ACGTacgtNRACGTAC";
+        let header = header();
+        let memory = memory();
+        let mut resolver = ReferenceResolver::new(&header, Some(&memory)).with_flanks(3);
+        for md in [None, Some("4")] {
+            let (reference, _) = resolver.native(&record(4, "4M", "ACGT", md)).unwrap();
+            let bases = if md.is_some() { "ACGT" } else { "acgt" };
+            assert_eq!(flanked(&reference), ["CGT", bases, "NRA"]);
+
+            // Cut short where the sequence begins or ends.
+            let (reference, _) = resolver
+                .native(&record(1, "2M", "CG", md.map(|_| "2")))
+                .unwrap();
+            assert_eq!(flanked(&reference)[0], "A");
+            let (reference, _) = resolver
+                .native(&record(14, "2M", "AC", md.map(|_| "2")))
+                .unwrap();
+            assert_eq!(flanked(&reference)[2], "");
+            assert_eq!(reference.left, b"CGT");
+
+            // A skipped region is part of the span.
+            let (reference, _) = resolver
+                .native(&record(0, "1M5N1M", "AA", md.map(|_| "1C0")))
+                .unwrap();
+            assert_eq!(reference.right, b"tNR");
+        }
+        // An alignment past the end of its sequence keeps its tag's bases and
+        // gets what flanks there are; without the tag it is refused.
+        let (reference, _) = resolver
+            .native(&record(14, "4M", "ACGT", Some("4")))
+            .unwrap();
+        assert_eq!(flanked(&reference), ["CGT", "ACGT", ""]);
+        // A sequence the reference does not have gives no flanks.
+        let read = Record {
+            reference_id: Some(1),
+            ..record(0, "4M", "ACGT", Some("4"))
+        };
+        let (reference, _) = resolver.native(&read).unwrap();
+        assert_eq!(flanked(&reference), ["", "ACGT", ""]);
+
+        // Without flanks asked for, or without a reference, there are none;
+        // the neighbours of bases from the reference stay.
+        let mut resolver = ReferenceResolver::new(&header, Some(&memory));
+        let (reference, _) = resolver.native(&record(4, "4M", "ACGT", None)).unwrap();
+        assert_eq!(flanked(&reference), ["", "acgt", ""]);
+        assert_eq!(
+            (reference.before, reference.after),
+            (Some(b'T'), Some(b'N'))
+        );
+        let (reference, _) = resolver
+            .native(&record(4, "4M", "ACGT", Some("4")))
+            .unwrap();
+        assert_eq!(flanked(&reference), ["", "ACGT", ""]);
+        let mut resolver = ReferenceResolver::new(&header, None).with_flanks(3);
+        let (reference, _) = resolver
+            .native(&record(4, "4M", "ACGT", Some("4")))
+            .unwrap();
+        assert_eq!(flanked(&reference), ["", "ACGT", ""]);
+    }
+
+    #[test]
+    fn input_not_sorted_by_position_is_read_by_region() {
+        let header = header();
+        let counting = Counting::new(both());
+        let mut resolver = ReferenceResolver::new(&header, Some(&counting)).with_flanks(2);
+        let mut sorted = ReferenceResolver::new(&header, Some(&counting)).with_flanks(2);
+        let reads = [
+            record(6, "3M", "ACG", None),
+            Record {
+                reference_id: Some(1),
+                ..record(2, "2M", "TT", Some("2"))
+            },
+            record(4, "3M", "ACG", None),
+            record(5, "3M", "ACG", Some("3")),
+            record(0, "2M", "AC", None),
+            Record {
+                reference_id: Some(1),
+                ..record(5, "3M", "TTT", None)
+            },
+        ];
+        for (index, read) in reads.iter().enumerate() {
+            let mine = resolver.native(read).map(|(reference, origin)| {
+                (
+                    flanked(&reference),
+                    reference.before,
+                    reference.after,
+                    origin,
+                )
+            });
+            let theirs = sorted.native(read).map(|(reference, origin)| {
+                (
+                    flanked(&reference),
+                    reference.before,
+                    reference.after,
+                    origin,
+                )
+            });
+            assert_eq!(mine.unwrap(), theirs.unwrap(), "read {index}");
+            // A fresh one for the next read sees it first, so it reads whole
+            // sequences.
+            sorted = ReferenceResolver::new(&header, Some(&counting)).with_flanks(2);
+            assert_eq!(resolver.is_unsorted(), index >= 2, "read {index}");
+        }
+        // chr1 and chr2 whole by the first resolver, then two regions of chr1
+        // and one of chr2 for the last three reads (the fourth lies within the
+        // bases read for the third); six whole sequences by the fresh ones.
+        assert_eq!(counting.reads(), (2 + 6, 3));
+    }
+
+    #[test]
+    fn the_bases_of_a_sequence_are_counted_once() {
+        assert_eq!(composition(CHR1), [4, 4, 3, 3, 2]);
+        assert_eq!(composition(b""), [0; 5]);
+        assert_eq!(composition(b"acgtnACGTN-"), [2, 2, 2, 2, 3]);
+
+        let header = header();
+        let counting = Counting::new(both());
+        let compositions = Compositions::new(2);
+        for _ in 0..2 {
+            let mut resolver =
+                ReferenceResolver::new(&header, Some(&counting)).with_compositions(&compositions);
+            for id in [0, 1] {
+                resolver.native(&on(id)).unwrap();
+            }
+        }
+        assert_eq!(compositions.get(0), Some([4, 4, 3, 3, 2]));
+        assert_eq!(compositions.get(1), Some([0, 0, 0, 8, 0]));
+        assert_eq!(compositions.get(2), None);
+        // Bases read by region are not counted.
+        let compositions = Compositions::new(2);
+        let mut resolver =
+            ReferenceResolver::new(&header, Some(&counting)).with_compositions(&compositions);
+        for id in [1, 0] {
+            resolver.native(&on(id)).unwrap();
+        }
+        assert_eq!(
+            (compositions.get(0), compositions.get(1).is_some()),
+            (None, true)
+        );
     }
 }
