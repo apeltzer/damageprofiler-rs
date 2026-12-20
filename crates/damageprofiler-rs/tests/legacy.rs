@@ -4,6 +4,9 @@
 //! a directory that holds its inputs under the names the Java tool saw. Where the
 //! Java tool wrote tables, the output tree has to be the same, file for file and
 //! byte for byte. Where it failed, the test says what this tool does instead.
+//!
+//! The recordings hold no plots, which this tool draws in its own way: they are
+//! kept apart from the tables here, and `tests/legacy_plots.rs` tests them.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -34,12 +37,33 @@ fn list(text: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The plot files, which the recordings do not hold, besides the summary of
+/// several species, `<input>_summary.pdf`.
+const PLOTS: [&str; 8] = [
+    "DamagePlot.pdf",
+    "DamagePlot_five_prime.svg",
+    "DamagePlot_three_prime.svg",
+    "Length_plot.pdf",
+    "Length_plot_combined_data.svg",
+    "Length_plot_forward_reverse_separated.svg",
+    "edit_distance.pdf",
+    "edit_distance.svg",
+];
+
 /// What a case ran and what came of it.
 struct Run {
     /// Standard error, exit code.
     output: Output,
-    /// Files below the output directory, by relative path.
+    /// Files below the output directory other than plots, by relative path.
     files: BTreeMap<String, Vec<u8>>,
+    /// The plots, by relative path.
+    plots: BTreeMap<String, Vec<u8>>,
+}
+
+/// Whether a path names a plot file.
+fn is_plot(name: &str) -> bool {
+    PLOTS.contains(&name.rsplit('/').next().unwrap_or(name))
+        || (!name.contains('/') && name.ends_with("_summary.pdf"))
 }
 
 /// All files below a directory, by path relative to it.
@@ -111,9 +135,13 @@ fn run_with(case: &str, work: &str, more: &[&str]) -> Run {
         .current_dir(&work)
         .output()
         .expect("the binary runs");
+    let (plots, files) = tree(&work.join("out"))
+        .into_iter()
+        .partition(|(name, _)| is_plot(name));
     Run {
         output,
-        files: tree(&work.join("out")),
+        files,
+        plots,
     }
 }
 
@@ -194,6 +222,29 @@ fn output_trees_equal_the_java_tools() {
                 assert!(equal, "{case}/{name} differs from the Java tool's file");
             }
         }
+        // The plots under the names and in the folders of the Java tool's
+        // run, with its summary of several species, `<input>_summary.pdf`.
+        let provenance: serde_json::Value = serde_json::from_slice(
+            &fs::read(
+                repository()
+                    .join("tests/golden/damageprofiler")
+                    .join(case)
+                    .join("provenance.json"),
+            )
+            .expect("a provenance file"),
+        )
+        .expect("JSON");
+        let mut expected: Vec<&str> = provenance["files_written"]
+            .as_array()
+            .expect("the files written")
+            .iter()
+            .map(|name| name.as_str().expect("a name"))
+            .filter(|name| name.ends_with(".svg") || name.ends_with(".pdf"))
+            .collect();
+        expected.sort_unstable();
+        assert!(!expected.is_empty(), "{case}: no plots recorded");
+        let found: Vec<&str> = run.plots.keys().map(String::as_str).collect();
+        assert_eq!(found, expected, "{case}: plots");
     }
 }
 
@@ -735,5 +786,7 @@ fn invoked_as_damageprofiler() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(tree(&work.join("out")), java("basic"));
+    let mut files = tree(&work.join("out"));
+    files.retain(|name, _| !is_plot(name));
+    assert_eq!(files, java("basic"));
 }

@@ -599,9 +599,29 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
         fs::read_to_string(work.logs.join(format!("{}.ours-threads.stderr", run.name)))
             .unwrap_or_default();
 
+    // The plots of both tools are drawn differently: they are compared by
+    // name only, and left out of the comparison of the files with the log.
+    let ignored = |name: &str| original.ignore.iter().any(|suffix| name.ends_with(suffix));
+    let plots = |files: &BTreeMap<String, Vec<u8>>| -> Vec<String> {
+        files
+            .keys()
+            .filter(|name| name.ends_with(".svg") || name.ends_with(".pdf"))
+            .cloned()
+            .collect()
+    };
     let mut original_files = golden::read_tree(&work.original.join(&run.name))?;
-    original_files.retain(|name, _| !original.ignore.iter().any(|suffix| name.ends_with(suffix)));
-    let our_files = golden::read_tree(&work.ours.join(&folder))?;
+    let all_ours = golden::read_tree(&work.ours.join(&folder))?;
+    // A folder that only this tool writes, as the run states (D-11), has
+    // plots that the original tool does not have either.
+    let (original_plots, mut our_plots) = (plots(&original_files), plots(&all_ours));
+    our_plots.retain(|name| {
+        !run.only_ours
+            .iter()
+            .any(|folder| name.starts_with(&format!("{folder}/")))
+    });
+    original_files.retain(|name, _| !ignored(name));
+    let mut our_files = all_ours.clone();
+    our_files.retain(|name, _| !ignored(name));
     let comparison = Comparison::of(&original_files, &our_files);
 
     let mut problems = Vec::new();
@@ -612,16 +632,21 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
         problems.push(format!("this tool ended with {our_code:?}"));
     }
     problems.extend(comparison.verdict(run));
+    if original_code == Some(0) && our_code == Some(0) && original_plots != our_plots {
+        problems.push(format!(
+            "the plot files have other names: {original_plots:?} and {our_plots:?}"
+        ));
+    }
     let threaded_files = golden::read_tree(&work.threaded.join(&folder))?;
     if threaded_code != our_code {
         problems.push(format!(
             "with {THREADS} threads this tool ended with {threaded_code:?}"
         ));
     }
-    if threaded_files != our_files {
+    if threaded_files != all_ours {
         problems.push(format!(
             "with {THREADS} threads this tool wrote other files: {}",
-            unequal(&our_files, &threaded_files).join(", ")
+            unequal(&all_ours, &threaded_files).join(", ")
         ));
     }
     if threaded_stderr != stderr {

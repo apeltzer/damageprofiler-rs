@@ -1,0 +1,5 @@
+tool = "java11"
+description = "The colours DamageProfiler 1.1 draws for values of its -color_* options: javafx.scene.paint.Color.web from the tool's jar, turned into a java.awt.Color as its LinePlot does, and its five default colours."
+inputs = ["../../../fixtures/java/Colours.java", "../../../fixtures/java/colours.txt"]
+args = ["-cp", "/usr/local/share/damageprofiler-1.1-2/DamageProfiler-1.1-java11.jar", "Colours.java", "colours.txt"]
+stdout_file = "colours.tsv"

@@ -30,6 +30,7 @@ use crate::counts::{End, Symbol};
 use crate::histogram::Histogram;
 use crate::java_format::{double_to_string, format_6f, plain_string};
 use crate::java_hash::{JavaHashMap, double_hash_code, integer_hash_code};
+use crate::plot::{self, Curve, DamagePlot, Drawing, Ends, Kind, Panel, Style};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
 use crate::reference::ReferenceProvider;
@@ -602,6 +603,271 @@ impl LegacyReport<'_> {
     }
 }
 
+/// The plot files of DamageProfiler 1.1, under its names.
+pub const PLOT_FILES: [&str; 8] = [
+    "DamagePlot.pdf",
+    "DamagePlot_five_prime.svg",
+    "DamagePlot_three_prime.svg",
+    "Length_plot.pdf",
+    "Length_plot_combined_data.svg",
+    "Length_plot_forward_reverse_separated.svg",
+    "edit_distance.pdf",
+    "edit_distance.svg",
+];
+
+/// The plot options of DamageProfiler 1.1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlotSettings {
+    /// `-title`; unless given, the input file name without its extension.
+    pub title: Option<String>,
+    /// `-yaxis_dp_max`: the top of the frequency axis, 0.4 unless given; 0
+    /// fits the axis to the frequencies.
+    pub top: f64,
+    /// The colours of `-color_c_t`, `-color_g_a`, `-color_insertions`,
+    /// `-color_deletions` and `-color_other`, and `-sslib`, which draws
+    /// `G>A` thin.
+    pub style: Style,
+}
+
+impl Default for PlotSettings {
+    fn default() -> Self {
+        Self {
+            title: None,
+            top: 0.4,
+            style: Style::DAMAGEPROFILER,
+        }
+    }
+}
+
+/// The title of the plots unless `-title` gives one: the file name of the
+/// input without its last extension, or `standard input` for `-`.
+pub fn default_title(input: &str) -> String {
+    if input == "-" {
+        return "standard input".to_owned();
+    }
+    let name = sample_name(input);
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+/// The plots of one set of output files, and their title.
+struct Figures {
+    title: String,
+    both_ends: Drawing,
+    five_prime: Drawing,
+    three_prime: Drawing,
+    combined: Drawing,
+    separated: Drawing,
+    distances: Drawing,
+}
+
+/// The name of the summary of several species: the file name of the input
+/// followed by `_summary.pdf`, as DamageProfiler 1.1 names it.
+pub fn summary_name(input: &str) -> String {
+    format!("{}_summary.pdf", sample_name(input))
+}
+
+/// One reference sequence of the summary of several species: its numbers
+/// for the overview, and its page.
+#[derive(Clone, Debug)]
+pub struct SummaryPage {
+    row: plot::summary::Row,
+    page: Drawing,
+}
+
+/// The summary of several species, `<input>_summary.pdf`: an overview of
+/// the reference sequences in the order of `pages`, then the page of each.
+pub fn summary_pdf(input: &str, pages: &[SummaryPage]) -> Vec<u8> {
+    let sample = sample_name(input);
+    let rows: Vec<plot::summary::Row> = pages.iter().map(|page| page.row.clone()).collect();
+    let overview = plot::summary::overview(sample, &rows);
+    let drawings: Vec<&Drawing> = overview
+        .iter()
+        .chain(pages.iter().map(|page| &page.page))
+        .collect();
+    plot::pdf(&format!("Summary of damage patterns, {sample}"), &drawings)
+}
+
+impl LegacyReport<'_> {
+    /// The eight plot files of [`PLOT_FILES`], in that order, for reads out
+    /// of `records` records and, with `-s` or `-sf`, on `species`.
+    ///
+    /// The curves are the numbers of `5p_freq_misincorporations.txt` and
+    /// `3p_freq_misincorporations.txt`, before they are rounded: `C>T`,
+    /// `G>A`, the other ten substitutions, and the columns `->ACGT` and
+    /// `ACGT>-` as insertions and deletions. The lengths are those of
+    /// `lgdistribution.txt`, the edit distances those of the reads.
+    pub fn plots(
+        &self,
+        settings: &PlotSettings,
+        records: u64,
+        species: Option<&str>,
+    ) -> Vec<(&'static str, Vec<u8>)> {
+        let figures = self.figures(settings, records, species);
+        let title = &figures.title;
+        vec![
+            (PLOT_FILES[0], plot::pdf(title, &[&figures.both_ends])),
+            (PLOT_FILES[1], figures.five_prime.svg().into_bytes()),
+            (PLOT_FILES[2], figures.three_prime.svg().into_bytes()),
+            (
+                PLOT_FILES[3],
+                plot::pdf(title, &[&figures.combined, &figures.separated]),
+            ),
+            (PLOT_FILES[4], figures.combined.svg().into_bytes()),
+            (PLOT_FILES[5], figures.separated.svg().into_bytes()),
+            (PLOT_FILES[6], plot::pdf(title, &[&figures.distances])),
+            (PLOT_FILES[7], figures.distances.svg().into_bytes()),
+        ]
+    }
+
+    /// The page of `species` in the summary of several species, with the
+    /// plots of its folder: the damage at the 5' end and at the 3' end, the
+    /// edit distances and the read lengths of both strands, and its numbers
+    /// for the overview.
+    pub fn summary_page(
+        &self,
+        settings: &PlotSettings,
+        records: u64,
+        species: &str,
+    ) -> SummaryPage {
+        let figures = self.figures(settings, records, Some(species));
+        let first = |end: End, from: Symbol, to: Symbol| {
+            (self.reference_both(end, 0, from) > 0).then(|| self.substitution(end, 0, from, to))
+        };
+        let row = plot::summary::Row {
+            name: species.to_owned(),
+            used: self.used_reads,
+            records,
+            c_to_t: first(End::Five, Symbol::C, Symbol::T),
+            g_to_a: first(End::Three, Symbol::G, Symbol::A),
+        };
+        let page = plot::summary::page(
+            &row,
+            &figures.five_prime,
+            &figures.three_prime,
+            &figures.distances,
+            &figures.combined,
+        );
+        SummaryPage { row, page }
+    }
+
+    /// The plots of [`LegacyReport::plots`].
+    fn figures(&self, settings: &PlotSettings, records: u64, species: Option<&str>) -> Figures {
+        let title = settings
+            .title
+            .clone()
+            .unwrap_or_else(|| default_title(self.input));
+        let used = plot::reads_text(self.used_reads);
+        let on = species
+            .map(|name| format!(" on {name}"))
+            .unwrap_or_default();
+        let subtitle = if records == 0 {
+            format!("{used}{on} used")
+        } else {
+            format!(
+                "{used}{on} used, {} % of {} records",
+                plot::percent(self.used_reads, records),
+                plot::grouped(records)
+            )
+        };
+
+        let positions = self.threshold.min(self.window());
+        let curves = |end: End| -> Vec<Curve> {
+            let values = |value: &dyn Fn(u32) -> f64| -> Vec<Option<f64>> {
+                (0..positions)
+                    .map(|position| Some(value(position)))
+                    .collect()
+            };
+            let mut curves: Vec<Curve> = FREQUENCY_COLUMNS
+                .into_iter()
+                .map(|(from, to)| Curve {
+                    name: format!("{}>{}", from.to_char(), to.to_char()),
+                    kind: match (from, to) {
+                        (Symbol::C, Symbol::T) => Kind::CToT,
+                        (Symbol::G, Symbol::A) => Kind::GToA,
+                        _ => Kind::Other,
+                    },
+                    values: values(&|position| self.substitution(end, position, from, to)),
+                })
+                .collect();
+            curves.push(Curve {
+                name: "insertions".to_owned(),
+                kind: Kind::Insertions,
+                values: values(&|position| self.indels(end, position).0),
+            });
+            curves.push(Curve {
+                name: "deletions".to_owned(),
+                kind: Kind::Deletions,
+                values: values(&|position| self.indels(end, position).1),
+            });
+            curves
+        };
+        let damage = |ends| DamagePlot {
+            title: title.clone(),
+            subtitle: subtitle.clone(),
+            positions: positions as usize,
+            top: (settings.top > 0.0).then_some(settings.top),
+            ends,
+            style: settings.style,
+            five_prime: curves(End::Five),
+            three_prime: curves(End::Three),
+        };
+
+        let strand =
+            |strand: Strand| -> Vec<(u32, u64)> { self.tally.lengths(strand).iter().collect() };
+        let mut both = std::collections::BTreeMap::new();
+        for (length, count) in strand(Strand::Forward)
+            .into_iter()
+            .chain(strand(Strand::Reverse))
+        {
+            *both.entry(length).or_insert(0) += count;
+        }
+        let lengths = |panels: Vec<Panel>| plot::Histogram {
+            title: title.clone(),
+            subtitle: Some(subtitle.clone()),
+            what: "Read lengths".to_owned(),
+            axis: "Read length".to_owned(),
+            panels,
+        };
+        let combined = lengths(vec![Panel {
+            name: None,
+            bins: both.into_iter().collect(),
+        }]);
+        let separated = lengths(vec![
+            Panel {
+                name: Some("+ strand".to_owned()),
+                bins: strand(Strand::Forward),
+            },
+            Panel {
+                name: Some("- strand".to_owned()),
+                bins: strand(Strand::Reverse),
+            },
+        ]);
+        let distances = plot::Histogram {
+            title: title.clone(),
+            subtitle: Some(subtitle.clone()),
+            what: "Edit distances".to_owned(),
+            axis: "Edit distance".to_owned(),
+            panels: vec![Panel {
+                name: None,
+                bins: self.tally.edit_distances.iter().collect(),
+            }],
+        };
+
+        Figures {
+            both_ends: damage(Ends::Both).drawing(),
+            five_prime: damage(Ends::Five).drawing(),
+            three_prime: damage(Ends::Three).drawing(),
+            combined: combined.drawing(),
+            separated: separated.drawing(),
+            distances: distances.drawing(),
+            title,
+        }
+    }
+}
+
 /// What was counted for one set of output files: all reads, or the reads on one
 /// reference sequence (`-s`, `-sf`).
 #[derive(Clone, Debug)]
@@ -627,6 +893,9 @@ pub struct LegacyCounts {
     /// The first skipped reads by name, at most [`EXAMPLES`]. All of them
     /// would be a list that grows with the input.
     pub skipped_examples: Vec<String>,
+    /// Records of the input, every one of them: the plots give the used
+    /// reads as a share of them, as the Java tool's do.
+    pub records: u64,
     /// Reference sequences the used reads are on.
     references: Placement,
 }
@@ -676,6 +945,7 @@ impl LegacyCounts {
             recomputed: 0,
             skipped: 0,
             skipped_examples: Vec::new(),
+            records: 0,
             references: Placement::Nowhere,
         }
     }
@@ -892,6 +1162,8 @@ struct LegacyCounter<'a> {
     /// The groups this thread has seen reads of. A group with few reads takes
     /// little room, and a thread none for a group it sees no read of.
     sums: Local<'a, Sums>,
+    /// Records this thread was given.
+    records: u64,
 }
 
 /// The entry of `group` in what a batch adds in order, made if there is none.
@@ -918,6 +1190,7 @@ impl Counter for LegacyCounter<'_> {
         record: &Record,
         ordered: &mut Vec<(u32, InOrder)>,
     ) -> Result<(), LegacyError> {
+        self.records += 1;
         if record.flags.is_unmapped() || (self.only_merged && !record.name.starts_with(b"M_")) {
             return Ok(());
         }
@@ -992,6 +1265,7 @@ pub struct LegacyGroups {
     next: u32,
     sums: Groups<Sums>,
     in_order: HashMap<u32, InOrder>,
+    records: u64,
 }
 
 impl Iterator for LegacyGroups {
@@ -999,6 +1273,7 @@ impl Iterator for LegacyGroups {
 
     fn next(&mut self) -> Option<LegacyCounts> {
         let mut group = LegacyCounts::new(self.names.next()?);
+        group.records = self.records;
         let index = self.next;
         self.next += 1;
         if let Some(sums) = self.sums.remove(&u64::from(index)) {
@@ -1086,6 +1361,7 @@ pub fn count_groups<S: RecordSource + ?Sized>(
             only_merged,
             selection: &selection,
             sums: shared.local(),
+            records: 0,
         },
         |batch: Vec<(u32, InOrder)>| {
             for (group, part) in batch {
@@ -1102,6 +1378,7 @@ pub fn count_groups<S: RecordSource + ?Sized>(
         Stop::Read(error) => LegacyError::Read(error),
         Stop::Count(error) => error,
     })?;
+    let records = counters.iter().map(|counter| counter.records).sum();
     let sums = shared.collect(counters.into_iter().map(|counter| counter.sums));
 
     let names: Vec<Option<String>> = match species {
@@ -1114,6 +1391,7 @@ pub fn count_groups<S: RecordSource + ?Sized>(
         next: 0,
         sums,
         in_order,
+        records,
     })
 }
 

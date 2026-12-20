@@ -9,8 +9,10 @@
 //! # Which reads are counted
 //!
 //! Unmapped, secondary, supplementary, QC-fail and duplicate reads are left
-//! out (PLAN.md, OP-08). Of the others, a read is skipped and reported when no
-//! reference bases can be found for it:
+//! out (PLAN.md, OP-08), unless a [`ReadFilter`] says otherwise; it can also
+//! leave reads out by mapping quality, name and length, and keep bases below
+//! a base quality out of the counts. Of the reads that pass, a read is
+//! skipped and reported when no reference bases can be found for it:
 //!
 //! * its `MD` tag contradicts its CIGAR or its sequence and no reference was
 //!   given (D-17);
@@ -64,10 +66,12 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::counts::{Counts, End, Symbol};
+use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
+use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pool::{self, Counter, Stop, Threads};
-use crate::record::{Flags, Record, Strand};
+use crate::record::{Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::resolve::{Origin, ReferenceResolver, ResolveError};
 use crate::sampling::{Sampling, Subsample};
@@ -76,17 +80,45 @@ use crate::source::{RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
 use crate::tally::{Accumulator, Tally};
-use crate::view::{AlignmentView, Context, NativeView, WalkError};
+use crate::view::{AlignedReference, AlignmentView, Context, EventSink, NativeView, WalkError};
 
 /// Positions counted from each end unless the caller says otherwise.
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.0.schema.json` of the repository. A key added
-/// raises the second number, anything else that changes the first.
-pub const FORMAT_VERSION: &str = "1.0";
+/// `schema/damageprofiler-rs-1.1.schema.json` of the repository. A key added
+/// raises the second number, anything else that changes the first. 1.1 added
+/// the settings and reasons of the read filters.
+pub const FORMAT_VERSION: &str = "1.1";
 
 pub use crate::grouping::ALL;
+
+mod report;
+mod summary;
+pub use report::{MOST_GROUPS_DRAWN, MOST_GROUPS_LISTED, REPORT};
+pub use summary::{SummaryError, SummaryFile};
+
+/// The plots of a profile, in the folder `plots` of the output and in the
+/// order they are written: the substitution frequencies at both ends, the
+/// read lengths and the edit distances of all counted reads.
+pub const PLOTS: [&str; 3] = ["damage.svg", "lengths.svg", "edit_distance.svg"];
+
+/// The positions from each end that the damage plot shows unless told
+/// otherwise, if the window has as many.
+pub const DEFAULT_PLOT_POSITIONS: u32 = 25;
+
+/// How the plots of a profile are drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct PlotOptions<'a> {
+    /// The title of every plot, such as the name of the input.
+    pub title: &'a str,
+    /// Positions from each end in the damage plot; no more than the window
+    /// are shown.
+    pub positions: u32,
+    /// The top of the frequency axis of the damage plot, the same for every
+    /// sample; chosen from the data if `None`.
+    pub top: Option<f64>,
+}
 
 /// The files of a profile, in the order they are written.
 pub const FILES: [&str; 7] = [
@@ -97,16 +129,6 @@ pub const FILES: [&str; 7] = [
     "lengths.tsv",
     "edit_distance.tsv",
     "composition.tsv",
-];
-
-/// The flags that keep a read out of the counts, with the names they have in
-/// the summary file. A read with several of them is counted under the first.
-pub const EXCLUDED_FLAGS: [(&str, u16); 5] = [
-    ("unmapped", Flags::UNMAPPED),
-    ("secondary", Flags::SECONDARY),
-    ("supplementary", Flags::SUPPLEMENTARY),
-    ("qc_fail", Flags::QC_FAIL),
-    ("duplicate", Flags::DUPLICATE),
 ];
 
 /// How many skipped reads are kept by name for the user to look at.
@@ -198,8 +220,11 @@ pub struct Profile {
     /// Records that were not looked at because they are not part of the
     /// random share that was asked for.
     pub not_sampled: u64,
-    /// Reads left out for a flag, in the order of [`EXCLUDED_FLAGS`].
-    pub filtered: [u64; 5],
+    /// Which reads and bases were counted.
+    pub filter: ReadFilter,
+    /// Reads left out by the filter, in the order of
+    /// [`filter::Reason::ALL`].
+    pub filtered: [u64; REASONS],
     /// Reads skipped for want of reference bases, in the order of
     /// [`SkipReason::ALL`].
     pub skipped: [u64; 3],
@@ -217,7 +242,8 @@ impl Profile {
             strata: Vec::new(),
             records: 0,
             not_sampled: 0,
-            filtered: [0; 5],
+            filter: ReadFilter::DEFAULT,
+            filtered: [0; REASONS],
             skipped: [0; 3],
             skipped_examples: Vec::new(),
             md_replaced: 0,
@@ -261,8 +287,32 @@ struct ProfileCounter<'a> {
     subsample: Option<Subsample>,
     /// The places whose reads are looked at, if not all of them.
     selection: Option<&'a Selection>,
+    /// Which reads and bases are counted.
+    filter: ReadFilter,
     /// Reads that this thread has counted.
     used: u64,
+}
+
+/// Walks a record into a sink, without the bases below `min_base_quality`.
+#[inline(always)]
+fn walk<S: EventSink>(
+    record: &Record,
+    aligned: &AlignedReference<'_>,
+    sink: &mut S,
+    min_base_quality: u8,
+) -> Result<(), WalkError> {
+    if min_base_quality == 0 {
+        NativeView.walk(record, aligned, sink)
+    } else {
+        NativeView.walk(
+            record,
+            aligned,
+            &mut Masked {
+                sink,
+                min_base_quality,
+            },
+        )
+    }
 }
 
 impl ProfileCounter<'_> {
@@ -318,17 +368,16 @@ impl Counter for ProfileCounter<'_> {
             return Ok(());
         }
         self.sums.records += 1;
-        for (index, (_, flag)) in EXCLUDED_FLAGS.iter().enumerate() {
-            if record.flags.has(*flag) {
-                self.sums.filtered[index] += 1;
-                return Ok(());
-            }
+        if let Some(reason) = self.filter.reason(record) {
+            self.sums.filtered[reason.index()] += 1;
+            return Ok(());
         }
+        let quality = self.filter.min_base_quality;
         let read = || record.to_string();
         match self.resolver.native(record) {
             Ok((aligned, origin)) => {
                 let walked = match &mut self.groups {
-                    None => NativeView.walk(record, &aligned, &mut self.sums.tally),
+                    None => walk(record, &aligned, &mut self.sums.tally, quality),
                     Some((stratifier, groups)) => {
                         let settings = &self.sums.tally;
                         groups.count(
@@ -340,13 +389,13 @@ impl Counter for ProfileCounter<'_> {
                             |stratum| {
                                 let walked = match stratum {
                                     Stratum::Small(tally) => {
-                                        NativeView.walk(record, &aligned, &mut **tally)
+                                        walk(record, &aligned, &mut **tally, quality)
                                     }
                                     Stratum::Mid(tally) => {
-                                        NativeView.walk(record, &aligned, &mut **tally)
+                                        walk(record, &aligned, &mut **tally, quality)
                                     }
                                     Stratum::Full(tally) => {
-                                        NativeView.walk(record, &aligned, &mut **tally)
+                                        walk(record, &aligned, &mut **tally, quality)
                                     }
                                 };
                                 stratum.settle();
@@ -428,7 +477,16 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
     sampling: &Sampling,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
-    count_selected(source, reference, window, by, sampling, None, threads)
+    count_selected(
+        source,
+        reference,
+        window,
+        by,
+        sampling,
+        None,
+        &ReadFilter::DEFAULT,
+        threads,
+    )
 }
 
 /// Counts the reads of `source` for the `profile` command.
@@ -437,9 +495,11 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
 /// `by`, the reads are also counted per group; the tally of all reads is then
 /// the sum of the groups. `selection` says which places the reads are taken
 /// from, if not from everywhere, and `sampling` which of those reads are
-/// counted, if not all of them. The result does not depend on `threads`
-/// ([`pool`]), nor on whether `source` hands out every record or only those
-/// that may be in the selection.
+/// looked at, if not all of them. `filter` leaves reads and bases out of
+/// those. The result does not depend on `threads` ([`pool`]), nor on whether
+/// `source` hands out every record or only those that may be in the
+/// selection.
+#[allow(clippy::too_many_arguments)]
 pub fn count_selected<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
@@ -447,10 +507,12 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     by: &By,
     sampling: &Sampling,
     selection: Option<&Selection>,
+    filter: &ReadFilter,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
     let mut profile = Profile::new(window);
+    profile.filter = *filter;
     let mut examples = Vec::new();
     let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
     let shared = Shared::new(threads);
@@ -466,6 +528,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
                 .map(|stratifier| (stratifier, shared.local())),
             subsample: sampling.subsample,
             selection,
+            filter: *filter,
             used: 0,
         },
         |batch: Vec<String>| {
@@ -576,6 +639,91 @@ fn frequency(
     let covered = covered(counts, end, position, reference);
     // Counts stay far below 2^53, so both conversions are exact.
     (covered > 0).then(|| pair(counts, end, position, reference, read) as f64 / covered as f64)
+}
+
+/// The title of the plots and the report unless one is given: the file name
+/// of the input as it was named, or `standard input` for `-`.
+pub fn default_title(input: &str) -> String {
+    if input == "-" {
+        return "standard input".to_owned();
+    }
+    Path::new(input).file_name().map_or_else(
+        || input.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The [`PLOTS`] of the reads of one tally, with their names, as SVG
+/// documents.
+fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 3] {
+    let [damage, lengths, distances] = drawings(tally, options.title, options);
+    [
+        (PLOTS[0], damage.svg()),
+        (PLOTS[1], lengths.svg()),
+        (PLOTS[2], distances.svg()),
+    ]
+}
+
+/// The three plots of the reads of one tally, under `title`: the damage at
+/// both ends, the lengths and the edit distances, in the order of [`PLOTS`].
+fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
+    let counts = &tally.counts;
+    let positions = options.positions.min(counts.window());
+    let curves = |end: End| -> Vec<Curve> {
+        substitutions()
+            .map(|(reference, read)| Curve {
+                name: format!("{}>{}", reference.to_char(), read.to_char()),
+                kind: match (reference, read) {
+                    (Symbol::C, Symbol::T) => Kind::CToT,
+                    (Symbol::G, Symbol::A) => Kind::GToA,
+                    _ => Kind::Other,
+                },
+                values: (0..positions)
+                    .map(|position| frequency(counts, end, position, reference, read))
+                    .collect(),
+            })
+            .collect()
+    };
+    let damage = DamagePlot {
+        title: title.to_owned(),
+        subtitle: format!(
+            "{}; substitution frequency by position from each end of the molecule",
+            reads_text(tally.reads)
+        ),
+        positions: positions as usize,
+        top: options.top,
+        ends: Ends::Both,
+        style: Style::NATIVE,
+        five_prime: curves(End::Five),
+        three_prime: curves(End::Three),
+    };
+    let mut lengths = std::collections::BTreeMap::new();
+    for (strand, _) in STRANDS {
+        for (length, count) in tally.lengths(strand).iter() {
+            *lengths.entry(length).or_insert(0) += count;
+        }
+    }
+    let lengths = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Molecule lengths".to_owned(),
+        axis: "Length, clipped bases included".to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: lengths.into_iter().collect(),
+        }],
+    };
+    let distances = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Edit distances".to_owned(),
+        axis: "Edit distance: mismatches, inserted and deleted bases".to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: tally.edit_distances.iter().collect(),
+        }],
+    };
+    [damage.drawing(), lengths.drawing(), distances.drawing()]
 }
 
 /// The contexts that a reference symbol is counted in, with their names.
@@ -910,7 +1058,11 @@ impl ProfileReport<'_> {
                 .collect();
             Value::Object(map)
         };
-        let flag_names: Vec<&str> = EXCLUDED_FLAGS.iter().map(|(name, _)| *name).collect();
+        let reason_names: Vec<&str> = filter::Reason::ALL
+            .iter()
+            .map(|reason| reason.name())
+            .collect();
+        let filter = &profile.filter;
         let skip_names: Vec<&str> = SkipReason::ALL.iter().map(|reason| reason.name()).collect();
         let by: Vec<&str> = profile.by.keys().iter().map(|key| key.column()).collect();
 
@@ -924,7 +1076,13 @@ impl ProfileReport<'_> {
                 "command": "profile",
                 "positions": "native",
                 "window": self.window(),
-                "excluded_flags": flag_names,
+                "excluded_flags": filter::flag_names(filter.excluded_flags),
+                "required_flags": filter::flag_names(filter.required_flags),
+                "min_mapping_quality": filter.min_mapping_quality,
+                "only_merged": filter.only_merged,
+                "min_length": filter.min_length,
+                "max_length": filter.max_length,
+                "min_base_quality": filter.min_base_quality,
                 "by": by,
                 "min_reads_per_stratum": self.min_reads_per_stratum,
                 "subsample": self.sampling.subsample.map(|subsample| subsample.fraction()),
@@ -948,7 +1106,7 @@ impl ProfileReport<'_> {
                 "stopped_at_max_reads": self.stopped_at_max_reads(),
                 "not_sampled": profile.not_sampled,
                 "used": profile.used(),
-                "filtered": named(&flag_names, &profile.filtered),
+                "filtered": named(&reason_names, &profile.filtered),
                 "skipped": named(&skip_names, &profile.skipped),
                 "md_replaced_by_reference": profile.md_replaced,
             },
@@ -1041,6 +1199,12 @@ impl ProfileReport<'_> {
         self.write(name, &mut bytes)?
             .expect("writing to memory does not fail");
         Some(String::from_utf8(bytes).expect("the writers write text"))
+    }
+
+    /// The [`PLOTS`] of all counted reads, with their names, as SVG
+    /// documents.
+    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
+        plot_files(&self.profile.tally, options)
     }
 
     /// `damageprofiler-rs.json` as text.

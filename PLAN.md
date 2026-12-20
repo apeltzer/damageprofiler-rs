@@ -143,7 +143,7 @@ DamageProfiler 0.4.9 is a benchmark competitor only, not a compatibility target 
 | Integer count tables | Byte-identical |
 | Frequency tables and JSON numbers | Byte-identical, which requires reproducing Java's `Double.toString`, `%.6f` rounding and `BigDecimal.toPlainString`. Any value that cannot be matched is listed in the validation report and must be within one unit in the last printed digit. |
 | `dmgprof.json` | Same keys and values. Byte-identity is the aim; Java's hash-map key order for the length tables may limit it to semantic equality. |
-| Log file, plots, PDFs | Excluded. Same file names; content checked by a smoke test only. |
+| Log file, plots, PDFs | Excluded from the byte comparison. Plot files have the same names, compared in the differential runs; what they show is tested against the tables of the same run. No log file. |
 | PMD scores | Equal at the three decimals written to the `DS` tag. Rounding ties caused by `pow` and `ln` differences are counted and reported. |
 | Rescaled BAM | Identical sequence, quality strings and `MR` tags given the same correction table. |
 | MCMC posterior summaries | Posterior means within Monte Carlo error of the mean over repeated mapDamage runs. mapDamage is unseeded, so a single run is not a fixed reference. |
@@ -186,20 +186,22 @@ Options specific to `profile`:
 | Group | Options |
 | --- | --- |
 | Counting | `--window` (positions per end), `--around` (flanking reference bases), `--by reference,sample,library,read-group`, `--min-reads-per-stratum` |
-| Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--plot-positions`, `--ymax`, `--title` |
+| Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--no-report`, `--plot-positions`, `--ymax`, `--title` |
 
 `legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` reads its arguments itself. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
 
 As built in M1-07:
 
 - `-t` takes 1 to 100 and `-l` only 100, the values with which the Java tool finishes (D-04).
-- `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist (M3).
+- `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist (M3). Changed with M3-03, below.
 - `-sf` wins over `-s`; the lines of the file are trimmed and empty lines left out; a name is matched against the whole reference name; each name gets `<o>/<name>/`. A name must be a plain relative path, since it becomes a directory.
 - `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
 - Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
 - `--threads <N>` is accepted as a second option that the Java tool does not have, next to `--compat` (M2-01).
-- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
+- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files and, from M3-03, the eight plot files, and from M3-06 the summary of several species: no `DamageProfiler.log`.
 - `--compat fixed` (OP-02, built in M1-08) corrects the defects of the Java tool's writers and nothing else: D-01, D-02, D-03 and D-19. What is counted stays as the Java tool counts it, so the seven other files are identical. `dmgprof.json` keeps its metadata, `tool_name` DamageProfiler and `version` 1.1, so that the layout is exactly the Java tool's; whether a corrected file should say so in its metadata is open.
+- Added with M3-03 ([decision record](docs/decisions/0011-legacy-plots.md)): the eight plot files of DamageProfiler 1.1 under its names, three PDF and five SVG, in every folder that gets tables. They show the numbers of the tables of the same run, drawn in the style of `profile`'s plots, with every 3' curve the right way round (D-13) and the edit distances of the reads where `editDistance.txt` has zeros (D-01). `-title` sets the title (the input's file name without extension unless given), `-yaxis_dp_max` the top of the frequency axis (0.4 unless given, 0 fits it to the data), `-sslib` draws `G>A` thin, and the five colour options take hexadecimal codes and the colour names of CSS; other colour forms and a `-yaxis_dp_max` below 0 are errors with exit code 1. The PDF writer is own code. The summary PDF of several species follows with M3-06.
+- Added with M3-06 ([decision record](docs/decisions/0014-legacy-summary.md)): with `-s` or `-sf` and more than one name, `<input>_summary.pdf` beside the folders, under the Java tool's name and in the same cases. It begins with an overview table of the names in the order of the list: reads used, their share of all records, `C>T` at the first base of the 5' end and `G>A` at the last base of the 3' end. Then each name has a page with the plots of its folder: 5' and 3' damage, edit distances and lengths. Pages are 1440 by 920 points. A name without reads gets a page with its own empty plots, and a name given twice gets one page.
 
 `profile` as built in M1-08:
 
@@ -209,9 +211,19 @@ As built in M1-07:
 - Added with M2-04 ([decision record](docs/decisions/0004-sampling.md)): `--subsample FRACTION` with `--seed` (0 unless given), and `--max-reads N`. A record belongs to the share if SipHash-2-4 of its read name under the seed is below the fraction, so the choice depends on nothing but name and seed: not on threads, order, format or platform, and the reads of a pair go together. Records outside the share are not decoded. `--max-reads` counts the first `N` reads of the input and reads no further; it is a cap, not a random choice of `N` reads as `mapDamage -n N` makes one, which would need `N` reads in memory or a second pass. `legacy` has neither option: it has the command line of the Java tool.
 - Added with M2-06 ([decision record](docs/decisions/0006-places.md)): `--references NAME,...`, `--references-file FILE` and `--regions BED`, and `--no-index`. A read is chosen by where it is aligned, as `samtools view -L` chooses: its alignment and a region share a position, deleted and skipped positions among them, and a read without an alignment is at its one position. Reads elsewhere are in no number of the output, so the files do not depend on how the reads were found. An index next to a BAM or CRAM file (`.csi`, `.bai`, `.crai`) has only the parts of the file read that it names; the files are the same with it and without it. `legacy` has none of these options: it has the command line of the Java tool.
 - Changed with M3-01 ([decision record](docs/decisions/0009-summary-file.md)): `damageprofiler-rs.json` has format version 1.0 and holds, for all reads and each group, the numbers of `counts.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`, so that `report` and `fit` can read it alone. The JSON Schema `schema/damageprofiler-rs-1.0.schema.json` describes it and refuses every key it does not describe; a key added raises the second number of the version, anything else the first.
+- Added with M3-02 ([decision record](docs/decisions/0010-plots.md)): `plots/damage.svg`, `plots/lengths.svg` and `plots/edit_distance.svg`, of all reads, and the options `--no-plots`, `--plot-positions` (25, or the window if it is smaller), `--ymax` and `--title` (the input's file name unless given). The damage plot shows both ends side by side on one scale, the 3' end mirrored, `C>T` red and `G>A` blue as in DamageProfiler 1.1, the other substitutions grey; insertions and deletions are not drawn. The frequency axis fits the data unless `--ymax` is given. The groups of `--by` are not plotted; the report of M3-04 shows them.
+- Added with M3-04 ([decision record](docs/decisions/0012-report.md)): `report.html`, one file that loads nothing, with the reads used, the `C>T` and `G>A` frequencies at the first base of each end, the median and mean length and the three plots of all reads; with `--by`, a table of the groups that can be sorted and filtered, and the same numbers and plots of each group, shown in place of those of all reads by a short script and named in the address as `#view-N`. The plots of the 100 groups with the most reads are part of the page, and the 1,000 with the most reads are listed; `strata.tsv` lists all. The plot options draw the report's plots too; `--no-report` leaves the report out, and `--no-plots` with a plot option is an error only together with `--no-report`.
+- Added with M4-01 ([decision record](docs/decisions/0016-read-filters.md)): the read filters of the table above, for `profile`; `legacy` keeps the options of the Java tool. `--exclude-flags` and `--require-flags` take a number or names as samtools does, and `--exclude-flags` replaces the default of OP-08; unmapped reads are always left out. `--min-mapq` keeps reads without a mapping quality (255), `--only-merged` keeps the names `M_` and `MT_` of AdapterRemoval, and `--min-length`/`--max-length` act on the molecule length. `--min-baseq` takes a read base of a lower quality and the reference base under it out of the counts, as mapDamage does, and leaves out reads without qualities. A read left out is counted under the first reason that applies. A filter no read can pass is a usage error. The summary file has format 1.1 with the settings and the reasons; `report` reads 1.0 and 1.1.
 - A substitution frequency is the count of the pair divided by the number of times the reference base was under an `A`, `C`, `G` or `T` of the read, both strands together. Reads showing `N` or a deletion there are not in the denominator.
-- Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
+- Reads are left out by flag as OP-08 says, unless `--exclude-flags` says otherwise (M4-01). A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
 - When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
+
+`report` as built in M3-05 ([decision record](docs/decisions/0013-report-command.md)):
+
+- `-i FILE`, the summary file of a run of `profile` (`-` for standard input), `-o DIR`, and the options of the plots of `profile`: `--no-plots`, `--no-report`, `--plot-positions`, `--ymax` and `--title`. With the options of the run, the plots and `report.html` are the files `profile` wrote, byte for byte; with others, the files `profile` would have written with them. The title is the file name of the run's input unless given.
+- A file of format 1.x is read, with keys that 1.0 does not have passed over. Changed with M4-01: keys that 1.1 does not have; a file of 1.0 is drawn as a run with the default filters. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, with the place of the value in the message; nothing is written then.
+- The counters are rebuilt from `counts`, `lengths` and `edit_distance`. The groups stay text until they are drawn, so a file takes about its own size in memory.
+- A file written by another version of the program is drawn; the page names both versions.
 
 ### Exit codes
 
@@ -220,7 +232,7 @@ As built in M1-07:
 | 0 | Success, including valid input with zero usable reads |
 | 1 | Usage error |
 | 2 | Input error: missing or unreadable file, malformed record, reference mismatch |
-| 3 | Unsupported feature requested. This includes a CRAM file of a version other than 3.0 and 3.1 |
+| 3 | Unsupported feature requested. This includes a CRAM file of a version other than 3.0 and 3.1, and a summary file of a format other than 1.x |
 
 ### Output layout
 
@@ -349,7 +361,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
 | Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
 | Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC. Subsampling does not use a stream (M2-04): a stream gives a read the number of its place in the input, and the place changes with the order of the file and with what is read of it. It hashes the read name with SipHash-2-4, in own code checked against the published values |
-| Plots | Own SVG writer or `plotters`; `svg2pdf` for PDF | Pure Rust, no R or Java. Decided in M3-02 |
+| Plots | Own SVG and PDF writers | Pure Rust, no R or Java. Decided in M3-02 ([decision record](docs/decisions/0010-plots.md)): own code writes every number of the files, so a plot is the same file on every platform, and adds no crate; `plotters` was not tried. The PDF files of M3-03 are written by own code too, with the standard font Helvetica, instead of with `svg2pdf`, whose text layout would depend on the fonts of the machine ([decision record](docs/decisions/0011-legacy-plots.md)) |
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
 | Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
 | Supply chain | `cargo-deny` | Licence and advisory checks |
@@ -525,16 +537,16 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 ### M3: plots, report, JSON
 
 - [x] M3-01 Versioned native JSON with a published JSON Schema
-- [ ] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
-- [ ] M3-03 Legacy plot files under the Java file names, including PDF
-- [ ] M3-04 Self-contained HTML report with a stratum browser
-- [ ] M3-05 `report` command
-- [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
-- [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
+- [x] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
+- [x] M3-03 Legacy plot files under the Java file names, including PDF
+- [x] M3-04 Self-contained HTML report with a stratum browser
+- [x] M3-05 `report` command
+- [x] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
+- [x] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
 
 ### M4: mapDamage2 and PMDtools counting features
 
-- [ ] M4-01 Read filters: flags, MAPQ, base-quality masking, length
+- [x] M4-01 Read filters: flags, MAPQ, base-quality masking, length
 - [ ] M4-02 mapDamage position convention; `misincorporation.txt`, `lgdistribution.txt` and the two freq files in 2.2.3 format; differential tests
 - [ ] M4-03 `dnacomp.txt` with reference flanks; genome composition
 - [ ] M4-04 Library type and UDG treatment that change the counting
@@ -608,7 +620,7 @@ The plan was approved on 2026-12-18 with every recommendation below adopted as t
 | OP-13 | **Datasets.** Which public datasets fill the matrix in section 10, and where large files are stored. | Decided 2026-12-18: cover every row of the matrix; reuse the five samples of the paper's Table S1 so the benchmarks relate to the published ones; one dataset per library type; nf-core/test-datasets for CI-sized files. Nothing is stored by this project: files are downloaded from ENA and the other original sources and verified by checksum. The result is [data/datasets.toml](data/datasets.toml). Still without a dataset: a single-stranded library (M7-03). | M0-07, M0-09 |
 | OP-14 | **Benchmark machine and orchestration.** | Decided 2026-12-18: the only machine available is the development machine, an Apple M3 Max running macOS. All benchmarks run there, natively; section 11 holds the consequences. A manifest-driven script, not a workflow manager, so the commands in the report are the commands that ran. | M7 |
 | OP-15 | **Release cadence.** Is 0.1 the drop-in, with 1.0 only after the benchmark? | Yes, as listed in section 13. | all |
-| OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. | M3-07, M8-01 |
+| OP-16 | **Documentation tooling and MultiQC.** mdBook or MkDocs Material; extend MultiQC's damageprofiler module for the native JSON or add a new module. | MkDocs Material on GitHub Pages. Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs. As built with M3-07 ([decision record](docs/decisions/0015-multiqc.md)): the change to MultiQC's DamageProfiler module, which reads the numbers of all reads from `damageprofiler-rs.json`, is in `contrib/multiqc/damageprofiler-rs.patch`, tested against MultiQC main, and is to be submitted after the first release. `legacy` output needs no change. | M3-07, M8-01 |
 | OP-17 | **Tracking.** Keep the checkboxes here, or mirror milestones and issues to GitHub. | Mirror to GitHub after approval; this file stays the source for scope and decisions. | M0-01 |
 | OP-18 | **Toolchain on this machine.** Rust is not installed; reference tools need Docker images. | Install Rust with rustup; pull the pinned images when M0-05 starts. | M0-03 |
 | OP-19 | **Governance and outreach.** Who is named as maintainer, and whether to inform the DamageProfiler, mapDamage and pmdshodh authors before the first release. | Decided 2026-12-18: the repository owner is the only maintainer. Nobody is contacted before a release. Every tool, method and dataset used is credited in `CREDITS.md`, and that file is updated in the same change that starts using one. | M0-02 |

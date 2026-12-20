@@ -4,21 +4,68 @@
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] \
     [--by reference,library] [--min-reads-per-stratum 1] \
     [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
-    [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1]
+    [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
+    [--exclude-flags 0xf04] [--require-flags FLAGS] [--min-mapq 0] [--only-merged] \
+    [--min-length N] [--max-length N] [--min-baseq 0] \
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report]
 ```
 
-writes seven files into the output directory. This page says what is in them.
+writes seven files and `report.html` into the output directory and three plots into `plots/` below it. This page says what is in them.
 
-The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.0, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.1, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
 ## Which reads are counted
 
-- Unmapped, secondary, supplementary, QC-fail and duplicate reads are left out.
+- Unmapped, secondary, supplementary, QC-fail and duplicate reads are left out, unless `--exclude-flags` says otherwise. More filters [below](#filters).
 - A read whose `MD` tag does not fit its CIGAR or sequence is counted with bases from the reference if `-r` was given. Without `-r` it is skipped.
 - A read without usable `MD` tag that runs past the end of its reference sequence, or that is not placed on one, is skipped.
 - A read without any `MD` tag when `-r` was not given ends the run with an error.
 
 Skipped reads are counted in the summary file by reason, and the first ten are named on standard error.
+
+## Filters
+
+Seven options leave reads out, or single bases. They come after `--references`, `--regions` and `--subsample`: a read that one of those leaves out is not looked at. Every read a filter leaves out is counted in `reads.filtered` of the summary file under the first reason in this table that applies to it, and the counts are also on standard error and in the report.
+
+| Option | Leaves out | Reason in `reads.filtered` |
+| --- | --- | --- |
+| `--exclude-flags FLAGS` | Reads with any of the flags. Unless given: `unmapped,secondary,supplementary,qc_fail,duplicate`, which is `0xf04` | The read's first flag in the order of the flags below |
+| `--require-flags FLAGS` | Reads without all of the flags | `without_required_flags` |
+| `--min-mapq Q` | Reads whose mapping quality is below `Q`. A read whose mapping quality is not available, 255, is kept, as by `samtools view -q` | `mapping_quality` |
+| `--only-merged` | Reads that were not merged from a pair: those whose names begin with neither `M_` nor `MT_`, the prefixes that AdapterRemoval 2 gives merged reads and merged reads trimmed afterwards | `not_merged` |
+| `--min-length N`, `--max-length N` | Molecules shorter or longer than `N`, by the length of `lengths.tsv`: clipped bases included | `length` |
+| `--min-baseq Q` | Read bases below quality `Q` ([below](#base-qualities)), and reads without base qualities | `no_base_qualities` |
+
+**Flags** are given as samtools takes them: a number, decimal (`3844`) or hexadecimal (`0xf04`), or names separated by commas, those of the summary file or those of samtools, in any case (`secondary,DUP`).
+
+| Bit | Name | samtools |
+| --- | --- | --- |
+| `0x4` | `unmapped` | `UNMAP` |
+| `0x100` | `secondary` | `SECONDARY` |
+| `0x800` | `supplementary` | `SUPPLEMENTARY` |
+| `0x200` | `qc_fail` | `QCFAIL` |
+| `0x400` | `duplicate` | `DUP` |
+| `0x1` | `paired` | `PAIRED` |
+| `0x2` | `proper_pair` | `PROPER_PAIR` |
+| `0x8` | `mate_unmapped` | `MUNMAP` |
+| `0x10` | `reverse` | `REVERSE` |
+| `0x20` | `mate_reverse` | `MREVERSE` |
+| `0x40` | `first` | `READ1` |
+| `0x80` | `last` | `READ2` |
+
+`--exclude-flags` replaces the five of the default, as `samtools view -F` does: `--exclude-flags 0x4` counts duplicates, secondary and supplementary alignments too. Unmapped reads have no alignment to count and are left out whatever the set, which is why `--exclude-flags ""` leaves out only those. A decimal number with a leading zero, which samtools would read as octal, is refused, and so is a bit above `0x800`.
+
+A filter that no read can pass is a usage error, exit code 1, before anything is read: `--require-flags unmapped`; a flag both required and left out, such as `--require-flags secondary` with the default of `--exclude-flags`; and `--min-length` above `--max-length`.
+
+### Base qualities
+
+With `--min-baseq Q`, a read base of a quality below `Q` is not counted, and neither is the reference base it is aligned to. The pair is in neither `counts.tsv` nor `frequencies.tsv`, and the read base is not in `composition.tsv`. mapDamage 2 treats bases below its `--min-basequal` in the same way. An inserted base is a read base like any other; a deleted base has no quality and is counted as before.
+
+The read is still counted, with its other bases, its length and its edit distance, and the positions of its bases stay what they were. A read without base qualities (`*`) cannot be checked, so with `--min-baseq` it is left out, where mapDamage would count all its bases and warn. `Q` is at most 93, the highest quality that SAM can hold; 0 counts every base, as without the option.
+
+### With the other options
+
+`--max-reads N` stops after `N` reads that passed the filters, and `--by` groups the reads that passed. The output does not depend on `--threads`. On a BAM file of 2.9 million records on one chromosome, one thread took as long as before filters existed, and 3 % longer with `--min-mapq 25 --min-length 30 --min-baseq 20`.
 
 ## Positions
 
@@ -225,12 +272,12 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
 | `input`, `reference` | The files as they were named on the command line; `reference` is `null` without `-r` |
-| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags`, `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
+| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags` and `required_flags` (lists of the names of the [flags](#filters), `unmapped` always among the excluded), `min_mapping_quality` and `min_base_quality` (0 unless given), `only_merged`, `min_length` and `max_length` (`null` unless given), `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
 | `reads.records` | Records of the input: all of them, unless the run stopped at `--max-reads`. With `--references` or `--regions`, the records at the chosen places |
 | `reads.stopped_at_max_reads` | `true` if the run stopped because `--max-reads` reads were counted, `false` otherwise |
 | `reads.not_sampled` | Records outside the share of `--subsample`; 0 without it |
 | `reads.used` | Reads that were counted |
-| `reads.filtered` | Reads left out, by flag. A read with several of the flags is counted under the first of `unmapped`, `secondary`, `supplementary`, `qc_fail`, `duplicate` |
+| `reads.filtered` | Reads left out, by reason: each of the twelve flags, `without_required_flags`, `mapping_quality`, `not_merged`, `length` and `no_base_qualities`, all of them always there. A read is counted under the first reason that applies, in this order ([filters](#filters)) |
 | `reads.skipped` | Reads skipped, by reason: `md_unusable`, `past_reference_end`, `unplaced` |
 | `reads.md_replaced_by_reference` | Reads with an unusable `MD` tag whose bases came from the reference |
 | `strata_counted` | Number of groups that were counted, `all` not among them; 0 without `--by`. It can be larger than the number of entries in `strata`, which leaves out groups below `--min-reads-per-stratum` |
@@ -245,11 +292,69 @@ What was run, what happened to the reads, and for all reads and each group a sum
 
 The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
 
-**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.0.schema.json`](../schema/damageprofiler-rs-1.0.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.0.schema.json. The schema refuses every key that it does not describe.
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.1.schema.json`](../schema/damageprofiler-rs-1.1.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.1.schema.json. The schema refuses every key that it does not describe.
 
-**Versions.** `format_version` says which layout a file has. A key added raises the second number, and a program written for the first can pass over keys it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`. A file of 1.1 would not fit the schema of 1.0, which refuses its new key.
+**Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.1 does not fit the schema of 1.0, which refuses its new keys.
+
+| Version | Changes |
+| --- | --- |
+| 1.0 | The first |
+| 1.1 | The settings of the [filters](#filters): `required_flags`, `min_mapping_quality`, `only_merged`, `min_length`, `max_length`, `min_base_quality`, and seven more flags that `excluded_flags` can name; their reasons in `reads.filtered`. A file of 1.0 is that of a run with the default filters, and `report` reads both |
 
 **Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
+
+## Plots
+
+Unless `--no-plots` is given, `profile` draws three plots of all reads into `plots/`, as SVG files of 720 by 420 pixels:
+
+| File | What it shows |
+| --- | --- |
+| `damage.svg` | The substitution frequencies of `frequencies.tsv` by position: the 5' end on the left with position 1 at its left edge, the 3' end on the right with position 1 at its right edge, both on one scale. `C>T` is red, `G>A` blue, the ten other substitutions grey. A position without a frequency, `NA` in the table, is a gap in the line |
+| `lengths.svg` | A column for each length of `lengths.tsv`, both strands together, as high as the number of reads |
+| `edit_distance.svg` | A column for each edit distance of `edit_distance.tsv` |
+
+| Option | Effect |
+| --- | --- |
+| `--plot-positions N` | Positions from each end in the damage plot: 25, or the window if it is smaller, unless given. More than `--window` is an error on the command line |
+| `--ymax FREQUENCY` | The top of the frequency axis, above 0 and at most 1, to give the plots of several samples the same scale. A curve above it is cut off at the top edge. Without it, the axis ends at the first tick at or above the highest frequency shown |
+| `--title TEXT` | The title of the three plots and of the report. Unless given, the file name of the input, or `standard input` for `-i -` |
+| `--no-plots` | No `plots/` folder. The three options above still draw the plots of the report |
+| `--no-report` | No `report.html`. With `--no-plots` as well nothing is drawn, and the three options above are an error on the command line |
+
+A plot has a title, a subtitle with the number of reads, and a description for screen readers. Its text is text, not outlines, so it can be searched and edited. Each line and column has a name or count that most browsers show when the pointer rests on it. A plot holds no time, folder or version, and is the same file on every platform. The groups of `--by` are in the tables, the summary file and the report, not in `plots/`.
+
+## Report
+
+Unless `--no-report` is given, `profile` writes `report.html`, a page to open in a browser. It is a single file that loads nothing: its styles, its plots and a short script are part of it, so it can be sent by mail or kept with the results. Like every other file it holds no date and is the same on every platform; it names the version of this tool, the input as it was given and the reference file of `-r`.
+
+From top to bottom:
+
+- **All reads**: the number of reads used, of how many records; the `C>T` frequency at the first base of the 5' end and the `G>A` frequency at the last base of the 3' end, with three decimals; the median read length, and the mean. Then the three plots of `plots/`, drawn by the same code with the same options, and, folded away, a table of the `C>T` and `G>A` frequencies at the positions of the damage plot, from both ends, with four decimals.
+- **Groups**, with `--by` only: a table of the groups in `strata.tsv` that have at least `--min-reads-per-stratum` reads, in the order of the tables, with their reads, their share of the reads used, the two frequencies and the mean and median length. A click on a column heading sorts by it; a field above the table keeps the rows whose name contains the text, in any case. A click on a group shows its numbers and plots at the top of the page in place of those of all reads, titled with `--title` and the group's name, and puts `#view-N` into the address, so that a link can point to a group; `#view-0` and the row `all` go back to all reads.
+- **The records of the input**: how many were read, left out for each reason that the filters of the run check, skipped for each reason, and used, as in the summary file; then the settings of the run, the filters among them where they are not the default.
+
+| Groups | In the report |
+| --- | --- |
+| Up to 100 | All of them, each with its plots |
+| 101 to 1,000 | All in the table; the plots of the 100 with the most reads |
+| More than 1,000 | The 1,000 with the most reads in the table, of those the 100 with the most reads with their plots. `strata.tsv` and the tables list all |
+
+Groups with as many reads are taken in the order of the tables. The plots of a group take 25 to 30 kB: a report with those of 100 groups is 2 to 3 MB, and 76 groups of `jk2067` by reference sequence took 20 ms more than a run without the report.
+
+The page needs no network and no server. Without the script, it shows all reads and the table of groups without links that work. It is also well-formed XML, so that a program can read the numbers out of it with an XML parser; the summary file is the better source. A dash is a frequency or length that cannot be given, such as the `C>T` frequency of a group without a `C` at the first position.
+
+### Drawing again: `report`
+
+```sh
+damageprofiler-rs report -i results/damageprofiler-rs.json -o results/ \
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report]
+```
+
+draws the plots and `report.html` again from the summary file, without the input. With the options of the run, the files are those that `profile` wrote, byte for byte; with others, those that `profile` would have written with them, for example with the same `--ymax` for several samples after the fact. `-i -` reads the summary file from standard input. The title is the file name of the run's input unless given, and `--plot-positions` can be at most the window of the run.
+
+The counters are rebuilt from `counts`, `lengths` and `edit_distance` of each entry; the curves and the summary of the lengths, which follow from them, are not read. A file of format 1.x is read, and keys that 1.1 does not have are passed over. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, and a number of reads that the lengths or the edit distances do not add up to. Nothing is written then.
+
+A summary file written by another version of this program is drawn; the footer of the page names both versions, and `report` says so on standard error. The groups stay text until they are drawn, so a file takes about its own size in memory: 43 MB for a file of 30 MB with 5,000 groups.
 
 ## Exit codes
 

@@ -38,7 +38,6 @@ fn usage_error_exits_one_not_two() {
 fn unimplemented_command_fails_loudly() {
     // Each names the original tool that does the job today.
     for (command, original) in [
-        ("report", "DamageProfiler 1.1"),
         ("fit", "mapDamage 2.2.3"),
         ("score", "PMDtools 0.60"),
         ("rescale", "mapDamage 2.2.3"),

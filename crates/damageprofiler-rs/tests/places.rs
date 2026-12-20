@@ -121,9 +121,17 @@ fn run(directory: &Path, more: &[&str]) -> Outcome {
         .output()
         .expect("the command runs");
     let mut files = BTreeMap::new();
-    if let Ok(entries) = fs::read_dir(directory.join("out")) {
+    let mut pending = vec![directory.join("out")];
+    while let Some(next) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&next) else {
+            continue;
+        };
         for entry in entries {
             let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
             let name = path.strip_prefix(directory).expect("a path below");
             let text = fs::read_to_string(&path).expect("a text file");
             files.insert(name.to_string_lossy().into_owned(), text);

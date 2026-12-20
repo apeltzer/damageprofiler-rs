@@ -1,9 +1,10 @@
 //! Command-line entry point of `damageprofiler-rs`.
 //!
-//! Two commands work. `profile` counts with this tool's own conventions and
-//! writes its tables. `legacy` takes the command line of the Java DamageProfiler
-//! 1.1 and writes its output files. The other commands exist so the interface can be
-//! reviewed; each fails with exit code 3 and names the original tool to use in
+//! Three commands work. `profile` counts with this tool's own conventions and
+//! writes its tables, plots and report. `report` draws the plots and the
+//! report again from the summary file of `profile`. `legacy` takes the command
+//! line of the Java DamageProfiler 1.1 and writes its output files. The other
+//! commands exist so the interface can be reviewed; each fails with exit code 3 and names the original tool to use in
 //! the meantime, following the rule in `PLAN.md` that nothing is silently
 //! ignored.
 //!
@@ -12,6 +13,7 @@
 mod input;
 mod legacy;
 mod profile;
+mod report;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -40,7 +42,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Count damage patterns, fragment lengths, edit distances and base composition
-    Profile(profile::Options),
+    Profile(Box<profile::Options>),
     /// Run with the command line of the Java DamageProfiler 1.1
     #[command(disable_help_flag = true)]
     Legacy {
@@ -48,8 +50,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         arguments: Vec<String>,
     },
-    /// Re-render plots and the HTML report from a results file
-    Report,
+    /// Draw the plots and report.html again from the summary file of profile
+    Report(Box<report::Options>),
     /// Estimate damage model parameters
     Fit,
     /// Compute post-mortem damage (PMD) scores per read
@@ -98,7 +100,7 @@ fn main() -> ExitCode {
     let (name, original) = match &cli.command {
         Command::Legacy { arguments } => return legacy::main(arguments),
         Command::Profile(options) => return profile::main(options),
-        Command::Report => ("report", "DamageProfiler 1.1"),
+        Command::Report(options) => return report::main(options),
         Command::Fit => ("fit", "mapDamage 2.2.3"),
         Command::Score => ("score", "PMDtools 0.60"),
         Command::Rescale => ("rescale", "mapDamage 2.2.3 (--rescale)"),

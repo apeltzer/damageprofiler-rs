@@ -237,6 +237,27 @@ impl Counts {
         self.cells[base + in_context] += u64::from(has);
     }
 
+    /// Counts `n` alike columns at one end, as [`Counts::add`] counts one.
+    /// Positions outside the window are ignored.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_n(
+        &mut self,
+        end: End,
+        strand: Strand,
+        position: u32,
+        reference: Symbol,
+        read: Symbol,
+        context: Context,
+        n: u64,
+    ) {
+        let Some(base) = self.base(end, strand, position) else {
+            return;
+        };
+        let (pair, in_context, has) = cells_of_column(reference, read, context);
+        self.cells[base + pair] += n;
+        self.cells[base + in_context] += if has { n } else { 0 };
+    }
+
     /// How often `reference` faced `read` at this position, in any context.
     /// Zero outside the window.
     pub fn get(
@@ -1268,5 +1289,37 @@ mod tests {
     #[should_panic(expected = "different windows")]
     fn lists_of_different_windows_are_not_added() {
         SparseCounts::new(4).add_to(&mut Counts::new(5));
+    }
+
+    #[test]
+    fn many_alike_columns_are_counted_as_one_after_another() {
+        let contexts = [
+            Context::None,
+            Context::CpG,
+            Context::NonCpG,
+            Context::Unknown,
+        ];
+        let mut one_by_one = Counts::new(3);
+        let mut at_once = Counts::new(3);
+        let mut n = 0;
+        for end in End::BOTH {
+            for strand in [Strand::Forward, Strand::Reverse] {
+                for position in 0..4 {
+                    for reference in Symbol::ALL {
+                        for read in Symbol::ALL {
+                            for context in contexts {
+                                n = (n + 7) % 5;
+                                for _ in 0..n {
+                                    one_by_one.add(end, strand, position, reference, read, context);
+                                }
+                                at_once.add_n(end, strand, position, reference, read, context, n);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(!at_once.is_empty());
+        assert_eq!(at_once, one_by_one);
     }
 }

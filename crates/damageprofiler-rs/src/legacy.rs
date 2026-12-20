@@ -9,11 +9,13 @@
 //! Where the Java tool crashes or exits with 0 after an error, this command
 //! does not follow it; see the deviations register in `PLAN.md`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use damageprofiler_core::legacy::{self, Compat, LegacyCounts, LegacyError};
+use damageprofiler_core::legacy::{self, Compat, LegacyCounts, LegacyError, PlotSettings};
+use damageprofiler_core::plot::Colour;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::reference::ReferenceProvider;
 
@@ -41,14 +43,23 @@ Options:
                       1 to 100. Default: 25
   -s <SPECIES>        Reference sequence names, separated by commas. One set of files
                       per name is written to <OUTPUT>/<name>/, from the reads on it.
+                      With more than one name, <INPUT>_summary.pdf sums them up.
   -sf <SPECIES FILE>  File with one reference sequence name per line. Wins over -s.
   -l <LENGTH>         Number of positions counted from each end. Only 100 is accepted:
                       DamageProfiler 1.1 fails for any other value.
   -only_merged        Use only reads whose name starts with 'M_'.
-  -sslib              Single-stranded library. Accepted; it changes plots only.
-  -title <TITLE>, -yaxis_dp_max <MAX_VALUE>, -color_c_t <COLOR>, -color_g_a <COLOR>,
-  -color_insertions <COLOR>, -color_deletions <COLOR>, -color_other <COLOR>
-                      Plot settings. Accepted; plots are not written by this version.
+  -sslib              Single-stranded library: the G>A line of the damage plots is drawn
+                      thin. No number changes.
+  -title <TITLE>      Title of the plots. Default: the input file name without its
+                      extension.
+  -yaxis_dp_max <MAX_VALUE>
+                      Top of the frequency axis of the damage plots. 0 fits it to the
+                      frequencies. Default: 0.4
+  -color_c_t <COLOR>, -color_g_a <COLOR>, -color_insertions <COLOR>,
+  -color_deletions <COLOR>, -color_other <COLOR>
+                      Colours of the lines of the damage plots, as a hexadecimal code
+                      (#ff0000, ff0000 or #f00) or a name (red). Defaults: red, blue,
+                      #ff00ff, green, grey.
   --compat <MODE>     dp-1.1 (default): files identical to the Java tool's, defects
                       included. fixed: the same files with three defects corrected:
                       read counts in editDistance.txt, the missing tab in
@@ -60,26 +71,16 @@ Options:
   -v, --version       Show the version.
 
 Written are the nine text files and dmgprof.json of DamageProfiler 1.1, identical to the
-Java tool's, including its known defects. Not written: plots, PDF files and the log.
+Java tool's, including its known defects, and its plots under the same names, as SVG and
+PDF files drawn by this tool. Not written: the log.
 ";
-
-/// Options that take a value and only concern plots.
-const PLOT_OPTIONS: [&str; 7] = [
-    "-title",
-    "-yaxis_dp_max",
-    "-color_c_t",
-    "-color_g_a",
-    "-color_insertions",
-    "-color_deletions",
-    "-color_other",
-];
 
 /// A wrong command line.
 #[derive(Debug, PartialEq, Eq)]
 pub struct UsageError(String);
 
 /// What the arguments ask for.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Request {
     /// `-h`
     Help,
@@ -90,7 +91,7 @@ pub enum Request {
 }
 
 /// The options of a run.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Options {
     /// `-i` as given: it goes into the file headers.
     pub input: String,
@@ -106,8 +107,8 @@ pub struct Options {
     pub species_file: Option<PathBuf>,
     /// `-only_merged`
     pub only_merged: bool,
-    /// Options that were given and have no effect, as written.
-    pub without_effect: Vec<String>,
+    /// `-title`, `-yaxis_dp_max`, the colours and `-sslib`.
+    pub plots: PlotSettings,
     /// Whether the defects of the Java tool's writers are reproduced (`--compat`).
     pub compat: Compat,
     /// `--threads`
@@ -196,10 +197,34 @@ pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
                     )));
                 }
             }
-            "-sslib" => options.without_effect.push(name.to_owned()),
-            _ if PLOT_OPTIONS.contains(&name) => {
-                value()?;
-                options.without_effect.push(name.to_owned());
+            "-sslib" => options.plots.style.thick_g_to_a = false,
+            "-title" => options.plots.title = Some(value()?),
+            "-yaxis_dp_max" => {
+                let text = value()?;
+                options.plots.top = text
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|top| top.is_finite() && *top >= 0.0)
+                    .ok_or_else(|| {
+                        UsageError(format!(
+                            "option -yaxis_dp_max: `{text}` is not a number of 0 or more. 0 fits \
+                             the axis to the frequencies."
+                        ))
+                    })?;
+            }
+            "-color_c_t" | "-color_g_a" | "-color_insertions" | "-color_deletions"
+            | "-color_other" => {
+                let colour = Colour::web(&value()?)
+                    .map_err(|error| UsageError(format!("option {name}: {error}")))?;
+                let style = &mut options.plots.style;
+                match name {
+                    "-color_c_t" => style.c_to_t = colour,
+                    "-color_g_a" => style.g_to_a = colour,
+                    "-color_insertions" => style.insertions = colour,
+                    "-color_deletions" => style.deletions = colour,
+                    _ => style.other = colour,
+                }
             }
             _ => return Err(UsageError(format!("unrecognized option: {argument}"))),
         }
@@ -281,6 +306,12 @@ fn run(options: &Options) -> Result<(), Failure> {
         _ => Failure::input(format!("{}: {error}", options.input)),
     })?;
 
+    // With more than one name, the Java tool also writes a summary of them
+    // all; its pages are kept until every group has been written. A name
+    // given twice has its files written twice, but one page.
+    let summarised = species.as_ref().is_some_and(|names| names.len() > 1);
+    let mut summary = Vec::new();
+    let mut summarised_names = HashSet::new();
     // One group at a time: each has its full table only while it is written.
     for group in groups {
         let directory = match &group.species {
@@ -295,10 +326,22 @@ fn run(options: &Options) -> Result<(), Failure> {
         );
         fs::create_dir_all(&directory)
             .and_then(|()| files.write_to(&directory))
+            .and_then(|()| {
+                files
+                    .plots(&options.plots, group.records, group.species.as_deref())
+                    .into_iter()
+                    .try_for_each(|(name, content)| fs::write(directory.join(name), content))
+            })
             .map_err(|error| {
                 Failure::input(format!("cannot write to {}: {error}", directory.display()))
             })?;
         report(&group, &directory);
+        if summarised
+            && let Some(name) = &group.species
+            && summarised_names.insert(name.clone())
+        {
+            summary.push(files.summary_page(&options.plots, group.records, name));
+        }
         if !files.order_is_known() {
             eprintln!(
                 "  warning: the read lengths or edit distances are so many that the order in \
@@ -307,6 +350,16 @@ fn run(options: &Options) -> Result<(), Failure> {
                  may differ from its values in their last digits."
             );
         }
+    }
+    if summarised {
+        let path = options.output.join(legacy::summary_name(&options.input));
+        fs::write(&path, legacy::summary_pdf(&options.input, &summary))
+            .map_err(|error| Failure::input(format!("cannot write {}: {error}", path.display())))?;
+        eprintln!(
+            "summary of {} reference sequences written to {}",
+            summary.len(),
+            path.display()
+        );
     }
     Ok(())
 }
@@ -381,12 +434,6 @@ pub fn main(arguments: &[String]) -> ExitCode {
             damageprofiler_core::VERSION
         ),
     }
-    if !options.without_effect.is_empty() {
-        eprintln!(
-            "note: no effect, because plots are not written by this version: {}",
-            options.without_effect.join(" ")
-        );
-    }
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
@@ -424,10 +471,33 @@ mod tests {
         assert_eq!(options.species.as_deref(), Some("chr1,chr2"));
         assert_eq!(options.species_file, Some(PathBuf::from("names.txt")));
         assert!(options.only_merged);
-        assert_eq!(
-            options.without_effect,
-            ["-sslib", "-title", "-yaxis_dp_max", "-color_c_t"]
-        );
+        assert_eq!(options.plots.title.as_deref(), Some("T"));
+        assert_eq!(options.plots.top, 0.3);
+        assert_eq!(options.plots.style.c_to_t, Colour::rgb(255, 0, 0));
+        assert!(!options.plots.style.thick_g_to_a);
+    }
+
+    #[test]
+    fn plot_options_that_are_no_plot_options_are_usage_errors() {
+        for (text, says) in [
+            ("-yaxis_dp_max -0.1", "not a number of 0 or more"),
+            ("-yaxis_dp_max high", "not a number of 0 or more"),
+            ("-yaxis_dp_max NaN", "not a number of 0 or more"),
+            (
+                "-color_g_a rgb(0,0,255)",
+                "-color_g_a: `rgb(0,0,255)` is not a colour",
+            ),
+            ("-color_other #12345", "is not a colour"),
+        ] {
+            let error = parse(&arguments(&format!("-i a.sam -o out {text}"))).expect_err(text);
+            assert!(error.0.contains(says), "{text}: {}", error.0);
+        }
+        let options = run_options("-i a.sam -o out -yaxis_dp_max 0 -color_deletions DarkGreen");
+        assert_eq!(options.plots.top, 0.0);
+        assert_eq!(options.plots.style.deletions, Colour::rgb(0, 100, 0));
+        let defaults = run_options("-i a.sam -o out").plots;
+        assert_eq!(defaults, PlotSettings::default());
+        assert_eq!(defaults.top, 0.4);
     }
 
     #[test]

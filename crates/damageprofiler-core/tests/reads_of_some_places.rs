@@ -24,6 +24,7 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use damageprofiler_core::filter::ReadFilter;
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{self, Profile};
@@ -160,6 +161,7 @@ fn counted(
         by,
         sampling,
         selection.as_ref(),
+        &ReadFilter::DEFAULT,
         threads,
     )
     .unwrap_or_else(|error| panic!("{}: {error}", path.display()))

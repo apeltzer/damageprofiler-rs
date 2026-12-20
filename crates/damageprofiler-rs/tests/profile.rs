@@ -811,7 +811,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.0");
+    assert_eq!(json["format_version"], "1.1");
     assert!(
         json["input"]
             .as_str()
@@ -1265,7 +1265,7 @@ fn errors() {
         vec!["-o", "profile/_errors"],
         vec!["-i", basic],
         vec!["-i", basic, "-o", "profile/_errors", "--window", "0"],
-        vec!["-i", basic, "-o", "profile/_errors", "--min-mapq", "30"],
+        vec!["-i", basic, "-o", "profile/_errors", "--min-mapq", "256"],
         // A key that is none, and a key twice.
         vec!["-i", basic, "-o", "profile/_errors", "--by", "lane"],
         vec![
