@@ -12,7 +12,7 @@
 //!   it shows.
 //! * Errors and the read accounting of the summary file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -620,7 +620,10 @@ fn reads_without_md_tags() {
     );
     assert!(!without.directory.exists(), "files were written");
 
-    let reference = with_reference("chrT.fa");
+    // Without the reference bases next to the reads, which the reads with tags
+    // have no reference for.
+    let mut reference = with_reference("chrT.fa");
+    reference.extend(["--around".to_owned(), "0".to_owned()]);
     let reference: Vec<&str> = reference.iter().map(String::as_str).collect();
     let from_reference = profile("no-md-reference", "basic_chrT_no_md.sam", &reference);
     assert!(
@@ -772,7 +775,7 @@ fn reference_letters_other_than_uppercase_acgt() {
     let n: Vec<(String, String)> = run
         .table("composition.tsv")
         .iter()
-        .filter(|row| row["end"] == "5p" && row["N"] != "0")
+        .filter(|row| row["end"] == "5p" && row["N"] != "0" && !row["position"].starts_with('-'))
         .map(|row| (row["position"].clone(), row["N"].clone()))
         .collect();
     let expected: Vec<(String, String)> = (16..=19)
@@ -811,7 +814,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.1");
+    assert_eq!(json["format_version"], "1.2");
     assert!(
         json["input"]
             .as_str()
@@ -819,6 +822,9 @@ fn summary_file() {
     );
     assert!(json["reference"].is_null());
     assert_eq!(json["settings"]["window"], 7);
+    // No reference, so no bases next to the reads.
+    assert_eq!(json["settings"]["around"], 0);
+    assert!(json["reference_composition"].is_null());
     assert_eq!(json["settings"]["positions"], "native");
     let stratum = &json["strata"][0];
     assert_eq!(stratum["name"], "all");
@@ -1337,5 +1343,264 @@ fn errors() {
         !Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("profile/_errors")
             .exists()
+    );
+}
+
+/// The bases of the sequences of a FASTA file by name: `A`, `C`, `G`, `T` in
+/// either case and all others.
+fn fasta_composition(name: &str) -> BTreeMap<String, [u64; 5]> {
+    let text = fs::read_to_string(fixture(name)).expect("the FASTA file");
+    let mut sequences = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if let Some(header) = line.strip_prefix('>') {
+            let name = header.split_whitespace().next().expect("a name").to_owned();
+            sequences.insert(name.clone(), [0u64; 5]);
+            current = Some(name);
+        } else if let Some(name) = &current {
+            let counts = sequences.get_mut(name).expect("the sequence");
+            for base in line.bytes() {
+                let index = b"ACGT"
+                    .iter()
+                    .position(|known| *known == base.to_ascii_uppercase())
+                    .unwrap_or(4);
+                counts[index] += 1;
+            }
+        }
+    }
+    sequences
+}
+
+/// With a reference, the reference bases next to the reads are counted. For
+/// reads without clipped ends they are those of mapDamage's `dnacomp.txt`,
+/// which `tests/mapdamage.rs` holds against mapDamage 2.2.3, and the bases of
+/// the reference sequence are those of the FASTA file.
+#[test]
+fn the_bases_next_to_the_reads() {
+    let mut args = with_reference("ref1.fa");
+    args.extend(["--emit", "mapdamage-2.2.3", "--no-plots", "--no-report"].map(str::to_owned));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let run = profile("flanks", "basic.sam", &args);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let json = run.json();
+    assert_eq!(json["settings"]["around"], 10);
+
+    // By end, strand and distance from the end: A, C, G, T.
+    type Bases = BTreeMap<(String, String, u32), [u64; 4]>;
+    let mut ours = Bases::new();
+    for row in run.table("composition.tsv") {
+        if let Some(distance) = row["position"].strip_prefix('-') {
+            let key = (
+                row["end"].clone(),
+                row["strand"].clone(),
+                distance.parse().expect("a position"),
+            );
+            ours.insert(
+                key,
+                ["A", "C", "G", "T"].map(|base| row[base].parse().expect("a count")),
+            );
+        }
+    }
+    assert_eq!(ours.len(), 2 * 2 * 10);
+    let dnacomp = fs::read_to_string(
+        run.directory
+            .join("compat/mapdamage/results_basic/dnacomp.txt"),
+    )
+    .expect("dnacomp.txt");
+    let mut theirs = Bases::new();
+    for line in dnacomp
+        .lines()
+        .skip_while(|line| !line.starts_with("Chr\t"))
+        .skip(1)
+    {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let position: i64 = fields[3].parse().expect("a position");
+        // mapDamage's reference bases are before the 5' end and after the 3'
+        // end, the latter at positive positions.
+        let distance = match fields[1] {
+            "5p" if position < 0 => -position,
+            "3p" if position > 0 => position,
+            _ => continue,
+        };
+        let key = (fields[1].to_owned(), fields[2].to_owned(), distance as u32);
+        let sums = theirs.entry(key).or_insert([0; 4]);
+        for (sum, count) in sums.iter_mut().zip(&fields[4..8]) {
+            *sum += count.parse::<u64>().expect("a count");
+        }
+    }
+    assert_eq!(ours, theirs);
+    assert!(
+        ours.values().flatten().sum::<u64>() > 500,
+        "too few bases to tell"
+    );
+
+    let [a, c, g, t, n] = fasta_composition("ref1.fa")["ref1"];
+    assert_eq!(
+        json["reference_composition"],
+        serde_json::json!({ "sequences": 1, "A": a, "C": c, "G": g, "T": t, "N": n })
+    );
+}
+
+/// `--around` sets how many reference bases are counted, and needs a
+/// reference unless it is 0. `dnacomp.txt` has mapDamage's 10 whatever it
+/// says.
+#[test]
+fn the_number_of_bases_next_to_the_reads() {
+    let without = profile("around-no-reference", "basic.sam", &["--around", "5"]);
+    assert_eq!(
+        without.output.status.code(),
+        Some(1),
+        "{}",
+        without.stderr()
+    );
+    assert!(
+        without.stderr().contains("--around 5 needs --reference"),
+        "{}",
+        without.stderr()
+    );
+    let zero = profile("around-0-no-reference", "basic.sam", &["--around", "0"]);
+    assert!(zero.output.status.success(), "{}", zero.stderr());
+
+    let negative = |run: &Run| -> Vec<String> {
+        let mut positions: Vec<String> = run
+            .table("composition.tsv")
+            .into_iter()
+            .filter(|row| row["position"].starts_with('-'))
+            .map(|row| row["position"].clone())
+            .collect();
+        positions.sort();
+        positions.dedup();
+        positions
+    };
+    let dnacomp = |run: &Run| run.text("compat/mapdamage/results_basic/dnacomp.txt");
+    let mut args = with_reference("ref1.fa");
+    args.extend(["--emit", "mapdamage-2.2.3", "--no-plots", "--no-report"].map(str::to_owned));
+    let default_args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let default = profile("around-default", "basic.sam", &default_args);
+    assert!(default.output.status.success(), "{}", default.stderr());
+    // Three comment lines, the column names, and a row for each end, strand
+    // and position.
+    assert_eq!(dnacomp(&default).lines().count(), 3 + 1 + 2 * 2 * (10 + 70));
+    for (around, expected) in [("0", vec![]), ("3", vec!["-1", "-2", "-3"])] {
+        let mut args = args.clone();
+        args.extend(["--around".to_owned(), around.to_owned()]);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let run = profile(&format!("around-{around}"), "basic.sam", &args);
+        assert!(run.output.status.success(), "{}", run.stderr());
+        assert_eq!(negative(&run), expected, "--around {around}");
+        let json = run.json();
+        assert_eq!(json["settings"]["around"].to_string(), around);
+        assert_eq!(json["reference_composition"].is_null(), around == "0");
+        assert_eq!(dnacomp(&run), dnacomp(&default), "--around {around}");
+    }
+}
+
+/// The reference bases next to the reads of each group add up to those of all
+/// reads, whatever form the counters of a group have.
+#[test]
+fn groups_count_the_bases_next_to_their_reads() {
+    let mut args = with_reference("two_refs.fa");
+    args.extend(["--by", "reference", "--no-plots", "--no-report"].map(str::to_owned));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let run = profile("flanks-by-reference", "two_refs.sam", &args);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    // By end, strand and position: A, C, G, T, N; all reads and the groups.
+    type Bases = BTreeMap<(String, String, String), [u64; 5]>;
+    let (mut all, mut groups) = (Bases::new(), Bases::new());
+    let mut names = BTreeSet::new();
+    for row in run.table("composition.tsv") {
+        if !row["position"].starts_with('-') {
+            continue;
+        }
+        let key = (
+            row["end"].clone(),
+            row["strand"].clone(),
+            row["position"].clone(),
+        );
+        let counts =
+            ["A", "C", "G", "T", "N"].map(|base| row[base].parse::<u64>().expect("a count"));
+        let sums = if row["stratum"] == "all" {
+            all.entry(key).or_insert([0; 5])
+        } else {
+            names.insert(row["stratum"].clone());
+            groups.entry(key).or_insert([0; 5])
+        };
+        for (sum, count) in sums.iter_mut().zip(counts) {
+            *sum += count;
+        }
+    }
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(all.len(), 2 * 2 * 10);
+    assert_eq!(groups, all);
+    assert!(all.values().flatten().sum::<u64>() > 0);
+}
+
+/// The bases of the reference are those of the sequences with counted reads,
+/// not those of the whole FASTA file.
+#[test]
+fn the_reference_bases_are_those_of_the_sequences_with_reads() {
+    let mut args = with_reference("two_refs.fa");
+    args.extend(["--references", "ref1", "--no-plots", "--no-report"].map(str::to_owned));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let run = profile("genome-of-one-sequence", "two_refs.sam", &args);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let [a, c, g, t, n] = fasta_composition("two_refs.fa")["ref1"];
+    assert_eq!(
+        run.json()["reference_composition"],
+        serde_json::json!({ "sequences": 1, "A": a, "C": c, "G": g, "T": t, "N": n })
+    );
+}
+
+/// Reads in another order give the same tables. Reads on a sequence that comes
+/// before the one of the read before them show that the input is not sorted by
+/// position, and from then on only the bases around each read are read from
+/// the reference.
+#[test]
+fn reads_in_any_order_give_the_same_tables() {
+    let text = fs::read_to_string(fixture("two_refs.sam")).expect("the fixture");
+    let (header, mut records): (Vec<&str>, Vec<&str>) =
+        text.lines().partition(|line| line.starts_with('@'));
+    records.reverse();
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("profile-order");
+    fs::create_dir_all(&directory).expect("a directory");
+    let reversed = directory.join("two_refs_reversed.sam");
+    fs::write(
+        &reversed,
+        format!("{}\n{}\n", header.join("\n"), records.join("\n")),
+    )
+    .expect("the reversed file");
+
+    let mut args = with_reference("two_refs.fa");
+    args.extend(["--by", "reference", "--no-plots", "--no-report"].map(str::to_owned));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let sorted = profile("order-sorted", "two_refs.sam", &args);
+    let other = profile("order-reversed", &reversed.to_string_lossy(), &args);
+    for run in [&sorted, &other] {
+        assert!(run.output.status.success(), "{}", run.stderr());
+    }
+    for file in [
+        "counts.tsv",
+        "frequencies.tsv",
+        "lengths.tsv",
+        "edit_distance.tsv",
+        "composition.tsv",
+        "strata.tsv",
+    ] {
+        assert_eq!(sorted.text(file), other.text(file), "{file}");
+    }
+    for key in ["reads", "reference_composition", "strata"] {
+        assert_eq!(sorted.json()[key], other.json()[key], "{key}");
+    }
+    let sequences = fasta_composition("two_refs.fa");
+    let total: u64 = sequences.values().flatten().sum();
+    assert_eq!(sorted.json()["reference_composition"]["sequences"], 2);
+    assert_eq!(
+        ["A", "C", "G", "T", "N"]
+            .iter()
+            .map(|base| sorted.json()["reference_composition"][*base]
+                .as_u64()
+                .expect("a count"))
+            .sum::<u64>(),
+        total
     );
 }

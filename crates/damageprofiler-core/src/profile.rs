@@ -75,23 +75,36 @@ use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Styl
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
-use crate::resolve::{Origin, ReferenceResolver, ResolveError};
+use crate::resolve::{
+    Composition, Compositions, Origin, ReferenceResolver, ResolveError, composition,
+};
 use crate::sampling::{Sampling, Subsample};
 use crate::selection::{Place, Selection};
-use crate::source::{RawRecords, ReadError, RecordSource};
+use crate::source::{Header, RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
-use crate::tally::{Accumulator, Tally};
-use crate::view::{AlignedReference, AlignmentView, Context, EventSink, NativeView, WalkError};
+use crate::tally::{Accumulator, Flanks, Tally};
+use crate::view::{
+    AlignedReference, AlignmentView, Context, EventSink, NativeView, WalkError, flanks,
+};
 
 /// Positions counted from each end unless the caller says otherwise.
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.1.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.2.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
-/// the settings and reasons of the read filters.
-pub const FORMAT_VERSION: &str = "1.1";
+/// the settings and reasons of the read filters, 1.2 the reference bases
+/// next to the molecules and the bases of the reference sequences.
+pub const FORMAT_VERSION: &str = "1.2";
+
+/// Reference bases counted next to each end of a molecule unless the caller
+/// says otherwise, when there is a reference: as many as mapDamage counts.
+pub const DEFAULT_AROUND: u32 = 10;
+
+/// The reference bases next to each end that mapDamage 2.2.3 counts in
+/// `dnacomp.txt` unless told otherwise.
+const MAPDAMAGE_AROUND: u32 = 10;
 
 pub use crate::grouping::ALL;
 
@@ -183,6 +196,15 @@ pub enum ProfileError {
         #[source]
         source: ReferenceError,
     },
+    /// A reference sequence could not be read to count its bases.
+    #[error("counting the bases of {sequence}: {source}")]
+    Composition {
+        /// The name of the sequence.
+        sequence: String,
+        /// What went wrong.
+        #[source]
+        source: ReferenceError,
+    },
     /// A record contradicts itself.
     #[error("read {read}: {source}")]
     Record {
@@ -236,6 +258,18 @@ pub struct Profile {
     pub md_replaced: u64,
     /// The counts of mapDamage's tables, if they were asked for.
     pub mapdamage: Option<MapDamage>,
+    /// The bases of the reference sequences that counted reads lie on, if
+    /// reference bases next to the molecules were counted.
+    pub genome: Option<Genome>,
+}
+
+/// The bases of the reference sequences that counted reads lie on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Genome {
+    /// Number of sequences.
+    pub sequences: u64,
+    /// Their bases: `A`, `C`, `G`, `T` in either case, and all others.
+    pub bases: Composition,
 }
 
 /// The files in the layouts of other tools that a run counts for, besides its
@@ -252,9 +286,9 @@ impl Emit {
 }
 
 impl Profile {
-    fn new(window: u32) -> Self {
+    fn new(window: u32, around: u32) -> Self {
         Self {
-            tally: Tally::native(window),
+            tally: Tally::native(window).with_flanks(around),
             by: By::NOTHING,
             strata: Vec::new(),
             records: 0,
@@ -265,6 +299,7 @@ impl Profile {
             skipped_examples: Vec::new(),
             md_replaced: 0,
             mapdamage: None,
+            genome: None,
         }
     }
 
@@ -294,6 +329,11 @@ impl Profile {
     pub const fn window(&self) -> u32 {
         self.tally.counts.window()
     }
+
+    /// Number of reference bases counted next to each end; 0 if none were.
+    pub const fn around(&self) -> u32 {
+        self.tally.flanks.around()
+    }
 }
 
 /// Counts for the profile on one thread.
@@ -312,6 +352,20 @@ struct ProfileCounter<'a> {
     filter: ReadFilter,
     /// Reads that this thread has counted.
     used: u64,
+    /// Whether reference bases are counted next to the molecules.
+    flanked: bool,
+    /// For every sequence of the header, whether a read on it was counted;
+    /// empty if no reference bases are counted next to the molecules.
+    sequences: Vec<bool>,
+    /// The reference bases next to the two ends of the read at hand.
+    five: Vec<Symbol>,
+    three: Vec<Symbol>,
+}
+
+/// Counts the reference bases next to a molecule.
+fn add_flanks<C>(tally: &mut Tally<C>, strand: Strand, five: &[Symbol], three: &[Symbol]) {
+    tally.flanks.add(End::Five, strand, five.iter().copied());
+    tally.flanks.add(End::Three, strand, three.iter().copied());
 }
 
 /// Walks a record into a sink, without the bases below `min_base_quality`.
@@ -397,8 +451,14 @@ impl Counter for ProfileCounter<'_> {
         let read = || record.to_string();
         match self.resolver.native(record) {
             Ok((aligned, origin)) => {
+                if self.flanked {
+                    flanks(record, &aligned, &mut self.five, &mut self.three);
+                }
+                let (five, three) = (&self.five[..], &self.three[..]);
+                let strand = record.strand();
                 let walked = match &mut self.groups {
-                    None => walk(record, &aligned, &mut self.sums.tally, quality),
+                    None => walk(record, &aligned, &mut self.sums.tally, quality)
+                        .map(|()| add_flanks(&mut self.sums.tally, strand, five, three)),
                     Some((stratifier, groups)) => {
                         let settings = &self.sums.tally;
                         groups.count(
@@ -410,13 +470,19 @@ impl Counter for ProfileCounter<'_> {
                             |stratum| {
                                 let walked = match stratum {
                                     Stratum::Small(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality)
+                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
+                                            add_flanks(tally, strand, five, three);
+                                        })
                                     }
                                     Stratum::Mid(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality)
+                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
+                                            add_flanks(tally, strand, five, three);
+                                        })
                                     }
                                     Stratum::Full(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality)
+                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
+                                            add_flanks(tally, strand, five, three);
+                                        })
                                     }
                                 };
                                 stratum.settle();
@@ -434,6 +500,12 @@ impl Counter for ProfileCounter<'_> {
                     source,
                 })?;
                 self.used += 1;
+                if let Some(counted) = record
+                    .reference_id
+                    .and_then(|id| self.sequences.get_mut(id as usize))
+                {
+                    *counted = true;
+                }
                 if matches!(origin, Origin::ReferenceAfterMd(_)) {
                     self.sums.md_replaced += 1;
                 }
@@ -505,7 +577,7 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
     count_selected(
         source,
         reference,
-        window,
+        Window::new(window, 0),
         by,
         sampling,
         None,
@@ -515,9 +587,26 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
     )
 }
 
+/// How much of each end of a molecule is counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// Positions of the molecule from each end.
+    pub positions: u32,
+    /// Reference bases next to each end, if there is a reference.
+    pub around: u32,
+}
+
+impl Window {
+    /// `positions` of the molecule and `around` reference bases next to it.
+    pub const fn new(positions: u32, around: u32) -> Self {
+        Self { positions, around }
+    }
+}
+
 /// Counts the reads of `source` for the `profile` command.
 ///
-/// `window` is the number of positions counted from each end. With keys in
+/// `window` says how many positions are counted from each end, and how many
+/// reference bases next to each end if there is a `reference`. With keys in
 /// `by`, the reads are also counted per group; the tally of all reads is then
 /// the sum of the groups. `selection` says which places the reads are taken
 /// from, if not from everywhere, and `sampling` which of those reads are
@@ -530,7 +619,7 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
 pub fn count_selected<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
-    window: u32,
+    window: Window,
     by: &By,
     sampling: &Sampling,
     selection: Option<&Selection>,
@@ -539,8 +628,21 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
     let header = source.header().clone();
-    let mut profile = Profile::new(window);
+    let around = if reference.is_some() {
+        window.around
+    } else {
+        0
+    };
+    let window = window.positions;
+    let mut profile = Profile::new(window, around);
     profile.filter = *filter;
+    // mapDamage's table of base composition counts flanks of its own width.
+    let wanted = if emit.mapdamage {
+        around.max(MAPDAMAGE_AROUND)
+    } else {
+        around
+    };
+    let compositions = (around > 0).then(|| Compositions::new(header.references.len()));
     if emit.mapdamage {
         let names: Arc<[String]> = header
             .references
@@ -557,10 +659,15 @@ pub fn count_selected<S: RecordSource + ?Sized>(
         threads,
         sampling.max_reads.map(NonZero::get),
         || ProfileCounter {
-            resolver: ReferenceResolver::new(&header, reference),
+            resolver: match &compositions {
+                Some(compositions) => ReferenceResolver::new(&header, reference)
+                    .with_flanks(wanted)
+                    .with_compositions(compositions),
+                None => ReferenceResolver::new(&header, reference).with_flanks(wanted),
+            },
             sums: Profile {
                 mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
-                ..Profile::new(window)
+                ..Profile::new(window, around)
             },
             groups: stratifier
                 .as_ref()
@@ -569,6 +676,14 @@ pub fn count_selected<S: RecordSource + ?Sized>(
             selection,
             filter: *filter,
             used: 0,
+            flanked: around > 0,
+            sequences: if around > 0 {
+                vec![false; header.references.len()]
+            } else {
+                Vec::new()
+            },
+            five: Vec::new(),
+            three: Vec::new(),
         },
         |batch: Vec<String>| {
             let room = EXAMPLES - examples.len();
@@ -580,9 +695,23 @@ pub fn count_selected<S: RecordSource + ?Sized>(
         Stop::Count(error) => error,
     })?;
     let mut locals = Vec::new();
+    let mut sequences = vec![
+        false;
+        if around > 0 {
+            header.references.len()
+        } else {
+            0
+        }
+    ];
     for counter in counters {
         profile.add(&counter.sums);
         locals.extend(counter.groups.map(|(_, local)| local));
+        for (all, mine) in sequences.iter_mut().zip(&counter.sequences) {
+            *all |= mine;
+        }
+    }
+    if let (Some(compositions), Some(reference)) = (&compositions, reference) {
+        profile.genome = Some(genome(&header, reference, compositions, &sequences)?);
     }
     profile.skipped_examples = examples;
     if let Some(stratifier) = &stratifier {
@@ -601,6 +730,41 @@ pub fn count_selected<S: RecordSource + ?Sized>(
         }
     }
     Ok(profile)
+}
+
+/// The bases of the sequences marked in `sequences`, as far as the reference
+/// has them. Those that were not read whole while counting are read now.
+fn genome(
+    header: &Header,
+    reference: &dyn ReferenceProvider,
+    compositions: &Compositions,
+    sequences: &[bool],
+) -> Result<Genome, ProfileError> {
+    let mut genome = Genome::default();
+    for (id, info) in (0..).zip(&header.references) {
+        if !sequences.get(id as usize).copied().unwrap_or(false) {
+            continue;
+        }
+        let bases = match compositions.get(id) {
+            Some(bases) => bases,
+            None => match reference.sequence(&info.name) {
+                Ok(sequence) => composition(&sequence),
+                // Reads on a sequence the reference lacks had MD tags.
+                Err(ReferenceError::UnknownSequence(_)) => continue,
+                Err(source) => {
+                    return Err(ProfileError::Composition {
+                        sequence: String::from_utf8_lossy(&info.name).into_owned(),
+                        source,
+                    });
+                }
+            },
+        };
+        genome.sequences += 1;
+        for (all, these) in genome.bases.iter_mut().zip(bases) {
+            *all += these;
+        }
+    }
+    Ok(genome)
 }
 
 /// What a [`Profile`] is written with: the facts about the run that are not
@@ -844,11 +1008,21 @@ fn edit_distance_rows(out: &mut String, name: &str, tally: &Tally) {
     }
 }
 
-/// The rows of one stratum in `composition.tsv`.
+/// The rows of one stratum in `composition.tsv`: the reference bases next
+/// to the end, if they were counted, at negative positions, and then the read
+/// bases.
 fn composition_rows(out: &mut String, name: &str, tally: &Tally) {
     let counts = &tally.counts;
+    let flanks = &tally.flanks;
     for (end, end_name) in ENDS {
         for (strand, strand_name) in STRANDS {
+            for distance in (0..flanks.around()).rev() {
+                let _ = write!(out, "{name}\t{end_name}\t{strand_name}\t-{}", distance + 1);
+                for base in READ_BASES {
+                    let _ = write!(out, "\t{}", flanks.get(end, strand, distance, base));
+                }
+                out.push('\n');
+            }
             for position in 0..counts.window() {
                 let _ = write!(out, "{name}\t{end_name}\t{strand_name}\t{}", position + 1);
                 for read in READ_BASES {
@@ -909,6 +1083,28 @@ fn counts_json(counts: &Counts) -> Value {
         }
     }
     Value::Array(entries)
+}
+
+/// The reference bases of `composition.tsv` in the summary file: by end and
+/// strand, the number of each base at every distance from the end, the one
+/// next to the end first.
+fn flanks_json(flanks: &Flanks) -> Value {
+    let mut ends = Map::new();
+    for (end, end_name) in ENDS {
+        let mut strands = Map::new();
+        for (strand, strand_name) in STRANDS {
+            let mut bases = Map::new();
+            for base in READ_BASES {
+                let along: Vec<u64> = (0..flanks.around())
+                    .map(|distance| flanks.get(end, strand, distance, base))
+                    .collect();
+                bases.insert(base.to_char().to_string(), json!(along));
+            }
+            strands.insert(strand_name.to_string(), Value::Object(bases));
+        }
+        ends.insert(end_name.to_owned(), Value::Object(strands));
+    }
+    Value::Object(ends)
 }
 
 /// `composition.tsv` in the summary file: by end and strand, the number of
@@ -981,6 +1177,7 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally) -> Value {
     );
     entry.insert("counts".to_owned(), counts_json(&tally.counts));
     entry.insert("composition".to_owned(), composition_json(&tally.counts));
+    entry.insert("flanks".to_owned(), flanks_json(&tally.flanks));
     Value::Object(entry)
 }
 
@@ -1115,6 +1312,7 @@ impl ProfileReport<'_> {
                 "command": "profile",
                 "positions": "native",
                 "window": self.window(),
+                "around": profile.around(),
                 "excluded_flags": filter::flag_names(filter.excluded_flags),
                 "required_flags": filter::flag_names(filter.required_flags),
                 "min_mapping_quality": filter.min_mapping_quality,
@@ -1149,6 +1347,17 @@ impl ProfileReport<'_> {
                 "skipped": named(&skip_names, &profile.skipped),
                 "md_replaced_by_reference": profile.md_replaced,
             },
+            "reference_composition": profile.genome.map(|genome| {
+                let [a, c, g, t, other] = genome.bases;
+                json!({
+                    "sequences": genome.sequences,
+                    "A": a,
+                    "C": c,
+                    "G": g,
+                    "T": t,
+                    "N": other,
+                })
+            }),
             "strata_counted": profile.strata.len(),
             "strata": [],
         });

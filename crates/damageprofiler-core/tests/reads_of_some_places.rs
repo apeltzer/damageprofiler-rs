@@ -27,7 +27,7 @@ use std::time::{Duration, SystemTime};
 use damageprofiler_core::filter::ReadFilter;
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
-use damageprofiler_core::profile::{self, Emit, Profile};
+use damageprofiler_core::profile::{self, Emit, Profile, Window};
 use damageprofiler_core::record::Record;
 use damageprofiler_core::sampling::{Sampling, Subsample};
 use damageprofiler_core::selection::{self, Place, Region, Selection};
@@ -157,7 +157,7 @@ fn counted(
     profile::count_selected(
         &mut file,
         None,
-        25,
+        Window::new(25, 0),
         by,
         sampling,
         selection.as_ref(),

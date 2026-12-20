@@ -29,7 +29,7 @@ mod plain;
 
 pub use dp11::Dp11View;
 pub use mapdamage::MapDamageView;
-pub use native::NativeView;
+pub use native::{NativeView, flanks};
 
 /// Stands for "no base on this side" in a [`Column`]: the reference byte of an
 /// inserted base, the read byte of a deleted one.
@@ -225,6 +225,16 @@ pub struct AlignedReference<'a> {
     pub before: Option<u8>,
     /// The reference base just right of the alignment, if known.
     pub after: Option<u8>,
+    /// Up to the number of flanking bases that were asked for from the
+    /// reference sequence left of the alignment, in reference order, so that
+    /// the last is next to it; as stored. Fewer where the sequence begins,
+    /// none without a reference sequence.
+    ///
+    /// These come from the reference sequence even when `bases` and `before`
+    /// come from an `MD` tag.
+    pub left: &'a [u8],
+    /// The same right of the alignment, the first next to it.
+    pub right: &'a [u8],
 }
 
 impl<'a> AlignedReference<'a> {
@@ -234,6 +244,8 @@ impl<'a> AlignedReference<'a> {
             bases,
             before: None,
             after: None,
+            left: &[],
+            right: &[],
         }
     }
 }
@@ -621,6 +633,8 @@ mod against_plain {
                 bases: &bases,
                 before,
                 after,
+                left: &[],
+                right: &[],
             };
             let window = numbers.of(&[0, 1, 2, 3, 5, 10, 25, 100, 1000]);
             for native in [true, false] {

@@ -30,6 +30,142 @@ pub enum SoftClips {
     Excluded,
 }
 
+/// The symbols a flanking base is counted as: `A`, `C`, `G`, `T` and the rest.
+const FLANK_SYMBOLS: u32 = 5;
+
+/// The reference bases next to the ends of the molecules: by end, strand,
+/// distance from the end and base.
+///
+/// A group of reads with few flanking bases keeps a list of the counts that
+/// are not zero; the list becomes an array once the array is smaller. Which
+/// of the two holds the counts follows from what they are, so two `Flanks`
+/// that count the same are equal field by field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Flanks {
+    /// Bases counted on each side.
+    around: u32,
+    /// The counts by key in ascending order, while there are few.
+    few: Vec<(u32, u64)>,
+    /// A count for every key once there are many; empty before.
+    all: Vec<u64>,
+}
+
+impl Flanks {
+    /// Nothing counted, for up to `around` bases on each side.
+    pub const fn new(around: u32) -> Self {
+        Self {
+            around,
+            few: Vec::new(),
+            all: Vec::new(),
+        }
+    }
+
+    /// Bases counted on each side.
+    pub const fn around(&self) -> u32 {
+        self.around
+    }
+
+    /// Number of keys.
+    const fn cells(&self) -> usize {
+        self.around as usize * 4 * FLANK_SYMBOLS as usize
+    }
+
+    const fn key(end: End, strand: Strand, distance: u32, symbol: Symbol) -> u32 {
+        ((distance * 2 + end as u32) * 2 + strand as u32) * FLANK_SYMBOLS + symbol as u32
+    }
+
+    /// Counts the flanking bases of one end of a molecule, the one next to the
+    /// end first, already complemented for the reverse strand. Bases beyond
+    /// [`around`](Self::around) are left out.
+    ///
+    /// # Panics
+    ///
+    /// If a symbol is a gap.
+    #[inline]
+    pub fn add(&mut self, end: End, strand: Strand, bases: impl IntoIterator<Item = Symbol>) {
+        let bases = (0..self.around).zip(bases);
+        if self.all.is_empty() {
+            for (distance, symbol) in bases {
+                assert!(symbol != Symbol::Gap, "a gap as a flanking base");
+                self.add_key(Self::key(end, strand, distance, symbol), 1);
+            }
+        } else {
+            // Once there is a count for every key, a base is one addition.
+            for (distance, symbol) in bases {
+                assert!(symbol != Symbol::Gap, "a gap as a flanking base");
+                self.all[Self::key(end, strand, distance, symbol) as usize] += 1;
+            }
+        }
+    }
+
+    fn add_key(&mut self, key: u32, n: u64) {
+        if n == 0 {
+            return;
+        }
+        if self.all.is_empty() {
+            match self.few.binary_search_by_key(&key, |&(known, _)| known) {
+                Ok(at) => self.few[at].1 += n,
+                Err(at) => {
+                    self.few.insert(at, (key, n));
+                    // An entry of the list takes twice the room of a count.
+                    if self.few.len() * 2 > self.cells() {
+                        self.all = vec![0; self.cells()];
+                        for (key, n) in std::mem::take(&mut self.few) {
+                            self.all[key as usize] += n;
+                        }
+                    }
+                }
+            }
+        } else {
+            self.all[key as usize] += n;
+        }
+    }
+
+    /// The number of `symbol` at `distance` (0 for the base next to the end)
+    /// from `end` on `strand`.
+    pub fn get(&self, end: End, strand: Strand, distance: u32, symbol: Symbol) -> u64 {
+        if distance >= self.around || symbol == Symbol::Gap {
+            return 0;
+        }
+        let key = Self::key(end, strand, distance, symbol);
+        if self.all.is_empty() {
+            self.few
+                .binary_search_by_key(&key, |&(known, _)| known)
+                .map_or(0, |at| self.few[at].1)
+        } else {
+            self.all[key as usize]
+        }
+    }
+
+    /// Whether nothing was counted.
+    pub fn is_empty(&self) -> bool {
+        self.few.is_empty() && self.all.is_empty()
+    }
+
+    /// Adds what `other` counted.
+    ///
+    /// # Panics
+    ///
+    /// If the two count different numbers of bases.
+    pub fn merge(&mut self, other: &Self) {
+        assert_eq!(self.around, other.around, "flanks of different widths");
+        if other.all.is_empty() {
+            for &(key, n) in &other.few {
+                self.add_key(key, n);
+            }
+        } else {
+            for (key, &n) in (0..).zip(&other.all) {
+                self.add_key(key, n);
+            }
+        }
+    }
+
+    /// Roughly the bytes the counts take.
+    pub fn bytes(&self) -> usize {
+        self.few.capacity() * size_of::<(u32, u64)>() + self.all.capacity() * size_of::<u64>()
+    }
+}
+
 /// The counters of one group of reads.
 ///
 /// The counts of the columns are a [`Counts`] unless the tally is one of very
@@ -45,6 +181,8 @@ pub struct Tally<C = Counts> {
     pub edit_distances: Histogram,
     /// Soft-clipped bases per read.
     pub soft_clipped: Histogram,
+    /// The reference bases next to the ends of the molecules.
+    pub flanks: Flanks,
     /// Number of reads.
     pub reads: u64,
 }
@@ -61,6 +199,7 @@ impl Tally {
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
             soft_clipped: Histogram::new(),
+            flanks: Flanks::new(0),
             reads: 0,
         }
     }
@@ -78,9 +217,17 @@ impl Tally {
         Self::new(window, SoftClips::Excluded)
     }
 
+    /// The same tally, counting up to `around` reference bases next to each
+    /// end of a molecule.
+    #[must_use]
+    pub fn with_flanks(mut self, around: u32) -> Self {
+        self.flanks = Flanks::new(around);
+        self
+    }
+
     /// A tally with the same settings and nothing counted, for another thread.
     pub fn fresh(&self) -> Self {
-        Self::new(self.counts.window(), self.soft_clips)
+        Self::new(self.counts.window(), self.soft_clips).with_flanks(self.flanks.around())
     }
 
     /// A tally with the same settings and nothing counted that takes little
@@ -90,7 +237,9 @@ impl Tally {
     ///
     /// If the window does not [fit](SparseCounts::fits) a list of cells.
     pub fn fresh_small(&self) -> Tally<SparseCounts> {
-        Tally::small(self.counts.window(), self.soft_clips)
+        let mut small = Tally::small(self.counts.window(), self.soft_clips);
+        small.flanks = Flanks::new(self.flanks.around());
+        small
     }
 
     /// Roughly the bytes the tally takes.
@@ -109,6 +258,7 @@ impl<C> Tally<C> {
         self.lengths.iter().map(Histogram::bytes).sum::<usize>()
             + self.edit_distances.bytes()
             + self.soft_clipped.bytes()
+            + self.flanks.bytes()
     }
 
     /// Adds everything of `other` but its counts of columns.
@@ -122,6 +272,7 @@ impl<C> Tally<C> {
         }
         self.edit_distances.merge(&other.edit_distances);
         self.soft_clipped.merge(&other.soft_clipped);
+        self.flanks.merge(&other.flanks);
         self.reads += other.reads;
     }
 }
@@ -139,6 +290,7 @@ impl Tally<SparseCounts> {
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
             soft_clipped: Histogram::new(),
+            flanks: Flanks::new(0),
             reads: 0,
         }
     }
@@ -155,7 +307,8 @@ impl Tally<SparseCounts> {
 
     /// The same tally with a number for every cell.
     pub fn to_full(&self) -> Tally {
-        let mut full = Tally::new(self.counts.window(), self.soft_clips);
+        let mut full =
+            Tally::new(self.counts.window(), self.soft_clips).with_flanks(self.flanks.around());
         self.add_to(&mut full);
         full
     }
@@ -200,6 +353,7 @@ impl Tally<SparseCounts> {
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
             soft_clipped: Histogram::new(),
+            flanks: Flanks::new(self.flanks.around()),
             reads: 0,
         };
         mid.merge_histograms(self);
@@ -216,7 +370,8 @@ impl Tally<Counts16> {
 
     /// The same tally with a 64-bit number for every cell.
     pub fn to_full(&self) -> Tally {
-        let mut full = Tally::new(self.counts.window(), self.soft_clips);
+        let mut full =
+            Tally::new(self.counts.window(), self.soft_clips).with_flanks(self.flanks.around());
         self.add_to(&mut full);
         full
     }
@@ -329,6 +484,65 @@ mod tests {
     fn walk<V: AlignmentView>(view: &V, tally: &mut Tally, read: &Record, reference: &str) {
         view.walk(read, &AlignedReference::new(reference.as_bytes()), tally)
             .unwrap();
+    }
+
+    #[test]
+    fn flanks_are_counted_by_end_strand_distance_and_base() {
+        use Symbol::{A, C, G, Other, T};
+        let mut flanks = Flanks::new(3);
+        // Bases beyond the width are left out.
+        flanks.add(End::Five, Strand::Forward, [A, C, G, T]);
+        flanks.add(End::Three, Strand::Reverse, [Other, Other]);
+        assert_eq!(flanks.get(End::Five, Strand::Forward, 0, A), 1);
+        assert_eq!(flanks.get(End::Five, Strand::Forward, 2, G), 1);
+        assert_eq!(flanks.get(End::Five, Strand::Forward, 3, T), 0);
+        assert_eq!(flanks.get(End::Five, Strand::Reverse, 0, A), 0);
+        assert_eq!(flanks.get(End::Three, Strand::Reverse, 1, Other), 1);
+        assert_eq!(flanks.get(End::Three, Strand::Reverse, 1, Symbol::Gap), 0);
+        assert!(!flanks.is_empty() && Flanks::new(3).is_empty());
+    }
+
+    #[test]
+    fn flanks_hold_the_same_however_they_were_added_up() {
+        // 60 keys: a list while at most 30 are used, an array after that.
+        let mut one = Flanks::new(3);
+        let mut halves = [Flanks::new(3), Flanks::new(3)];
+        let mut reads = 0;
+        for end in End::BOTH {
+            for strand in [Strand::Forward, Strand::Reverse] {
+                for base in [Symbol::A, Symbol::C, Symbol::G, Symbol::T, Symbol::Other] {
+                    let bases = [base, base, Symbol::A];
+                    one.add(end, strand, bases);
+                    halves[reads % 2].add(end, strand, bases);
+                    reads += 1;
+                }
+            }
+        }
+        assert!(!one.all.is_empty(), "an array by now");
+        assert!(halves.iter().all(|half| half.all.is_empty()), "lists");
+        let mut merged = halves[1].clone();
+        merged.merge(&halves[0]);
+        assert_eq!(merged, one);
+        let mut other_way = halves[0].clone();
+        other_way.merge(&halves[1]);
+        assert_eq!(other_way, one);
+        assert_eq!(one.get(End::Three, Strand::Reverse, 2, Symbol::A), 5);
+        // A tally keeps its width through every form.
+        let tally = Tally::native(5).with_flanks(3);
+        let mut small = tally.fresh_small();
+        small.flanks.add(End::Five, Strand::Forward, [Symbol::C]);
+        assert_eq!(small.to_full().flanks.around(), 3);
+        assert_eq!(
+            small.to_mid().map(|mid| mid.to_full().flanks),
+            Some(small.flanks.clone())
+        );
+        assert_eq!(tally.fresh().flanks, Flanks::new(3));
+    }
+
+    #[test]
+    #[should_panic(expected = "flanks of different widths")]
+    fn flanks_of_different_widths_do_not_merge() {
+        Flanks::new(3).merge(&Flanks::new(4));
     }
 
     #[test]

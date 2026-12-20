@@ -3,11 +3,11 @@
 //!
 //! Every case under `tests/golden/mapdamage` is run with the options of
 //! `profile` that do what the case's options of mapDamage do, in a directory
-//! that holds its inputs under the names mapDamage saw. The four tables have
-//! to be the same, but for the first line of the two that begin with comments,
-//! which names the program, and the order of the rows of `lgdistribution.txt`,
-//! which mapDamage writes in the order it first saw the lengths. `dnacomp.txt`
-//! follows with M4-03. The cases of [`DIFFERENT`] show registered deviations
+//! that holds its inputs under the names mapDamage saw. The five tables have
+//! to be the same, but for the first line of the three that begin with
+//! comments, which names the program, and the order of the rows of
+//! `lgdistribution.txt`, which mapDamage writes in the order it first saw the
+//! lengths. The cases of [`DIFFERENT`] show registered deviations
 //! (`docs/deviations.md`): there the tables it names differ, and only those.
 
 use std::collections::BTreeMap;
@@ -39,15 +39,16 @@ fn list(text: &str, key: &str) -> Vec<String> {
 }
 
 /// The tables this tool writes, of those mapDamage writes.
-const TABLES: [&str; 4] = [
+const TABLES: [&str; 5] = [
     "misincorporation.txt",
+    "dnacomp.txt",
     "lgdistribution.txt",
     "5pCtoT_freq.txt",
     "3pGtoA_freq.txt",
 ];
 
 /// Cases that show a deviation: its identifier and the tables that differ.
-/// Where mapDamage failed, it wrote no table, and this tool writes all four.
+/// Where mapDamage failed, it wrote no table, and this tool writes all five.
 const DIFFERENT: [(&str, &str, &[&str]); 3] = [
     (
         "skipped-regions",
@@ -57,7 +58,7 @@ const DIFFERENT: [(&str, &str, &[&str]); 3] = [
     (
         "qualities-q20-unscored",
         "D-24",
-        &["misincorporation.txt", "lgdistribution.txt"],
+        &["misincorporation.txt", "dnacomp.txt", "lgdistribution.txt"],
     ),
     ("past-the-end", "D-25", &[]),
 ];
@@ -170,10 +171,9 @@ fn the_tables_are_those_of_mapdamage() {
                 TABLES.len(),
                 "{case}: the recording lacks a table"
             );
-            assert_eq!(
-                others,
-                ["dnacomp.txt"],
-                "{case}: files of mapDamage not compared"
+            assert!(
+                others.is_empty(),
+                "{case}: files of mapDamage not compared: {others:?}"
             );
         }
 

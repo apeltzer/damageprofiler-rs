@@ -1,7 +1,7 @@
 # Output of `damageprofiler-rs profile`
 
 ```sh
-damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 25] \
+damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--around 10] [--window 25] \
     [--by reference,library] [--min-reads-per-stratum 1] \
     [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
     [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
@@ -11,9 +11,9 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 
     [--emit mapdamage-2.2.3]
 ```
 
-writes seven files and `report.html` into the output directory and three plots into `plots/` below it, and with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`. This page says what is in them.
+writes seven files and `report.html` into the output directory and three plots into `plots/` below it, and with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`, five with `-r`. This page says what is in them.
 
-The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.1, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. With `-r`, the bases of the reference next to the reads are counted too ([below](#composition-tsv)). The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.2, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
 ## Which reads are counted
 
@@ -263,7 +263,17 @@ One row per end and position, both strands together.
 
 ### `composition.tsv`
 
-One row per end, strand and position with the number of read bases `A`, `C`, `G`, `T` and `N` there. Inserted bases are in it; clipped bases and deletions are not.
+One row per group, end, strand and position with the number of read bases `A`, `C`, `G`, `T` and `N` there. Inserted bases are in it; clipped bases and deletions are not.
+
+With `-r`, rows with negative positions come before them, with the bases of the reference next to the molecule: at the 5' end, -1 is the reference base just before the molecule's first base, -2 the one before that; at the 3' end, -1 is the base just after its last base. They are taken on the strand of the molecule, so for a reverse-strand read they are complemented and the 5' side is the right one on the reference. `N` counts every base of the FASTA other than `A`, `C`, `G` and `T`, in either case. `--around N` sets how many positions, 10 unless given and at most 1,000; `--around 0` leaves the rows out, and so does a run without `-r`, where `--around` above 0 is an error on the command line.
+
+- The bases come from the FASTA for every read, also for reads with `MD` tags, which do not hold them.
+- An end of a molecule that is clipped, by a soft or a hard clip, gets no rows: the reference next to the alignment is not next to the molecule there.
+- Near either end of a reference sequence a read gets fewer bases, and none past it.
+
+The bases of the reference sequences that the reads are on are in the summary file, as `reference_composition`, to compare the rows with: each sequence that has a counted read, counted once.
+
+**Reading the reference.** Input sorted by position asks for one reference sequence after the other, and each is read whole from the FASTA once. When a read is on a sequence that comes before the previous read's sequence in the header, the input is not sorted, and from then on only the bases around each read are read, so that memory stays that of one sequence; the bases of the sequences that were not read whole are counted at the end. The output is the same either way. On a BAM file of 2.9 million reads of 100 bases with `MD` tags on one chromosome of 63 million bases, one thread took 1.97 s with the reference bases next to the reads and 1.84 s with `--around 0`, as long as without them before; the run held 67 MiB, the chromosome included, where `--around 0` needs no reference bases for reads with `MD` tags and held 6 MiB.
 
 ## `damageprofiler-rs.json`
 
@@ -273,7 +283,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
 | `input`, `reference` | The files as they were named on the command line; `reference` is `null` without `-r` |
-| `settings` | `command`, `positions` (`native`), `window`, `excluded_flags` and `required_flags` (lists of the names of the [flags](#filters), `unmapped` always among the excluded), `min_mapping_quality` and `min_base_quality` (0 unless given), `only_merged`, `min_length` and `max_length` (`null` unless given), `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
+| `settings` | `command`, `positions` (`native`), `window`, `around` (the reference bases counted next to each end; 0 without `-r`), `excluded_flags` and `required_flags` (lists of the names of the [flags](#filters), `unmapped` always among the excluded), `min_mapping_quality` and `min_base_quality` (0 unless given), `only_merged`, `min_length` and `max_length` (`null` unless given), `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
 | `reads.records` | Records of the input: all of them, unless the run stopped at `--max-reads`. With `--references` or `--regions`, the records at the chosen places |
 | `reads.stopped_at_max_reads` | `true` if the run stopped because `--max-reads` reads were counted, `false` otherwise |
 | `reads.not_sampled` | Records outside the share of `--subsample`; 0 without it |
@@ -281,6 +291,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | `reads.filtered` | Reads left out, by reason: each of the twelve flags, `without_required_flags`, `mapping_quality`, `not_merged`, `length` and `no_base_qualities`, all of them always there. A read is counted under the first reason that applies, in this order ([filters](#filters)) |
 | `reads.skipped` | Reads skipped, by reason: `md_unusable`, `past_reference_end`, `unplaced` |
 | `reads.md_replaced_by_reference` | Reads with an unusable `MD` tag whose bases came from the reference |
+| `reference_composition` | `sequences`, the number of reference sequences with a counted read, and how many of their bases are `A`, `C`, `G` and `T`, in either case, and `N`, every other base. `null` without `-r` or with `--around 0` |
 | `strata_counted` | Number of groups that were counted, `all` not among them; 0 without `--by`. It can be larger than the number of entries in `strata`, which leaves out groups below `--min-reads-per-stratum` |
 | `strata[].name`, `reads`, `reads_forward`, `reads_reverse` | `all` first, then every group that is in the tables, with its reads |
 | `strata[].keys` | For a group, its value for each key, written as in the name. `all` has no such entry |
@@ -290,17 +301,19 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | `strata[].edit_distance` | `edit_distance.tsv`: `[edit distance, count]` pairs, smallest first |
 | `strata[].counts` | `counts.tsv`: one entry for every `end`, `strand`, `reference`, `read` and `context` that was seen at a position of the window, with `counts`, its count at each position, position 1 first. The entries are ordered by end, strand, reference, read and context, as the rows of the table are at each position |
 | `strata[].composition` | `composition.tsv`: for `5p` and `3p` and the strands `+` and `-`, the number of each read base `A`, `C`, `G`, `T` and `N` at each position |
+| `strata[].flanks` | The rows of `composition.tsv` with negative positions, in the same form: the number of each reference base at each distance, the base next to the end first, `around` numbers in each list |
 
 The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
 
-**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.1.schema.json`](../schema/damageprofiler-rs-1.1.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.1.schema.json. The schema refuses every key that it does not describe.
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.2.schema.json`](../schema/damageprofiler-rs-1.2.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.2.schema.json. The schema refuses every key that it does not describe.
 
-**Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.1 does not fit the schema of 1.0, which refuses its new keys.
+**Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.2 does not fit the schema of 1.1, which refuses its new keys.
 
 | Version | Changes |
 | --- | --- |
 | 1.0 | The first |
 | 1.1 | The settings of the [filters](#filters): `required_flags`, `min_mapping_quality`, `only_merged`, `min_length`, `max_length`, `min_base_quality`, and seven more flags that `excluded_flags` can name; their reasons in `reads.filtered`. A file of 1.0 is that of a run with the default filters, and `report` reads both |
+| 1.2 | The bases of the reference next to the reads and in the sequences they are on: `settings.around`, `strata[].flanks` and `reference_composition`. `report` reads 1.0, 1.1 and 1.2 |
 
 **Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
 
@@ -353,17 +366,18 @@ damageprofiler-rs report -i results/damageprofiler-rs.json -o results/ \
 
 draws the plots and `report.html` again from the summary file, without the input. With the options of the run, the files are those that `profile` wrote, byte for byte; with others, those that `profile` would have written with them, for example with the same `--ymax` for several samples after the fact. `-i -` reads the summary file from standard input. The title is the file name of the run's input unless given, and `--plot-positions` can be at most the window of the run.
 
-The counters are rebuilt from `counts`, `lengths` and `edit_distance` of each entry; the curves and the summary of the lengths, which follow from them, are not read. A file of format 1.x is read, and keys that 1.1 does not have are passed over. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, and a number of reads that the lengths or the edit distances do not add up to. Nothing is written then.
+The counters are rebuilt from `counts`, `lengths` and `edit_distance` of each entry; the curves and the summary of the lengths, which follow from them, are not read. A file of format 1.x is read, and keys that the plots and the report do not need are passed over, those that 1.2 added among them. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, and a number of reads that the lengths or the edit distances do not add up to. Nothing is written then.
 
 A summary file written by another version of this program is drawn; the footer of the page names both versions, and `report` says so on standard error. The groups stay text until they are drawn, so a file takes about its own size in memory: 43 MB for a file of 30 MB with 5,000 groups.
 
 ## The tables of mapDamage 2.2.3
 
-`--emit mapdamage-2.2.3` writes four tables of mapDamage 2.2.3 as well, in its layout, into `compat/mapdamage/results_<input>/`. `<input>` is the file name of the input without its last extension, as mapDamage names its folder, and `stdin` for `-i -`. They are counted in the same pass from the same reads, and the other files do not change with them.
+`--emit mapdamage-2.2.3` writes four tables of mapDamage 2.2.3 as well, five with `-r`, in its layout, into `compat/mapdamage/results_<input>/`. `<input>` is the file name of the input without its last extension, as mapDamage names its folder, and `stdin` for `-i -`. They are counted in the same pass from the same reads, and the other files do not change with them.
 
 | File | What it holds |
 | --- | --- |
 | `misincorporation.txt` | For every reference sequence of the header in the order of their names, both ends (`3p`, then `5p`), both strands and the positions 1 to 70: how often each reference base was counted, their total, the twelve substitutions, the four deletions (`A>-` …), the four insertions (`->A` …) and the soft-clipped bases (`S`) |
+| `dnacomp.txt` | With `-r` only. For the same sequences, ends and strands, how often each base `A`, `C`, `G`, `T` was seen: at the 3' end the read bases at positions -70 to -1 and the 10 reference bases after the read at 1 to 10, at the 5' end the 10 reference bases before the read at -10 to -1 and the read bases at 1 to 70 |
 | `lgdistribution.txt` | Reads that are not part of a pair, by strand and length |
 | `5pCtoT_freq.txt` | The `C>T` frequency at the positions 1 to 25 of the 5' end, of all reference sequences and both strands |
 | `3pGtoA_freq.txt` | The `G>A` frequency at the positions 1 to 25 of the 3' end |
@@ -374,15 +388,16 @@ MultiQC's mapDamage module reads the last three, and names the sample after the 
 - **A pair of read and reference base** is counted when both are `A`, `C`, `G`, `T` or a gap. The reference base is counted once in its column, and the pair once more if the two differ, so a deleted base counts as a reference base. An `N` on either side is not counted.
 - **The length** of a read in `lgdistribution.txt` is the span of its alignment on the reference, deletions and skipped regions included, and only reads without the flag `paired` have one.
 - **A frequency** is the count of the substitution divided by the count of its reference base, deletions of it included; 0 when that is 0. It is written as R writes numbers: up to 15 significant digits, as few as give the number, and `5e-04` where that is narrower than `0.0005`.
-- **70 and 25 positions** are the defaults of mapDamage's `--length` and `--readplot`; `--window` does not change them.
+- **`dnacomp.txt`** counts the bases of the aligned part of the read, without its soft clips, from each end, and the 10 reference bases next to the aligned part, on the strand of the molecule: complemented for a reverse-strand read. A clipped end gets its reference bases here, as in mapDamage, though the tables of `profile` give it none. Other bases than `A`, `C`, `G`, `T` are not counted.
+- **70, 25 and 10 positions** are the defaults of mapDamage's `--length`, `--readplot` and `--around`; `--window` and `--around` of `profile` do not change them.
 
 Which reads are counted is decided as for the other files: the [filters](#filters), `--references`, `--regions`, `--subsample` and `--max-reads` apply. The flags that `profile` leaves out unless told otherwise are those that mapDamage always leaves out. `--min-baseq Q` does what mapDamage's `-Q Q` does: a read base below `Q` and the reference base under it are not counted but keep their position, soft-clipped bases are counted whatever their quality, and the tables have mapDamage's line about it. `--by` does not split these tables.
 
-The reference bases come from the `MD` tags where the reads have usable ones, so these tables can be written without `-r`, which mapDamage always needs. The second line of the two tables with comments then says `the MD tags of its reads as reference` in place of the FASTA file. The first line names this program and its version, and says that the layout is mapDamage's.
+The reference bases come from the `MD` tags where the reads have usable ones, so the tables other than `dnacomp.txt` can be written without `-r`, which mapDamage always needs. The second line of the two tables with comments then says `the MD tags of its reads as reference` in place of the FASTA file. The first line names this program and its version, and says that the layout is mapDamage's.
 
 Where they differ from mapDamage's tables, [docs/deviations.md](deviations.md#mapdamage-223) says so, D-21 to D-26: the first line, the order of the lengths, skipped regions, reads without qualities, reads past the end of their sequence, and sums too large for R. The cases under `tests/golden/mapdamage/` were recorded from the pinned mapDamage and are compared by `tests/mapdamage.rs`, and `cargo xtask differential` compares seven runs on real data ([tests/differential/record.md](../tests/differential/record.md)). The numbers of the frequency files were compared with R 4.4.2 of the same container: 16,888 fractions in `tests/golden/r/number-formatting`, and a million more once.
 
-Not written yet: `dnacomp.txt`, which needs the reference next to the reads (M4-03), mapDamage's plots and its Bayesian estimates. Its options `--length`, `--readplot` and `--merge-reference-sequences` have no counterpart.
+Not written: `dnacomp_genome.csv`, which mapDamage writes with its statistics and which `reference_composition` stands in for, mapDamage's plots, and its Bayesian estimates (M5). Its options `--length`, `--readplot` and `--merge-reference-sequences` have no counterpart.
 
 ## Exit codes
 

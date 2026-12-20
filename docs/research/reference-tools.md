@@ -527,6 +527,7 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Counts are integers | Confirmed | `mapdamage/basic` |
 | The freq files hold 15 significant digits | **New detail.** `0.307692307692308` where DamageProfiler prints `0.3076923076923077` for the same count ratio | `mapdamage/basic`, `damageprofiler/basic` |
 | `dnacomp.txt` positions | Confirmed: 5' rows run from -10 to -1 (reference flank) and then from 1; 3' rows start at -70 | `mapdamage/basic` |
+| What `dnacomp.txt` counts | Confirmed by running, against tables counted by `profile --emit mapdamage-2.2.3` with the rules of section 2: the read bases of the aligned part without soft clips, reverse-complemented for reverse reads, and the 10 reference bases next to the aligned part, also when the read is clipped, with the end of a skipped region as the end of the alignment. Only `A`, `C`, `G`, `T` are counted, lowercase as uppercase. 8 cases and 7 runs on real data with soft and hard clips, see [decision 0018](../decisions/0018-reference-flanks.md) | `mapdamage/softclip`, `mapdamage/skipped-regions`, `mapdamage/masked-reference` |
 | Soft-clipped bases are excluded | Confirmed: length is 40 for `5S40M`, both reads count at position 1, and column `S` is 1 at positions 1 to 5 | `mapdamage/softclip` |
 | Length is the reference span | Confirmed: 40 for reads with an insertion, 42 and 41 for reads with deletions of 2 and 1 | `mapdamage/indels` |
 | Insertions and deletions are counted, including `->T` | Confirmed | `mapdamage/indels` |

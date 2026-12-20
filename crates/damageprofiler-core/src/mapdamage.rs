@@ -1,4 +1,4 @@
-//! The tables of mapDamage 2.2.3: `misincorporation.txt`,
+//! The tables of mapDamage 2.2.3: `misincorporation.txt`, `dnacomp.txt`,
 //! `lgdistribution.txt`, `5pCtoT_freq.txt` and `3pGtoA_freq.txt`.
 //!
 //! Reads are walked with [`MapDamageView`], mapDamage's position convention,
@@ -14,6 +14,13 @@
 //!   to [`LENGTH`], in the column `S`.
 //! * the span of the alignment on the reference of each read without the
 //!   flag `paired`, per strand.
+//! * for `dnacomp.txt`, per reference sequence, end and strand, the bases
+//!   `A`, `C`, `G` and `T` of the aligned part of the read, without its soft
+//!   clips and whatever their quality, at the first [`LENGTH`] positions from
+//!   each end, and the [`AROUND`] reference bases on each side of the aligned
+//!   part. At the 5' end the reference bases have the positions -10 to -1 and
+//!   the read bases 1 to 70; at the 3' end the read bases have -70 to -1 and
+//!   the reference bases 1 to 10. Lowercase bases count as uppercase.
 //!
 //! The frequency files are written as mapDamage's R script writes them: for
 //! the first [`READPLOT`] positions of one end, the count of `C>T` (at the 5'
@@ -34,7 +41,7 @@ use std::sync::Arc;
 
 use crate::filter::Masked;
 use crate::r_format;
-use crate::record::{Record, Strand};
+use crate::record::{CigarKind, CigarOp, Record, Strand};
 use crate::view::{
     AlignedReference, AlignmentView, Column, ColumnKind, EventSink, MapDamageView, ReadSummary,
     WalkError,
@@ -50,9 +57,16 @@ pub const LENGTH: u32 = 70;
 /// Positions in the frequency files, mapDamage's default of `--readplot`.
 pub const READPLOT: u32 = 25;
 
-/// The files, in the order they are written.
-pub const FILES: [&str; 4] = [
+/// Reference bases on each side of a read in `dnacomp.txt`, mapDamage's
+/// default of `--around`.
+pub const AROUND: u32 = 10;
+
+/// The files, in the order they are written. `dnacomp.txt` needs the
+/// reference bases next to the reads, so it is written only when the bases
+/// came from a reference file.
+pub const FILES: [&str; 5] = [
     "misincorporation.txt",
+    "dnacomp.txt",
     "lgdistribution.txt",
     "5pCtoT_freq.txt",
     "3pGtoA_freq.txt",
@@ -98,9 +112,37 @@ const SYMBOL: [u8; 256] = {
 const CELLS: usize = SYMBOLS * SYMBOLS + 1;
 const CLIPPED: usize = CELLS - 1;
 
-/// Counters of one reference sequence: per end (3' first, as written), then
-/// strand (`+` first), then position.
-const PER_REFERENCE: usize = 2 * 2 * LENGTH as usize * CELLS;
+/// The counters of `misincorporation.txt` for one reference sequence: per
+/// end (3' first, as written), then strand (`+` first), then position.
+const MISINCORPORATION: usize = 2 * 2 * LENGTH as usize * CELLS;
+
+/// Rows of `dnacomp.txt` per reference sequence, end and strand.
+const ROWS: usize = (AROUND + LENGTH) as usize;
+
+/// The counters of one reference sequence: those of `misincorporation.txt`,
+/// then those of `dnacomp.txt`, per end and strand as above, then row in the
+/// order of the file, then base.
+const PER_REFERENCE: usize = MISINCORPORATION + 2 * 2 * ROWS * 4;
+
+/// Where the counters of `A` in a row of `dnacomp.txt` are.
+#[inline]
+const fn row(end: usize, strand: usize, row: usize) -> usize {
+    MISINCORPORATION + ((end * 2 + strand) * ROWS + row) * 4
+}
+
+/// The index of a base of `dnacomp.txt` among `A`, `C`, `G`, `T`, from a byte
+/// of either case; 4 for every other byte. The complement of index `i` is
+/// `i ^ 3`.
+const BASE_INDEX: [u8; 256] = {
+    let mut table = [4; 256];
+    let mut i = 0;
+    while i < 4 {
+        table[b"ACGT"[i] as usize] = i as u8;
+        table[b"acgt"[i] as usize] = i as u8;
+        i += 1;
+    }
+    table
+};
 
 const THREE_PRIME: usize = 0;
 const FIVE_PRIME: usize = 1;
@@ -206,6 +248,72 @@ impl EventSink for Sink<'_> {
     }
 }
 
+/// Counts the bases of `dnacomp.txt` of one read into the counters of its
+/// reference sequence.
+fn compose(counters: &mut [u64], record: &Record, reference: &AlignedReference<'_>, strand: usize) {
+    let clip = |ops: &mut dyn Iterator<Item = &CigarOp>| -> usize {
+        ops.skip_while(|op| op.kind == CigarKind::HardClip)
+            .take_while(|op| op.kind == CigarKind::SoftClip)
+            .map(|op| op.len as usize)
+            .sum()
+    };
+    let left = clip(&mut record.cigar.iter());
+    let right = clip(&mut record.cigar.iter().rev());
+    let sequence = &record.sequence;
+    let aligned = sequence
+        .get(left..sequence.len().saturating_sub(right))
+        .unwrap_or_default();
+    let reverse = strand == 1;
+    let complement = if reverse { 3 } else { 0 };
+    let length = LENGTH as usize;
+    let around = AROUND as usize;
+    let block = |end| row(end, strand, 0)..row(end, strand, ROWS);
+    let (three, five) = counters.split_at_mut(block(FIVE_PRIME).start);
+    let three = &mut three[block(THREE_PRIME)];
+    let five = &mut five[..ROWS * 4];
+    let add = |rows: &mut [u64], at: usize, byte: u8| {
+        let base = BASE_INDEX[byte as usize] as usize;
+        if base < 4 {
+            rows[at * 4 + (base ^ complement)] += 1;
+        }
+    };
+    // The read bases from each end of the molecule: rows `around` on for
+    // positions 1 to 70 at the 5' end, rows 69 down to 0 for -1 to -70 at the
+    // 3' end. The 5' end of a reverse read is its last aligned base.
+    let n = aligned.len().min(length);
+    for k in 0..n {
+        let (first, last) = if reverse {
+            (aligned[aligned.len() - 1 - k], aligned[k])
+        } else {
+            (aligned[k], aligned[aligned.len() - 1 - k])
+        };
+        add(five, around + k, first);
+        add(three, length - 1 - k, last);
+    }
+    // The reference bases, the nearest first: before the 5' end in rows
+    // `around - 1` down to 0 (positions -1 to -10), after the 3' end in rows
+    // 70 on (positions 1 to 10). The left flank is stored in reference order,
+    // so its nearest base is its last; the 5' end of a reverse read is on the
+    // right.
+    let left = reference.left;
+    for k in 0..left.len().min(around) {
+        let byte = left[left.len() - 1 - k];
+        if reverse {
+            add(three, length + k, byte);
+        } else {
+            add(five, around - 1 - k, byte);
+        }
+    }
+    let right = reference.right;
+    for (k, &byte) in right.iter().take(around).enumerate() {
+        if reverse {
+            add(five, around - 1 - k, byte);
+        } else {
+            add(three, length + k, byte);
+        }
+    }
+}
+
 /// What the comment lines of the files say about the run.
 #[derive(Clone, Copy, Debug)]
 pub struct About<'a> {
@@ -292,8 +400,10 @@ impl MapDamage {
                 },
             )?;
         }
+        let span = sink.span;
+        compose(sink.counters, record, reference, strand);
         if !record.flags.is_paired() {
-            *self.lengths[strand].entry(sink.span).or_insert(0) += 1;
+            *self.lengths[strand].entry(span).or_insert(0) += 1;
         }
         Ok(())
     }
@@ -322,32 +432,15 @@ impl MapDamage {
     /// the header in the order of their names, end, strand and position.
     /// Reference sequences of the same name are counted together.
     pub fn write_misincorporation(&self, about: &About<'_>, out: &mut dyn Write) -> io::Result<()> {
-        about.head(out)?;
-        if about.min_base_quality > 0 {
-            writeln!(
-                out,
-                "# Bases with a Phred score < {} were filtered out",
-                about.min_base_quality
-            )?;
-        }
-        writeln!(
-            out,
-            "# Chr: reference from sam/bam header, End: from which termini of DNA sequences, \
-             Std: strand of reads"
-        )?;
+        self.head_of_tables(about, out)?;
         write!(out, "Chr\tEnd\tStd\tPos\tA\tC\tG\tT\tTotal")?;
         for (name, _) in MUTATIONS {
             write!(out, "\t{name}")?;
         }
         writeln!(out)?;
 
-        let mut by_name: BTreeMap<&str, Vec<&[u64]>> = BTreeMap::new();
-        for (name, table) in self.names.iter().zip(&self.tables) {
-            let tables = by_name.entry(name).or_default();
-            tables.extend(table.as_deref());
-        }
         let mut sums = [0u64; CELLS];
-        for (name, tables) in by_name {
+        for (name, tables) in self.by_name() {
             for (end, end_name) in [(THREE_PRIME, "3p"), (FIVE_PRIME, "5p")] {
                 for (strand, strand_name) in [(0, '+'), (1, '-')] {
                     for position in 0..LENGTH as usize {
@@ -373,6 +466,69 @@ impl MapDamage {
             }
         }
         Ok(())
+    }
+
+    /// Writes `dnacomp.txt`: a row for every reference sequence of the header
+    /// in the order of their names, end, strand and position. Reference
+    /// sequences of the same name are counted together.
+    pub fn write_dnacomp(&self, about: &About<'_>, out: &mut dyn Write) -> io::Result<()> {
+        self.head_of_tables(about, out)?;
+        writeln!(out, "Chr\tEnd\tStd\tPos\tA\tC\tG\tT\tTotal")?;
+        let length = i64::from(LENGTH);
+        let around = i64::from(AROUND);
+        for (name, tables) in self.by_name() {
+            for (end, end_name) in [(THREE_PRIME, "3p"), (FIVE_PRIME, "5p")] {
+                let positions: Vec<i64> = if end == THREE_PRIME {
+                    (-length..0).chain(1..=around).collect()
+                } else {
+                    (-around..0).chain(1..=length).collect()
+                };
+                for (strand, strand_name) in [(0, '+'), (1, '-')] {
+                    for (at, position) in positions.iter().enumerate() {
+                        let start = row(end, strand, at);
+                        let mut bases = [0u64; 4];
+                        for table in &tables {
+                            for (sum, count) in bases.iter_mut().zip(&table[start..start + 4]) {
+                                *sum += count;
+                            }
+                        }
+                        write!(out, "{name}\t{end_name}\t{strand_name}\t{position}")?;
+                        for count in bases {
+                            write!(out, "\t{count}")?;
+                        }
+                        writeln!(out, "\t{}", bases.iter().sum::<u64>())?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The counters of each name, the names in order.
+    fn by_name(&self) -> BTreeMap<&str, Vec<&[u64]>> {
+        let mut by_name: BTreeMap<&str, Vec<&[u64]>> = BTreeMap::new();
+        for (name, table) in self.names.iter().zip(&self.tables) {
+            let tables = by_name.entry(name).or_default();
+            tables.extend(table.as_deref());
+        }
+        by_name
+    }
+
+    /// The comment lines of `misincorporation.txt` and `dnacomp.txt`.
+    fn head_of_tables(&self, about: &About<'_>, out: &mut dyn Write) -> io::Result<()> {
+        about.head(out)?;
+        if about.min_base_quality > 0 {
+            writeln!(
+                out,
+                "# Bases with a Phred score < {} were filtered out",
+                about.min_base_quality
+            )?;
+        }
+        writeln!(
+            out,
+            "# Chr: reference from sam/bam header, End: from which termini of DNA sequences, \
+             Std: strand of reads"
+        )
     }
 
     /// Writes `lgdistribution.txt`: the reads without the flag `paired` per
@@ -436,12 +592,21 @@ impl MapDamage {
         Ok(())
     }
 
-    /// Writes the four [`FILES`] into `directory`, which must exist.
+    /// The [`FILES`] that are written: all of them with a reference file,
+    /// all but `dnacomp.txt` without.
+    pub fn files(with_reference: bool) -> impl Iterator<Item = &'static str> {
+        FILES
+            .into_iter()
+            .filter(move |&name| with_reference || name != "dnacomp.txt")
+    }
+
+    /// Writes the [`files`](Self::files) into `directory`, which must exist.
     pub fn write_to(&self, directory: &Path, about: &About<'_>) -> io::Result<()> {
-        for name in FILES {
+        for name in Self::files(about.reference.is_some()) {
             let mut out = BufWriter::new(std::fs::File::create(directory.join(name))?);
             match name {
                 "misincorporation.txt" => self.write_misincorporation(about, &mut out)?,
+                "dnacomp.txt" => self.write_dnacomp(about, &mut out)?,
                 "lgdistribution.txt" => self.write_lgdistribution(about, &mut out)?,
                 _ => self.write_frequencies(name.starts_with("5p"), &mut out)?,
             }
