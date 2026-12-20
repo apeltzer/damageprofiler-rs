@@ -153,7 +153,9 @@ fn a_stream_given_by_name_is_read_from_its_first_byte() {
             let tables: BTreeMap<String, String> = outcome
                 .files
                 .iter()
-                .filter(|(name, _)| !name.ends_with(".json") && !name.ends_with(".svg"))
+                .filter(|(name, _)| {
+                    !name.ends_with(".json") && !name.ends_with(".svg") && !name.ends_with(".pdf")
+                })
                 .map(|(name, content)| {
                     let lines = String::from_utf8_lossy(content)
                         .lines()
@@ -216,7 +218,8 @@ fn files_and_messages_are_the_same() {
 
     let legacy = same_for_all(&directory, "legacy", &["-i", "many.sam"], None);
     assert_eq!(legacy.code, Some(0), "{}", legacy.stderr);
-    assert_eq!(legacy.files.len(), 10);
+    // Ten tables and eight plots.
+    assert_eq!(legacy.files.len(), 18);
     assert!(
         legacy.stderr.contains("20000 reads counted"),
         "{}",
@@ -230,7 +233,7 @@ fn files_and_messages_are_the_same() {
         None,
     );
     assert_eq!(species.code, Some(0), "{}", species.stderr);
-    assert_eq!(species.files.len(), 20);
+    assert_eq!(species.files.len(), 36);
 
     let profile = same_for_all(&directory, "profile", &["-i", "many.sam"], None);
     assert_eq!(profile.code, Some(0), "{}", profile.stderr);

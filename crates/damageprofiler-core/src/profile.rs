@@ -66,7 +66,7 @@ use serde_json::{Map, Value, json};
 use crate::counts::{Counts, End, Symbol};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
-use crate::plot::{Curve, DamagePlot, Histogram, Kind};
+use crate::plot::{Curve, DamagePlot, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
@@ -1089,9 +1089,14 @@ impl ProfileReport<'_> {
         };
         let damage = DamagePlot {
             title: options.title.to_owned(),
-            reads: tally.reads,
+            subtitle: format!(
+                "{}; substitution frequency by position from each end of the molecule",
+                reads_text(tally.reads)
+            ),
             positions: positions as usize,
             top: options.top,
+            ends: Ends::Both,
+            style: Style::NATIVE,
             five_prime: curves(End::Five),
             three_prime: curves(End::Three),
         };
@@ -1103,15 +1108,23 @@ impl ProfileReport<'_> {
         }
         let lengths = Histogram {
             title: options.title.to_owned(),
+            subtitle: None,
             what: "Molecule lengths".to_owned(),
             axis: "Length, clipped bases included".to_owned(),
-            bins: lengths.into_iter().collect(),
+            panels: vec![Panel {
+                name: None,
+                bins: lengths.into_iter().collect(),
+            }],
         };
         let distances = Histogram {
             title: options.title.to_owned(),
+            subtitle: None,
             what: "Edit distances".to_owned(),
             axis: "Edit distance: mismatches, inserted and deleted bases".to_owned(),
-            bins: tally.edit_distances.iter().collect(),
+            panels: vec![Panel {
+                name: None,
+                bins: tally.edit_distances.iter().collect(),
+            }],
         };
         [
             (PLOTS[0], damage.svg()),

@@ -143,7 +143,7 @@ DamageProfiler 0.4.9 is a benchmark competitor only, not a compatibility target 
 | Integer count tables | Byte-identical |
 | Frequency tables and JSON numbers | Byte-identical, which requires reproducing Java's `Double.toString`, `%.6f` rounding and `BigDecimal.toPlainString`. Any value that cannot be matched is listed in the validation report and must be within one unit in the last printed digit. |
 | `dmgprof.json` | Same keys and values. Byte-identity is the aim; Java's hash-map key order for the length tables may limit it to semantic equality. |
-| Log file, plots, PDFs | Excluded. Same file names; content checked by a smoke test only. |
+| Log file, plots, PDFs | Excluded from the byte comparison. Plot files have the same names, compared in the differential runs; what they show is tested against the tables of the same run. No log file. |
 | PMD scores | Equal at the three decimals written to the `DS` tag. Rounding ties caused by `pow` and `ln` differences are counted and reported. |
 | Rescaled BAM | Identical sequence, quality strings and `MR` tags given the same correction table. |
 | MCMC posterior summaries | Posterior means within Monte Carlo error of the mean over repeated mapDamage runs. mapDamage is unseeded, so a single run is not a fixed reference. |
@@ -193,13 +193,14 @@ Options specific to `profile`:
 As built in M1-07:
 
 - `-t` takes 1 to 100 and `-l` only 100, the values with which the Java tool finishes (D-04).
-- `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist (M3).
+- `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist (M3). Changed with M3-03, below.
 - `-sf` wins over `-s`; the lines of the file are trimmed and empty lines left out; a name is matched against the whole reference name; each name gets `<o>/<name>/`. A name must be a plain relative path, since it becomes a directory.
 - `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
 - Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
 - `--threads <N>` is accepted as a second option that the Java tool does not have, next to `--compat` (M2-01).
-- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files: no `DamageProfiler.log`, and no PDF or SVG until M3.
+- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files and, from M3-03, the eight plot files: no `DamageProfiler.log`.
 - `--compat fixed` (OP-02, built in M1-08) corrects the defects of the Java tool's writers and nothing else: D-01, D-02, D-03 and D-19. What is counted stays as the Java tool counts it, so the seven other files are identical. `dmgprof.json` keeps its metadata, `tool_name` DamageProfiler and `version` 1.1, so that the layout is exactly the Java tool's; whether a corrected file should say so in its metadata is open.
+- Added with M3-03 ([decision record](docs/decisions/0011-legacy-plots.md)): the eight plot files of DamageProfiler 1.1 under its names, three PDF and five SVG, in every folder that gets tables. They show the numbers of the tables of the same run, drawn in the style of `profile`'s plots, with every 3' curve the right way round (D-13) and the edit distances of the reads where `editDistance.txt` has zeros (D-01). `-title` sets the title (the input's file name without extension unless given), `-yaxis_dp_max` the top of the frequency axis (0.4 unless given, 0 fits it to the data), `-sslib` draws `G>A` thin, and the five colour options take hexadecimal codes and the colour names of CSS; other colour forms and a `-yaxis_dp_max` below 0 are errors with exit code 1. The PDF writer is own code. The summary PDF of several species follows with M3-06.
 
 `profile` as built in M1-08:
 
@@ -350,7 +351,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
 | Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
 | Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC. Subsampling does not use a stream (M2-04): a stream gives a read the number of its place in the input, and the place changes with the order of the file and with what is read of it. It hashes the read name with SipHash-2-4, in own code checked against the published values |
-| Plots | Own SVG writer; `svg2pdf` for PDF | Pure Rust, no R or Java. Decided in M3-02 ([decision record](docs/decisions/0010-plots.md)): own code writes every number of the files, so a plot is the same file on every platform, and adds no crate; `plotters` was not tried. The PDF files of M3-03 still need a converter |
+| Plots | Own SVG and PDF writers | Pure Rust, no R or Java. Decided in M3-02 ([decision record](docs/decisions/0010-plots.md)): own code writes every number of the files, so a plot is the same file on every platform, and adds no crate; `plotters` was not tried. The PDF files of M3-03 are written by own code too, with the standard font Helvetica, instead of with `svg2pdf`, whose text layout would depend on the fonts of the machine ([decision record](docs/decisions/0011-legacy-plots.md)) |
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
 | Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
 | Supply chain | `cargo-deny` | Licence and advisory checks |
@@ -527,7 +528,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 - [x] M3-01 Versioned native JSON with a published JSON Schema
 - [x] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
-- [ ] M3-03 Legacy plot files under the Java file names, including PDF
+- [x] M3-03 Legacy plot files under the Java file names, including PDF
 - [ ] M3-04 Self-contained HTML report with a stratum browser
 - [ ] M3-05 `report` command
 - [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`

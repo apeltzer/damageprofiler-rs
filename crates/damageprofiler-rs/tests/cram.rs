@@ -102,7 +102,8 @@ fn run(command: &str, directory: &Path, content: &[u8], more: &[&str]) -> Outcom
                 pending.push(path);
             } else {
                 let name = path.strip_prefix(directory).expect("a path below");
-                let text = fs::read_to_string(&path).expect("a text file");
+                // The PDF files of `legacy` are no text.
+                let text = String::from_utf8_lossy(&fs::read(&path).expect("a file")).into_owned();
                 files.insert(name.to_string_lossy().into_owned(), text);
             }
         }

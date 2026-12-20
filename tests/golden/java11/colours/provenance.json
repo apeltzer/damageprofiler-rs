@@ -1,0 +1,25 @@
+{
+  "description": "The colours DamageProfiler 1.1 draws for values of its -color_* options: javafx.scene.paint.Color.web from the tool's jar, turned into a java.awt.Color as its LinePlot does, and its five default colours.",
+  "tool": "java11",
+  "tool_version": "11.0.9.1",
+  "image": "quay.io/biocontainers/damageprofiler@sha256:d7374403da149d78344d543dbdfa3ac129ce9836823aedb213932c1428dab45f (1.1--hdfd78af_2)",
+  "platform": "linux/amd64",
+  "runtime": "OpenJDK 11.0.9.1",
+  "command": [
+    "java",
+    "-cp",
+    "/usr/local/share/damageprofiler-1.1-2/DamageProfiler-1.1-java11.jar",
+    "Colours.java",
+    "colours.txt"
+  ],
+  "inputs_sha256": {
+    "Colours.java": "4cef8649f461acc0df1d6ec4cf6e1ed21674102a35d01d2b1306a66a2ba915ee",
+    "colours.txt": "484f834bebdd0bbf0445aa08861c6d47e28c8408383e6fdf98d69baa83732f74"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "colours.tsv"
+  ],
+  "generated_utc": "2026-12-20T10:17:39Z"
+}
