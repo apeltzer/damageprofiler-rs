@@ -667,6 +667,25 @@ fn reads_without_md_tags() {
     let unknown = |run: &Run| run.count(|row| row["context"] == "unknown");
     assert_eq!(unknown(&from_reference), 0);
     assert!(unknown(&from_md) > 0);
+
+    // With the reference bases next to the reads, the reads with tags have
+    // their neighbours from the reference too, and so the same contexts.
+    let flanked = with_reference("chrT.fa");
+    let flanked: Vec<&str> = flanked.iter().map(String::as_str).collect();
+    let md_flanked = profile("md-reference-flanked", "basic_chrT.sam", &flanked);
+    let reference_flanked = profile("no-md-reference-flanked", "basic_chrT_no_md.sam", &flanked);
+    assert_eq!(
+        md_flanked.text("counts.tsv"),
+        reference_flanked.text("counts.tsv")
+    );
+    assert_eq!(unknown(&md_flanked), 0);
+    assert_eq!(
+        reference_flanked.text("counts.tsv"),
+        from_reference.text("counts.tsv")
+    );
+    // Without them the reference is not read for reads with tags.
+    let md_around_0 = profile("md-reference-around-0", "basic_chrT.sam", &reference);
+    assert_eq!(md_around_0.text("counts.tsv"), from_md.text("counts.tsv"));
 }
 
 /// D-17. Six of the eight reads have an `MD` tag that does not fit them.
@@ -814,7 +833,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.2");
+    assert_eq!(json["format_version"], "1.3");
     assert!(
         json["input"]
             .as_str()
@@ -835,6 +854,21 @@ fn summary_file() {
     assert_eq!(
         stratum["damage"]["3p"]["G>A"].as_array().map(Vec::len),
         Some(7)
+    );
+    // A double-stranded library without UDG unless told otherwise: its
+    // damage is the C>T and G>A of every context.
+    assert_eq!(json["settings"]["library"], "ds");
+    assert_eq!(json["settings"]["treatment"], "none");
+    let deamination = &stratum["deamination"];
+    assert_eq!(deamination["5p"]["substitution"], "C>T");
+    assert_eq!(deamination["3p"]["substitution"], "G>A");
+    assert_eq!(
+        deamination["5p"]["frequencies"],
+        stratum["damage"]["5p"]["C>T"]
+    );
+    assert_eq!(
+        deamination["3p"]["frequencies"],
+        stratum["damage"]["3p"]["G>A"]
     );
     assert_eq!(run.table("frequencies.tsv").len(), 14);
     assert_eq!(run.table("composition.tsv").len(), 28);

@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --UDGhalf on the same two reads: the context after a C from the reference, before a first G from the end of the read."
+inputs = []
+args = ["--deamination", "--UDGhalf"]
+stdin = "../../../fixtures/library_slips.sam"
+stdout_file = "deamination.txt"

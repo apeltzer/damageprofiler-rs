@@ -9,7 +9,9 @@
 //! mapping quality, name and length, and bases by quality. The plots of all
 //! reads go into the folder `plots`, and `report.html` shows them with the
 //! main numbers. With `-r`, the reference bases next to the ends of the
-//! molecules are counted too, `--around` of them. `--emit mapdamage-2.2.3`
+//! molecules are counted too, `--around` of them. `--library` and
+//! `--treatment` say which counts show the damage of the library in the
+//! summary file and the report; they change no table. `--emit mapdamage-2.2.3`
 //! writes the tables of mapDamage 2.2.3 too, into `compat/mapdamage`. The
 //! other formats follow in later milestones; an option that does not exist
 //! yet is an error, not ignored.
@@ -25,6 +27,7 @@ use damageprofiler_core::filter::{
     self, DEFAULT_EXCLUDED, FilterError, MAX_BASE_QUALITY, ReadFilter, Reason,
 };
 use damageprofiler_core::grouping::By;
+use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
@@ -63,6 +66,16 @@ pub struct Options {
     /// 0 for none. Needs --reference; 10 with it unless given
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(0..=1_000))]
     around: Option<u32>,
+
+    /// Kind of library, which says which substitution shows damage at the 3'
+    /// end in the summary file and the report
+    #[arg(long, value_name = "TYPE", default_value = "ds")]
+    library: LibraryType,
+
+    /// Treatment of the library with UDG, which says which reference Cs keep
+    /// their damage in the summary file and the report
+    #[arg(long, value_name = "UDG", default_value = "none")]
+    treatment: Udg,
 
     /// Count the reads per group as well as all together. One or more of
     /// reference, sample, library, read-group, separated by commas
@@ -179,6 +192,45 @@ pub struct Options {
     /// Formats separated by commas, or the option given again
     #[arg(long, value_name = "FORMAT", value_delimiter = ',')]
     emit: Vec<Format>,
+}
+
+/// The kind of library, as `--library` takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum LibraryType {
+    /// Double-stranded: damage shows as C>T at the 5' end and G>A at the 3'
+    /// end
+    Ds,
+    /// Single-stranded: damage shows as C>T at both ends
+    Ss,
+}
+
+/// The treatment with UDG, as `--treatment` takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Udg {
+    /// Not treated: every C keeps its damage
+    None,
+    /// UDG-half: Cs in CpG context keep their damage, and the first and the
+    /// last base in any context
+    Half,
+    /// Full UDG: only Cs in CpG context keep their damage
+    Full,
+}
+
+impl Options {
+    /// The kind of library of `--library` and `--treatment`.
+    fn library(&self) -> Library {
+        Library {
+            strandedness: match self.library {
+                LibraryType::Ds => Strandedness::Double,
+                LibraryType::Ss => Strandedness::Single,
+            },
+            treatment: match self.treatment {
+                Udg::None => Treatment::None,
+                Udg::Half => Treatment::Half,
+                Udg::Full => Treatment::Full,
+            },
+        }
+    }
 }
 
 /// A layout of another tool that `--emit` writes.
@@ -574,6 +626,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
             names: &names,
             regions: regions_name.as_deref(),
         }),
+        library: options.library(),
     };
     let in_tables = report.strata_in_tables();
     fs::create_dir_all(&options.outdir)

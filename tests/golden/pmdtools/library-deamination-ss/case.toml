@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --ss on the library fixture, to show whether --ss changes the table."
+inputs = []
+args = ["--deamination", "--ss"]
+stdin = "../../../fixtures/library.sam"
+stdout_file = "deamination.txt"

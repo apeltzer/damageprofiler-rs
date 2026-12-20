@@ -175,8 +175,8 @@ fn generated_reference() -> String {
     text
 }
 
-/// Generated reads, with the options that change what is counted and with
-/// several threads. The reads are in no order, so with the reference only the
+/// Generated reads, with the options that change what is counted, with
+/// other kinds of library and with several threads. The reads are in no order, so with the reference only the
 /// bases around each read are read from it, once a thread sees that.
 fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
     let file = work.join("many.sam");
@@ -215,6 +215,20 @@ fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
             "3",
         ],
         &["legacy", "-r", reference, "--threads", "4"],
+        &[
+            "profile",
+            "-r",
+            reference,
+            "--library",
+            "ss",
+            "--treatment",
+            "half",
+            "--threads",
+            "4",
+            "--by",
+            "reference",
+        ],
+        &["profile", "--treatment", "full", "--threads", "3"],
         &[
             "profile",
             "--subsample",

@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 concern DamageProfiler 1.1, the Java tool, and D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), and D-27 and D-28 the damage of a kind of library as [PMDtools 0.60](#pmdtools-060) counts it.
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -49,7 +49,7 @@ These are corrected by `legacy --compat fixed` and do not exist in `profile`.
 
 In `profile`, a read without any `MD` tag when no reference was given ends the run with exit code 2. That is a property of the file and not of one read, and the remedy is `-r`.
 
-With `MD` tags, `profile` does not know the reference bases next to an alignment, so a `C` or `G` at its edge is of `unknown` CpG context. With `-r` and reads without tags, the context is known there. The counts themselves are the same.
+With `MD` tags and without `-r`, `profile` does not know the reference bases next to an alignment, so a `C` or `G` at its edge is of `unknown` CpG context. With `-r` the context is known there, for reads with and without tags, unless `--around 0` keeps the FASTA away from reads with tags. The counts themselves are the same.
 
 ## Errors, empty input, exit codes
 
@@ -79,3 +79,11 @@ DamageProfiler 1.1 keeps a value for every read in memory, and a Java list ends 
 
 Beyond what mapDamage can do, `profile` needs no FASTA file when the reads have `MD` tags, and takes a FASTA file that lacks sequences of the header, where mapDamage stops: reads on those need `MD` tags then. When a read has a usable `MD` tag and `-r` is given, its reference bases come from the tag, as everywhere in `profile`; both give the same tables in the run `jk2782-mapdamage`, whose reads have tags, and `jk2782-no-md-mapdamage`, whose reads do not.
 
+## PMDtools 0.60
+
+`profile --library` and `--treatment` count the damage of a library by the rules of PMDtools 0.60 for `--deamination`, `--UDGhalf` and `--CpG` ([docs/profile-output.md](profile-output.md#the-kind-of-library)). In two places PMDtools takes the CpG context of a base from somewhere else than the reference, and `profile` does not. The cases named in the last column are under `tests/golden/pmdtools/`, recorded from the container pinned in `reference-tools/manifest.toml`, on `tests/fixtures/library_slips.sam`; on `library.sam`, where neither happens within its 30 positions, the numbers are PMDtools' ([decision 0019](decisions/0019-library-and-treatment.md)).
+
+| ID | PMDtools 0.60 | `profile` | Shown by |
+| --- | --- | --- | --- |
+| D-27 | With `--CpG`, a reference `C` is taken to be in CpG context when the next base of the read is `G`. A `C` whose `G` is read as another base, by damage or error, is not counted, and a `C` followed by a `G` of the read that the reference does not have is. | The next base of the reference decides. | `library-slips-cpg`: the `C` at row 3 of `slip_read`, whose `G` is read as `A`, is not in the table; with `--UDGhalf`, which looks at the reference there, it is (`library-slips-udghalf`) |
+| D-28 | With `--CpG` and `--UDGhalf`, the base before a `G` at the first base of a read is the last reference base of the read (Python's index -1), so such a `G` is counted at the 3' end when the read ends in `C`. The last base of a read, if it is a `C`, is never counted with either. | The reference base before the read decides, from the FASTA with `-r`; without, the context is unknown and the `G` is not counted. The last `C` is counted with `-r` when the reference has a `G` after it. | `library-slips-cpg`, `library-slips-udghalf`: the first `G` of `slip_wrap`, after a `T` of the reference, is at row 19 of the 3' columns, and its last `C`, before a `G`, at row 19 of the 5' columns is not |

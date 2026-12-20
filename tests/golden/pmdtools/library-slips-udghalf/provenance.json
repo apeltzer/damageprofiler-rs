@@ -1,0 +1,22 @@
+{
+  "description": "PMDtools --deamination --UDGhalf on the same two reads: the context after a C from the reference, before a first G from the end of the read.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--UDGhalf"
+  ],
+  "inputs_sha256": {
+    "library_slips.sam": "cbbb71b679b4652199bde6cf6fcfb268739d968f6d9f2aecf7b2168944594ede"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T19:09:17Z"
+}

@@ -327,11 +327,18 @@ impl<'a> ReferenceResolver<'a> {
             }
             Err(error) => return Err(error),
         };
-        // An alignment past the end of the sequence gets what there is.
+        // An alignment past the end of the sequence gets what there is next
+        // to it: the bases before it if it begins within the sequence or
+        // right after it, and none after it.
         let start = position.min(length);
         let end = (position + record.reference_span()).min(length);
         let around = u64::from(self.around);
-        let (from, to) = (start.saturating_sub(around), (end + around).min(length));
+        let from = if position > length {
+            start
+        } else {
+            start.saturating_sub(around)
+        };
+        let to = (end + around).min(length);
         self.hold(id, from, to)?;
         let (_, offset) = self.held();
         let at = |x: u64| (x - offset) as usize;
@@ -388,8 +395,8 @@ impl<'a> ReferenceResolver<'a> {
     /// The reference bases for the native mode.
     ///
     /// * With a usable `MD` tag, the bases come from it. The bases before and
-    ///   after the alignment, for the context of the bases at its edges, are
-    ///   then unknown.
+    ///   after the alignment, for the context of the bases at its edges, come
+    ///   from the reference with the flanks below, and are unknown without.
     /// * Otherwise they are cut from the reference as stored, together with the
     ///   base before and the base after the alignment where there is one.
     ///
@@ -419,6 +426,8 @@ impl<'a> ReferenceResolver<'a> {
                             (&held[left], &held[right])
                         });
                         let reference = AlignedReference {
+                            before: left.last().copied(),
+                            after: right.first().copied(),
                             left,
                             right,
                             ..AlignedReference::new(&self.bases)
@@ -928,6 +937,11 @@ mod tests {
             let (reference, _) = resolver.native(&record(4, "4M", "ACGT", md)).unwrap();
             let bases = if md.is_some() { "ACGT" } else { "acgt" };
             assert_eq!(flanked(&reference), ["CGT", bases, "NRA"]);
+            // The neighbours, for the context of the bases at the edges.
+            assert_eq!(
+                (reference.before, reference.after),
+                (Some(b'T'), Some(b'N'))
+            );
 
             // Cut short where the sequence begins or ends.
             let (reference, _) = resolver
@@ -952,6 +966,14 @@ mod tests {
             .native(&record(14, "4M", "ACGT", Some("4")))
             .unwrap();
         assert_eq!(flanked(&reference), ["CGT", "ACGT", ""]);
+        assert_eq!((reference.before, reference.after), (Some(b'T'), None));
+        // One that begins right after the end has the bases before it, one
+        // that begins further on has none.
+        let (reference, _) = resolver.native(&record(16, "2M", "AC", Some("2"))).unwrap();
+        assert_eq!(flanked(&reference), ["TAC", "AC", ""]);
+        let (reference, _) = resolver.native(&record(17, "2M", "AC", Some("2"))).unwrap();
+        assert_eq!(flanked(&reference), ["", "AC", ""]);
+        assert_eq!((reference.before, reference.after), (None, None));
         // A sequence the reference does not have gives no flanks.
         let read = Record {
             reference_id: Some(1),
@@ -973,11 +995,13 @@ mod tests {
             .native(&record(4, "4M", "ACGT", Some("4")))
             .unwrap();
         assert_eq!(flanked(&reference), ["", "ACGT", ""]);
+        assert_eq!((reference.before, reference.after), (None, None));
         let mut resolver = ReferenceResolver::new(&header, None).with_flanks(3);
         let (reference, _) = resolver
             .native(&record(4, "4M", "ACGT", Some("4")))
             .unwrap();
         assert_eq!(flanked(&reference), ["", "ACGT", ""]);
+        assert_eq!((reference.before, reference.after), (None, None));
     }
 
     #[test]

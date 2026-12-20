@@ -553,12 +553,17 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Reads are written only when a threshold is set | **New.** With `--header --writesamfield` alone only the header is printed; reads appear when `--threshold` is above -10000, `--upperthreshold` is below 1000000, or `--dry` is given | `pmdtools/scores` |
 | The `DS` tag has up to three decimals | Confirmed: `DS:Z:1.14`, `DS:Z:-0.415`; not padded | `pmdtools/scores` |
 | Soft-clipped reads and reads with indels are scored | Confirmed | `pmdtools/scores-softclip`, `pmdtools/scores-indels` |
+| `--UDGhalf` counts CpG context and the first and last base | Confirmed for `--deamination`: a `C` when the next reference base is `G` or at the first base, a `G` when the reference base before it is `C` or at the last base. Row 0 equals that of plain `--deamination`, the other rows those of `--CpG`, on the fixture | `pmdtools/library-deamination-udghalf` |
+| `--ss` and the `--deamination` table | **New.** `--ss` changes nothing in it: the 3' columns stay `G>A` from the 3' end. It is used for the score only | `pmdtools/library-deamination-ss` |
+| `--platypus` and the 3' end | **New.** From the 3' end only a `G` after a `C` is in CpG context, so every `C` counted from the 3' end is in the columns outside CpG, and `CT_CpG_3` and `CC_CpG_3` are 0 | `pmdtools/library-platypus` |
+| `--CpG` takes the context of a `C` from the read | **New** (D-27). The base after a reference `C` is read from the read, so a `C` in CpG context whose next read base shows `G>A` is not counted; `--UDGhalf` takes it from the reference. On two real files this is the whole difference between `--CpG`'s 5' `C>T` and a count with the reference context, see [decision 0019](../decisions/0019-library-and-treatment.md) | `pmdtools/library-slips-cpg`, `pmdtools/library-slips-udghalf` |
+| The edges of a read with `--CpG` and `--UDGhalf` | **New** (D-28). The base before a `G` at the first base of a read is the read's last reference base, by Python's index -1, and a `C` at the last base is never counted | `pmdtools/library-slips-cpg`, `pmdtools/library-slips-udghalf` |
 
 ### Still to verify
 
 - **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
 - **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, downsampling.
-- **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes, the reconstruction quirks for reads that combine deletions with insertions or clips, MD tags without `0` separators, the options that are broken upstream.
+- **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes of the score, the reconstruction quirks for reads that combine deletions with insertions or clips, MD tags without `0` separators, the options that are broken upstream.
 
 ## 9. The DamageProfiler paper's supplement
 
