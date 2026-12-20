@@ -21,7 +21,7 @@ use damageprofiler_core::grouping::By;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
     self, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, EXCLUDED_FLAGS, FILES, PLOTS, PlotOptions,
-    Profile, ProfileError, ProfileReport, SelectionReport, SkipReason,
+    Profile, ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
@@ -102,9 +102,13 @@ pub struct Options {
           value_parser = clap::value_parser!(u32).range(1..=input::MOST_THREADS as i64))]
     threads: u32,
 
-    /// Write no plots
-    #[arg(long, conflicts_with_all = ["plot_positions", "ymax", "title"])]
+    /// Write no plots into plots/
+    #[arg(long)]
     no_plots: bool,
+
+    /// Write no report.html
+    #[arg(long)]
+    no_report: bool,
 
     /// Positions from each end in the damage plot, at most --window. 25, or
     /// the window if it is smaller, unless given
@@ -117,7 +121,8 @@ pub struct Options {
     #[arg(long, value_name = "FREQUENCY", value_parser = top_frequency)]
     ymax: Option<f64>,
 
-    /// Title of the plots; the name of the input file unless given
+    /// Title of the plots and the report; the name of the input file unless
+    /// given
     #[arg(long, value_name = "TEXT")]
     title: Option<String>,
 }
@@ -141,10 +146,25 @@ fn fraction(text: &str) -> Result<f64, String> {
 }
 
 impl Options {
-    /// How the plots are drawn; `None` with `--no-plots`. A usage error if
-    /// the damage plot is to show more positions than are counted.
+    /// How the plots, in `plots/` and in the report, are drawn; `None` with
+    /// `--no-plots` and `--no-report`. A usage error if the damage plot is
+    /// to show more positions than are counted, or if an option of the plots
+    /// is given when nothing is drawn.
     fn plots(&self) -> Result<Option<(String, u32, Option<f64>)>, Failure> {
-        if self.no_plots {
+        if self.no_plots && self.no_report {
+            let given = [
+                (self.plot_positions.is_some(), "--plot-positions"),
+                (self.ymax.is_some(), "--ymax"),
+                (self.title.is_some(), "--title"),
+            ];
+            if let Some((_, option)) = given.iter().find(|(given, _)| *given) {
+                return Err(Failure {
+                    code: crate::exit::USAGE,
+                    message: format!(
+                        "{option} cannot be used with --no-plots and --no-report: nothing is drawn"
+                    ),
+                });
+            }
             return Ok(None);
         }
         let positions = match self.plot_positions {
@@ -404,16 +424,23 @@ fn run(options: &Options) -> Result<Done, Failure> {
         .and_then(|()| report.write_to(&options.outdir))
         .and_then(|()| match &plots {
             Some((title, positions, top)) => {
-                let directory = options.outdir.join("plots");
-                fs::create_dir_all(&directory)?;
-                let drawn = report.plots(&PlotOptions {
+                let drawing = PlotOptions {
                     title,
                     positions: *positions,
                     top: *top,
-                });
-                drawn
-                    .iter()
-                    .try_for_each(|(name, svg)| fs::write(directory.join(name), svg))
+                };
+                if !options.no_plots {
+                    let directory = options.outdir.join("plots");
+                    fs::create_dir_all(&directory)?;
+                    report
+                        .plots(&drawing)
+                        .iter()
+                        .try_for_each(|(name, svg)| fs::write(directory.join(name), svg))?;
+                }
+                if !options.no_report {
+                    fs::write(options.outdir.join(REPORT), report.html(&drawing))?;
+                }
+                Ok(())
             }
             None => Ok(()),
         })
@@ -436,7 +463,9 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
         counted.used(),
         counted.records,
         if selected { "in the selection " } else { "" },
-        FILES.len() + if options.no_plots { 0 } else { PLOTS.len() },
+        FILES.len()
+            + if options.no_plots { 0 } else { PLOTS.len() }
+            + usize::from(!options.no_report),
         options.outdir.display()
     );
     if let Some(index) = by_index {

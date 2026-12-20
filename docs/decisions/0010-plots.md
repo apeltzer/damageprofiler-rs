@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-19 |
+| Status | Accepted on 2026-12-19. With the report, `--no-plots` together with the plot options is an error only with `--no-report` as well ([0012](0012-report.md)) |
 | Issue | M3-02 |
 | Question | [PLAN.md](../../PLAN.md), milestone M3: "SVG plots: damage at both ends, length, edit distance; fixed-axis options". The table of libraries: "Own SVG writer or `plotters`; `svg2pdf` for PDF … Decided in M3-02". Section 7 lists `--no-plots`, `--plot-positions`, `--ymax` and `--title` for `profile` |
 | Code | [`plot.rs`](../../crates/damageprofiler-core/src/plot.rs), `ProfileReport::plots` in [`profile.rs`](../../crates/damageprofiler-core/src/profile.rs), the options in [`profile.rs` of the binary](../../crates/damageprofiler-rs/src/profile.rs) |

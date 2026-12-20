@@ -652,13 +652,6 @@ pub fn default_title(input: &str) -> String {
     }
 }
 
-/// The share of `part` in `whole` in percent with one decimal, from whole
-/// numbers: `57.3`.
-fn percent(part: u64, whole: u64) -> String {
-    let tenths = (u128::from(part) * 1000 + u128::from(whole) / 2) / u128::from(whole);
-    format!("{}.{}", tenths / 10, tenths % 10)
-}
-
 impl LegacyReport<'_> {
     /// The eight plot files of [`PLOT_FILES`], in that order, for reads out
     /// of `records` records and, with `-s` or `-sf`, on `species`.
@@ -687,7 +680,7 @@ impl LegacyReport<'_> {
         } else {
             format!(
                 "{used}{on} used, {} % of {} records",
-                percent(self.used_reads, records),
+                plot::percent(self.used_reads, records),
                 plot::grouped(records)
             )
         };

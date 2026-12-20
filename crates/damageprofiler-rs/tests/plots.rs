@@ -271,7 +271,7 @@ fn three_plots_are_written_below_the_tables() {
     let run = profile("three", "basic.sam", &[], None);
     assert!(run.output.status.success(), "{}", run.stderr());
     assert!(
-        run.stderr().contains("10 files written"),
+        run.stderr().contains("11 files written"),
         "{}",
         run.stderr()
     );
@@ -474,9 +474,21 @@ fn no_reads_still_give_plots() {
 fn no_plots_writes_none() {
     let run = profile("no-plots", "basic.sam", &["--no-plots"], None);
     assert!(run.output.status.success(), "{}", run.stderr());
-    assert!(run.stderr().contains("7 files written"), "{}", run.stderr());
+    assert!(run.stderr().contains("8 files written"), "{}", run.stderr());
     assert!(!run.directory.join("plots").exists());
     assert!(run.directory.join("frequencies.tsv").exists());
+    assert!(run.directory.join("report.html").exists());
+
+    let run = profile(
+        "no-plots-no-report",
+        "basic.sam",
+        &["--no-plots", "--no-report"],
+        None,
+    );
+    assert!(run.output.status.success(), "{}", run.stderr());
+    assert!(run.stderr().contains("7 files written"), "{}", run.stderr());
+    assert!(!run.directory.join("plots").exists());
+    assert!(!run.directory.join("report.html").exists());
 }
 
 #[test]
@@ -484,17 +496,17 @@ fn plot_options_that_do_not_fit_are_usage_errors() {
     for (test, more, says) in [
         (
             "with-ymax",
-            &["--no-plots", "--ymax", "0.1"][..],
+            &["--no-plots", "--no-report", "--ymax", "0.1"][..],
             "cannot be used with",
         ),
         (
             "with-positions",
-            &["--no-plots", "--plot-positions", "5"],
+            &["--no-plots", "--no-report", "--plot-positions", "5"],
             "cannot be used with",
         ),
         (
             "with-title",
-            &["--no-plots", "--title", "a"],
+            &["--no-plots", "--no-report", "--title", "a"],
             "cannot be used with",
         ),
         ("ymax-zero", &["--ymax", "0"], "above 0 and at most 1"),

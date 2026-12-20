@@ -186,7 +186,7 @@ Options specific to `profile`:
 | Group | Options |
 | --- | --- |
 | Counting | `--window` (positions per end), `--around` (flanking reference bases), `--by reference,sample,library,read-group`, `--min-reads-per-stratum` |
-| Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--plot-positions`, `--ymax`, `--title` |
+| Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--no-report`, `--plot-positions`, `--ymax`, `--title` |
 
 `legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` reads its arguments itself. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
 
@@ -211,6 +211,7 @@ As built in M1-07:
 - Added with M2-06 ([decision record](docs/decisions/0006-places.md)): `--references NAME,...`, `--references-file FILE` and `--regions BED`, and `--no-index`. A read is chosen by where it is aligned, as `samtools view -L` chooses: its alignment and a region share a position, deleted and skipped positions among them, and a read without an alignment is at its one position. Reads elsewhere are in no number of the output, so the files do not depend on how the reads were found. An index next to a BAM or CRAM file (`.csi`, `.bai`, `.crai`) has only the parts of the file read that it names; the files are the same with it and without it. `legacy` has none of these options: it has the command line of the Java tool.
 - Changed with M3-01 ([decision record](docs/decisions/0009-summary-file.md)): `damageprofiler-rs.json` has format version 1.0 and holds, for all reads and each group, the numbers of `counts.tsv`, `lengths.tsv`, `edit_distance.tsv` and `composition.tsv`, so that `report` and `fit` can read it alone. The JSON Schema `schema/damageprofiler-rs-1.0.schema.json` describes it and refuses every key it does not describe; a key added raises the second number of the version, anything else the first.
 - Added with M3-02 ([decision record](docs/decisions/0010-plots.md)): `plots/damage.svg`, `plots/lengths.svg` and `plots/edit_distance.svg`, of all reads, and the options `--no-plots`, `--plot-positions` (25, or the window if it is smaller), `--ymax` and `--title` (the input's file name unless given). The damage plot shows both ends side by side on one scale, the 3' end mirrored, `C>T` red and `G>A` blue as in DamageProfiler 1.1, the other substitutions grey; insertions and deletions are not drawn. The frequency axis fits the data unless `--ymax` is given. The groups of `--by` are not plotted; the report of M3-04 shows them.
+- Added with M3-04 ([decision record](docs/decisions/0012-report.md)): `report.html`, one file that loads nothing, with the reads used, the `C>T` and `G>A` frequencies at the first base of each end, the median and mean length and the three plots of all reads; with `--by`, a table of the groups that can be sorted and filtered, and the same numbers and plots of each group, shown in place of those of all reads by a short script and named in the address as `#view-N`. The plots of the 100 groups with the most reads are part of the page, and the 1,000 with the most reads are listed; `strata.tsv` lists all. The plot options draw the report's plots too; `--no-report` leaves the report out, and `--no-plots` with a plot option is an error only together with `--no-report`.
 - A substitution frequency is the count of the pair divided by the number of times the reference base was under an `A`, `C`, `G` or `T` of the read, both strands together. Reads showing `N` or a deletion there are not in the denominator.
 - Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
 - When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
@@ -529,7 +530,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M3-01 Versioned native JSON with a published JSON Schema
 - [x] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
 - [x] M3-03 Legacy plot files under the Java file names, including PDF
-- [ ] M3-04 Self-contained HTML report with a stratum browser
+- [x] M3-04 Self-contained HTML report with a stratum browser
 - [ ] M3-05 `report` command
 - [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
 - [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream

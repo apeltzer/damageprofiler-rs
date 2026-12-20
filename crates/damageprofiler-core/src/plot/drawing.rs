@@ -126,26 +126,32 @@ pub(crate) fn n(value: f64) -> String {
 impl Drawing {
     /// The drawing as an SVG document.
     pub fn svg(&self) -> String {
+        self.svg_with_ids("")
+    }
+
+    /// The drawing as an SVG document whose ids start with `prefix`, so
+    /// that several drawings can be part of one HTML page.
+    pub(crate) fn svg_with_ids(&self, prefix: &str) -> String {
         let mut out = String::new();
         let _ = write!(
             out,
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" \
-             role=\"img\" aria-labelledby=\"title description\" font-family=\"{FONT}\">\n\
-             <title id=\"title\">{t}</title>\n<desc id=\"description\">{d}</desc>\n",
+             role=\"img\" aria-labelledby=\"{prefix}title {prefix}description\" font-family=\"{FONT}\">\n\
+             <title id=\"{prefix}title\">{t}</title>\n<desc id=\"{prefix}description\">{d}</desc>\n",
             w = n(self.width),
             h = n(self.height),
             t = escape(&self.title),
             d = escape(&self.description),
         );
         for item in &self.items {
-            svg_item(&mut out, item);
+            svg_item(&mut out, item, prefix);
         }
         out.push_str("</svg>\n");
         out
     }
 }
 
-fn svg_item(out: &mut String, item: &Item) {
+fn svg_item(out: &mut String, item: &Item, prefix: &str) {
     match item {
         Item::Rect {
             x,
@@ -231,15 +237,15 @@ fn svg_item(out: &mut String, item: &Item) {
         } => {
             let _ = writeln!(
                 out,
-                "<defs><clipPath id=\"{id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs>\n\
-                 <g clip-path=\"url(#{id})\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">",
+                "<defs><clipPath id=\"{prefix}{id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath></defs>\n\
+                 <g clip-path=\"url(#{prefix}{id})\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">",
                 n(*x),
                 n(*y),
                 n(*width),
                 n(*height),
             );
             for item in items {
-                svg_item(out, item);
+                svg_item(out, item, prefix);
             }
             out.push_str("</g>\n");
         }

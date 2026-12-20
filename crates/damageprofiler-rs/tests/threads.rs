@@ -147,14 +147,17 @@ fn a_stream_given_by_name_is_read_from_its_first_byte() {
     for command in ["profile", "legacy"] {
         let from_file = run(&directory, command, &["-i", bam], "4", None);
         assert_eq!(from_file.code, Some(0), "{}", from_file.stderr);
-        // The summaries and the plots name the input, and so do lines at
-        // the top of the tables of `legacy`.
+        // The summaries, the plots and the report name the input, and so do
+        // lines at the top of the tables of `legacy`.
         let tables = |outcome: &Outcome| {
             let tables: BTreeMap<String, String> = outcome
                 .files
                 .iter()
                 .filter(|(name, _)| {
-                    !name.ends_with(".json") && !name.ends_with(".svg") && !name.ends_with(".pdf")
+                    !name.ends_with(".json")
+                        && !name.ends_with(".svg")
+                        && !name.ends_with(".pdf")
+                        && !name.ends_with(".html")
                 })
                 .map(|(name, content)| {
                     let lines = String::from_utf8_lossy(content)
@@ -237,7 +240,7 @@ fn files_and_messages_are_the_same() {
 
     let profile = same_for_all(&directory, "profile", &["-i", "many.sam"], None);
     assert_eq!(profile.code, Some(0), "{}", profile.stderr);
-    assert_eq!(profile.files.len(), 10);
+    assert_eq!(profile.files.len(), 11);
     assert!(
         profile.stderr.contains("of 20000 records counted"),
         "{}",
@@ -251,7 +254,7 @@ fn files_and_messages_are_the_same() {
         None,
     );
     assert_eq!(groups.code, Some(0), "{}", groups.stderr);
-    assert_eq!(groups.files.len(), 10);
+    assert_eq!(groups.files.len(), 11);
     assert!(
         groups.stderr.contains("2 groups by reference"),
         "{}",
@@ -410,7 +413,8 @@ fn skipped_reads_and_errors_are_reported_the_same() {
     // With fewer reads than come before that line, it is not read and the
     // run succeeds. The end of a file is looked up all the same; of standard
     // input it is not known, and nothing is said about it.
-    // The plots are named the same, as the summary names the input.
+    // The plots are named the same, as the summary and the report name the
+    // input.
     let fewer = ["--max-reads", "1000", "--title", "reads"];
     let from_file = [&["-i", "broken.sam"], &fewer[..]].concat();
     let stopped = same_for_all(&directory, "profile", &from_file, None);
@@ -435,7 +439,7 @@ fn skipped_reads_and_errors_are_reported_the_same() {
         piped.stderr
     );
     for (name, content) in &stopped.files {
-        if name != "damageprofiler-rs.json" {
+        if name != "damageprofiler-rs.json" && name != "report.html" {
             assert!(piped.files[name] == *content, "{name}");
         }
     }
@@ -500,5 +504,5 @@ fn the_number_of_threads_has_limits() {
         .args(["-@", "256"])
         .assert()
         .success();
-    assert_eq!(tree(&out).len(), 10);
+    assert_eq!(tree(&out).len(), 11);
 }

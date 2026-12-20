@@ -21,6 +21,7 @@ mod pdf;
 
 pub use colour::{Colour, ColourError};
 pub use drawing::Drawing;
+pub(crate) use drawing::escape;
 pub use pdf::pdf;
 
 use drawing::{Anchor, Item, Text};
@@ -204,6 +205,13 @@ pub struct Histogram {
     pub axis: String,
     /// The panels, at least one.
     pub panels: Vec<Panel>,
+}
+
+/// The share of `part` in `whole` in percent with one decimal, from whole
+/// numbers, half rounded up: `57.3`.
+pub(crate) fn percent(part: u64, whole: u64) -> String {
+    let tenths = (u128::from(part) * 1000 + u128::from(whole) / 2) / u128::from(whole);
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 /// A whole number with a comma between thousands: `12,345`.

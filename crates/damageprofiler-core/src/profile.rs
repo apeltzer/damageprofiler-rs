@@ -66,7 +66,7 @@ use serde_json::{Map, Value, json};
 use crate::counts::{Counts, End, Symbol};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
-use crate::plot::{Curve, DamagePlot, Ends, Histogram, Kind, Panel, Style, reads_text};
+use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Flags, Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
@@ -88,6 +88,9 @@ pub const DEFAULT_WINDOW: u32 = 25;
 pub const FORMAT_VERSION: &str = "1.0";
 
 pub use crate::grouping::ALL;
+
+mod report;
+pub use report::{MOST_GROUPS_DRAWN, MOST_GROUPS_LISTED, REPORT};
 
 /// The plots of a profile, in the folder `plots` of the output and in the
 /// order they are written: the substitution frequencies at both ends, the
@@ -601,6 +604,68 @@ fn frequency(
     (covered > 0).then(|| pair(counts, end, position, reference, read) as f64 / covered as f64)
 }
 
+/// The three plots of the reads of one tally, under `title`: the damage at
+/// both ends, the lengths and the edit distances, in the order of [`PLOTS`].
+fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
+    let counts = &tally.counts;
+    let positions = options.positions.min(counts.window());
+    let curves = |end: End| -> Vec<Curve> {
+        substitutions()
+            .map(|(reference, read)| Curve {
+                name: format!("{}>{}", reference.to_char(), read.to_char()),
+                kind: match (reference, read) {
+                    (Symbol::C, Symbol::T) => Kind::CToT,
+                    (Symbol::G, Symbol::A) => Kind::GToA,
+                    _ => Kind::Other,
+                },
+                values: (0..positions)
+                    .map(|position| frequency(counts, end, position, reference, read))
+                    .collect(),
+            })
+            .collect()
+    };
+    let damage = DamagePlot {
+        title: title.to_owned(),
+        subtitle: format!(
+            "{}; substitution frequency by position from each end of the molecule",
+            reads_text(tally.reads)
+        ),
+        positions: positions as usize,
+        top: options.top,
+        ends: Ends::Both,
+        style: Style::NATIVE,
+        five_prime: curves(End::Five),
+        three_prime: curves(End::Three),
+    };
+    let mut lengths = std::collections::BTreeMap::new();
+    for (strand, _) in STRANDS {
+        for (length, count) in tally.lengths(strand).iter() {
+            *lengths.entry(length).or_insert(0) += count;
+        }
+    }
+    let lengths = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Molecule lengths".to_owned(),
+        axis: "Length, clipped bases included".to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: lengths.into_iter().collect(),
+        }],
+    };
+    let distances = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Edit distances".to_owned(),
+        axis: "Edit distance: mismatches, inserted and deleted bases".to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: tally.edit_distances.iter().collect(),
+        }],
+    };
+    [damage.drawing(), lengths.drawing(), distances.drawing()]
+}
+
 /// The contexts that a reference symbol is counted in, with their names.
 const fn contexts(reference: Symbol) -> &'static [(Context, &'static str)] {
     if matches!(reference, Symbol::C | Symbol::G) {
@@ -1069,63 +1134,7 @@ impl ProfileReport<'_> {
     /// The [`PLOTS`] of all counted reads, with their names, as SVG
     /// documents.
     pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
-        let tally = &self.profile.tally;
-        let counts = &tally.counts;
-        let positions = options.positions.min(counts.window());
-        let curves = |end: End| -> Vec<Curve> {
-            substitutions()
-                .map(|(reference, read)| Curve {
-                    name: format!("{}>{}", reference.to_char(), read.to_char()),
-                    kind: match (reference, read) {
-                        (Symbol::C, Symbol::T) => Kind::CToT,
-                        (Symbol::G, Symbol::A) => Kind::GToA,
-                        _ => Kind::Other,
-                    },
-                    values: (0..positions)
-                        .map(|position| frequency(counts, end, position, reference, read))
-                        .collect(),
-                })
-                .collect()
-        };
-        let damage = DamagePlot {
-            title: options.title.to_owned(),
-            subtitle: format!(
-                "{}; substitution frequency by position from each end of the molecule",
-                reads_text(tally.reads)
-            ),
-            positions: positions as usize,
-            top: options.top,
-            ends: Ends::Both,
-            style: Style::NATIVE,
-            five_prime: curves(End::Five),
-            three_prime: curves(End::Three),
-        };
-        let mut lengths = std::collections::BTreeMap::new();
-        for (strand, _) in STRANDS {
-            for (length, count) in tally.lengths(strand).iter() {
-                *lengths.entry(length).or_insert(0) += count;
-            }
-        }
-        let lengths = Histogram {
-            title: options.title.to_owned(),
-            subtitle: None,
-            what: "Molecule lengths".to_owned(),
-            axis: "Length, clipped bases included".to_owned(),
-            panels: vec![Panel {
-                name: None,
-                bins: lengths.into_iter().collect(),
-            }],
-        };
-        let distances = Histogram {
-            title: options.title.to_owned(),
-            subtitle: None,
-            what: "Edit distances".to_owned(),
-            axis: "Edit distance: mismatches, inserted and deleted bases".to_owned(),
-            panels: vec![Panel {
-                name: None,
-                bins: tally.edit_distances.iter().collect(),
-            }],
-        };
+        let [damage, lengths, distances] = drawings(&self.profile.tally, options.title, options);
         [
             (PLOTS[0], damage.svg()),
             (PLOTS[1], lengths.svg()),

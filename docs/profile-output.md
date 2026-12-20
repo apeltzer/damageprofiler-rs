@@ -5,10 +5,10 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--window 
     [--by reference,library] [--min-reads-per-stratum 1] \
     [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
     [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
-    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots]
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report]
 ```
 
-writes seven files into the output directory and three plots into `plots/` below it. This page says what is in them.
+writes seven files and `report.html` into the output directory and three plots into `plots/` below it. This page says what is in them.
 
 The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. The layout of the tables is meant to stay. The summary file `damageprofiler-rs.json` has format version 1.0, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
@@ -266,10 +266,31 @@ Unless `--no-plots` is given, `profile` draws three plots of all reads into `plo
 | --- | --- |
 | `--plot-positions N` | Positions from each end in the damage plot: 25, or the window if it is smaller, unless given. More than `--window` is an error on the command line |
 | `--ymax FREQUENCY` | The top of the frequency axis, above 0 and at most 1, to give the plots of several samples the same scale. A curve above it is cut off at the top edge. Without it, the axis ends at the first tick at or above the highest frequency shown |
-| `--title TEXT` | The title of the three plots. Unless given, the file name of the input, or `standard input` for `-i -` |
-| `--no-plots` | No `plots/` folder. It cannot be given together with the three options above |
+| `--title TEXT` | The title of the three plots and of the report. Unless given, the file name of the input, or `standard input` for `-i -` |
+| `--no-plots` | No `plots/` folder. The three options above still draw the plots of the report |
+| `--no-report` | No `report.html`. With `--no-plots` as well nothing is drawn, and the three options above are an error on the command line |
 
-A plot has a title, a subtitle with the number of reads, and a description for screen readers. Its text is text, not outlines, so it can be searched and edited. Each line and column has a name or count that most browsers show when the pointer rests on it. A plot holds no time, folder or version, and is the same file on every platform. The groups of `--by` are in the tables and the summary file, not in the plots.
+A plot has a title, a subtitle with the number of reads, and a description for screen readers. Its text is text, not outlines, so it can be searched and edited. Each line and column has a name or count that most browsers show when the pointer rests on it. A plot holds no time, folder or version, and is the same file on every platform. The groups of `--by` are in the tables, the summary file and the report, not in `plots/`.
+
+## Report
+
+Unless `--no-report` is given, `profile` writes `report.html`, a page to open in a browser. It is a single file that loads nothing: its styles, its plots and a short script are part of it, so it can be sent by mail or kept with the results. Like every other file it holds no date and is the same on every platform; it names the version of this tool, the input as it was given and the reference file of `-r`.
+
+From top to bottom:
+
+- **All reads**: the number of reads used, of how many records; the `C>T` frequency at the first base of the 5' end and the `G>A` frequency at the last base of the 3' end, with three decimals; the median read length, and the mean. Then the three plots of `plots/`, drawn by the same code with the same options, and, folded away, a table of the `C>T` and `G>A` frequencies at the positions of the damage plot, from both ends, with four decimals.
+- **Groups**, with `--by` only: a table of the groups in `strata.tsv` that have at least `--min-reads-per-stratum` reads, in the order of the tables, with their reads, their share of the reads used, the two frequencies and the mean and median length. A click on a column heading sorts by it; a field above the table keeps the rows whose name contains the text, in any case. A click on a group shows its numbers and plots at the top of the page in place of those of all reads, titled with `--title` and the group's name, and puts `#view-N` into the address, so that a link can point to a group; `#view-0` and the row `all` go back to all reads.
+- **The records of the input**: how many were read, left out for each flag, skipped for each reason, and used, as in the summary file; then the settings of the run.
+
+| Groups | In the report |
+| --- | --- |
+| Up to 100 | All of them, each with its plots |
+| 101 to 1,000 | All in the table; the plots of the 100 with the most reads |
+| More than 1,000 | The 1,000 with the most reads in the table, of those the 100 with the most reads with their plots. `strata.tsv` and the tables list all |
+
+Groups with as many reads are taken in the order of the tables. The plots of a group take 25 to 30 kB: a report with those of 100 groups is 2 to 3 MB, and 76 groups of `jk2067` by reference sequence took 20 ms more than a run without the report.
+
+The page needs no network and no server. Without the script, it shows all reads and the table of groups without links that work. It is also well-formed XML, so that a program can read the numbers out of it with an XML parser; the summary file is the better source. A dash is a frequency or length that cannot be given, such as the `C>T` frequency of a group without a `C` at the first position.
 
 ## Exit codes
 

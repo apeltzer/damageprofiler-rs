@@ -1,0 +1,165 @@
+:root {
+  color-scheme: light;
+  --ink: #191919;
+  --secondary-ink: #666666;
+  --line: #e7e7e7;
+  --surface: #ffffff;
+  --page: #f6f6f4;
+  --accent: #257de0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+body {
+  margin: 0 auto;
+  padding: 24px;
+  max-width: 1180px;
+  line-height: 1.45;
+}
+header .tool {
+  margin: 0;
+  color: var(--secondary-ink);
+  font-size: 0.85rem;
+}
+h1 {
+  margin: 4px 0;
+  font-size: 1.6rem;
+  overflow-wrap: anywhere;
+}
+h2 {
+  margin: 32px 0 12px;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+h3 {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+}
+.input, .keys, footer {
+  color: var(--secondary-ink);
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.tile p {
+  margin: 0;
+}
+.tile .label, .tile .note {
+  color: var(--secondary-ink);
+  font-size: 0.85rem;
+}
+.tile .value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+figure {
+  margin: 0 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+figure.damage svg {
+  max-width: 880px;
+  margin: 0 auto;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 12px;
+}
+details {
+  margin: 8px 0 16px;
+}
+summary {
+  cursor: pointer;
+  color: var(--secondary-ink);
+}
+table {
+  border-collapse: collapse;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+th, td {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+th[scope="row"], thead th:first-child {
+  text-align: left;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+thead th {
+  font-weight: 600;
+  vertical-align: bottom;
+}
+table.run td {
+  text-align: right;
+}
+#groups {
+  width: 100%;
+}
+#groups thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+#groups button {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+#groups th[aria-sort="ascending"] button::after {
+  content: " ▲";
+}
+#groups th[aria-sort="descending"] button::after {
+  content: " ▼";
+}
+#groups tr[aria-current="true"] {
+  background: #eaf2fc;
+}
+#groups a {
+  color: var(--accent);
+}
+#filter-row input {
+  font: inherit;
+  padding: 2px 6px;
+}
+footer {
+  margin-top: 40px;
+  font-size: 0.85rem;
+}
+@media print {
+  :root {
+    background: var(--surface);
+  }
+  #filter-row, details, #groups-section {
+    display: none;
+  }
+}
