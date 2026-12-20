@@ -30,7 +30,7 @@ use crate::counts::{End, Symbol};
 use crate::histogram::Histogram;
 use crate::java_format::{double_to_string, format_6f, plain_string};
 use crate::java_hash::{JavaHashMap, double_hash_code, integer_hash_code};
-use crate::plot::{self, Curve, DamagePlot, Ends, Kind, Panel, Style};
+use crate::plot::{self, Curve, DamagePlot, Drawing, Ends, Kind, Panel, Style};
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
 use crate::reference::ReferenceProvider;
@@ -652,6 +652,44 @@ pub fn default_title(input: &str) -> String {
     }
 }
 
+/// The plots of one set of output files, and their title.
+struct Figures {
+    title: String,
+    both_ends: Drawing,
+    five_prime: Drawing,
+    three_prime: Drawing,
+    combined: Drawing,
+    separated: Drawing,
+    distances: Drawing,
+}
+
+/// The name of the summary of several species: the file name of the input
+/// followed by `_summary.pdf`, as DamageProfiler 1.1 names it.
+pub fn summary_name(input: &str) -> String {
+    format!("{}_summary.pdf", sample_name(input))
+}
+
+/// One reference sequence of the summary of several species: its numbers
+/// for the overview, and its page.
+#[derive(Clone, Debug)]
+pub struct SummaryPage {
+    row: plot::summary::Row,
+    page: Drawing,
+}
+
+/// The summary of several species, `<input>_summary.pdf`: an overview of
+/// the reference sequences in the order of `pages`, then the page of each.
+pub fn summary_pdf(input: &str, pages: &[SummaryPage]) -> Vec<u8> {
+    let sample = sample_name(input);
+    let rows: Vec<plot::summary::Row> = pages.iter().map(|page| page.row.clone()).collect();
+    let overview = plot::summary::overview(sample, &rows);
+    let drawings: Vec<&Drawing> = overview
+        .iter()
+        .chain(pages.iter().map(|page| &page.page))
+        .collect();
+    plot::pdf(&format!("Summary of damage patterns, {sample}"), &drawings)
+}
+
 impl LegacyReport<'_> {
     /// The eight plot files of [`PLOT_FILES`], in that order, for reads out
     /// of `records` records and, with `-s` or `-sf`, on `species`.
@@ -667,6 +705,56 @@ impl LegacyReport<'_> {
         records: u64,
         species: Option<&str>,
     ) -> Vec<(&'static str, Vec<u8>)> {
+        let figures = self.figures(settings, records, species);
+        let title = &figures.title;
+        vec![
+            (PLOT_FILES[0], plot::pdf(title, &[&figures.both_ends])),
+            (PLOT_FILES[1], figures.five_prime.svg().into_bytes()),
+            (PLOT_FILES[2], figures.three_prime.svg().into_bytes()),
+            (
+                PLOT_FILES[3],
+                plot::pdf(title, &[&figures.combined, &figures.separated]),
+            ),
+            (PLOT_FILES[4], figures.combined.svg().into_bytes()),
+            (PLOT_FILES[5], figures.separated.svg().into_bytes()),
+            (PLOT_FILES[6], plot::pdf(title, &[&figures.distances])),
+            (PLOT_FILES[7], figures.distances.svg().into_bytes()),
+        ]
+    }
+
+    /// The page of `species` in the summary of several species, with the
+    /// plots of its folder: the damage at the 5' end and at the 3' end, the
+    /// edit distances and the read lengths of both strands, and its numbers
+    /// for the overview.
+    pub fn summary_page(
+        &self,
+        settings: &PlotSettings,
+        records: u64,
+        species: &str,
+    ) -> SummaryPage {
+        let figures = self.figures(settings, records, Some(species));
+        let first = |end: End, from: Symbol, to: Symbol| {
+            (self.reference_both(end, 0, from) > 0).then(|| self.substitution(end, 0, from, to))
+        };
+        let row = plot::summary::Row {
+            name: species.to_owned(),
+            used: self.used_reads,
+            records,
+            c_to_t: first(End::Five, Symbol::C, Symbol::T),
+            g_to_a: first(End::Three, Symbol::G, Symbol::A),
+        };
+        let page = plot::summary::page(
+            &row,
+            &figures.five_prime,
+            &figures.three_prime,
+            &figures.distances,
+            &figures.combined,
+        );
+        SummaryPage { row, page }
+    }
+
+    /// The plots of [`LegacyReport::plots`].
+    fn figures(&self, settings: &PlotSettings, records: u64, species: Option<&str>) -> Figures {
         let title = settings
             .title
             .clone()
@@ -768,20 +856,15 @@ impl LegacyReport<'_> {
             }],
         };
 
-        let both_ends = damage(Ends::Both).drawing();
-        let combined = combined.drawing();
-        let separated = separated.drawing();
-        let distances = distances.drawing();
-        vec![
-            (PLOT_FILES[0], plot::pdf(&title, &[&both_ends])),
-            (PLOT_FILES[1], damage(Ends::Five).svg().into_bytes()),
-            (PLOT_FILES[2], damage(Ends::Three).svg().into_bytes()),
-            (PLOT_FILES[3], plot::pdf(&title, &[&combined, &separated])),
-            (PLOT_FILES[4], combined.svg().into_bytes()),
-            (PLOT_FILES[5], separated.svg().into_bytes()),
-            (PLOT_FILES[6], plot::pdf(&title, &[&distances])),
-            (PLOT_FILES[7], distances.svg().into_bytes()),
-        ]
+        Figures {
+            both_ends: damage(Ends::Both).drawing(),
+            five_prime: damage(Ends::Five).drawing(),
+            three_prime: damage(Ends::Three).drawing(),
+            combined: combined.drawing(),
+            separated: separated.drawing(),
+            distances: distances.drawing(),
+            title,
+        }
     }
 }
 

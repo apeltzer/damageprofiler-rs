@@ -9,6 +9,7 @@
 //! Where the Java tool crashes or exits with 0 after an error, this command
 //! does not follow it; see the deviations register in `PLAN.md`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -42,6 +43,7 @@ Options:
                       1 to 100. Default: 25
   -s <SPECIES>        Reference sequence names, separated by commas. One set of files
                       per name is written to <OUTPUT>/<name>/, from the reads on it.
+                      With more than one name, <INPUT>_summary.pdf sums them up.
   -sf <SPECIES FILE>  File with one reference sequence name per line. Wins over -s.
   -l <LENGTH>         Number of positions counted from each end. Only 100 is accepted:
                       DamageProfiler 1.1 fails for any other value.
@@ -304,6 +306,12 @@ fn run(options: &Options) -> Result<(), Failure> {
         _ => Failure::input(format!("{}: {error}", options.input)),
     })?;
 
+    // With more than one name, the Java tool also writes a summary of them
+    // all; its pages are kept until every group has been written. A name
+    // given twice has its files written twice, but one page.
+    let summarised = species.as_ref().is_some_and(|names| names.len() > 1);
+    let mut summary = Vec::new();
+    let mut summarised_names = HashSet::new();
     // One group at a time: each has its full table only while it is written.
     for group in groups {
         let directory = match &group.species {
@@ -328,6 +336,12 @@ fn run(options: &Options) -> Result<(), Failure> {
                 Failure::input(format!("cannot write to {}: {error}", directory.display()))
             })?;
         report(&group, &directory);
+        if summarised
+            && let Some(name) = &group.species
+            && summarised_names.insert(name.clone())
+        {
+            summary.push(files.summary_page(&options.plots, group.records, name));
+        }
         if !files.order_is_known() {
             eprintln!(
                 "  warning: the read lengths or edit distances are so many that the order in \
@@ -336,6 +350,16 @@ fn run(options: &Options) -> Result<(), Failure> {
                  may differ from its values in their last digits."
             );
         }
+    }
+    if summarised {
+        let path = options.output.join(legacy::summary_name(&options.input));
+        fs::write(&path, legacy::summary_pdf(&options.input, &summary))
+            .map_err(|error| Failure::input(format!("cannot write {}: {error}", path.display())))?;
+        eprintln!(
+            "summary of {} reference sequences written to {}",
+            summary.len(),
+            path.display()
+        );
     }
     Ok(())
 }

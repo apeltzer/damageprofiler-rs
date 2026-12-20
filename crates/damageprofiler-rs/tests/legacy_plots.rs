@@ -883,10 +883,13 @@ fn plot_options_that_are_no_plot_options_are_usage_errors() {
 fn every_species_folder_has_the_plots_of_its_reads() {
     let run = legacy("species", "prefix_refs.sam", &["-s", "ref10,ref1"]);
     assert!(run.output.status.success(), "{}", run.stderr());
-    assert!(
-        names(&run.directory)
-            .iter()
-            .all(|name| !name.ends_with(".svg") && !name.ends_with(".pdf")),
+    let outside: Vec<String> = names(&run.directory)
+        .into_iter()
+        .filter(|name| name.ends_with(".svg") || name.ends_with(".pdf"))
+        .collect();
+    assert_eq!(
+        outside,
+        ["prefix_refs.sam_summary.pdf"],
         "plots outside the species folders"
     );
     let records = fs::read_to_string(fixture("prefix_refs.sam"))
@@ -920,5 +923,265 @@ fn every_species_folder_has_the_plots_of_its_reads() {
                 used as f64 * 100.0 / records as f64
             )
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The summary of several species
+
+/// The page size of the summary.
+const SUMMARY_PAGE: (f64, f64) = (1440.0, 920.0);
+
+/// The texts above the rows of an overview page: title, sample, a note and
+/// the five column headers.
+const OVERVIEW_HEAD: usize = 8;
+
+/// The reference bases at the first position of one end, over both
+/// strands, from `misincorporation.txt`.
+fn first_bases(text: &str, end: &str, base: &str) -> f64 {
+    let mut lines = text.lines().filter(|line| !line.starts_with('#'));
+    let header: Vec<&str> = lines.next().expect("a header").split('\t').collect();
+    let column = |name: &str| {
+        header
+            .iter()
+            .position(|title| *title == name)
+            .unwrap_or_else(|| panic!("no column {name}"))
+    };
+    let (ends, positions, bases) = (column("End"), column("Pos"), column(base));
+    lines
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .filter(|values| values[ends] == end && values[positions] == "1")
+        .map(|values| values[bases].parse::<f64>().expect("a count"))
+        .sum()
+}
+
+/// The reads used in a folder, from its `lgdistribution.txt`.
+fn used_in(run: &Run, folder: &str) -> u64 {
+    length_table(&run.text(&format!("{folder}/lgdistribution.txt")))
+        .values()
+        .flat_map(BTreeMap::values)
+        .sum()
+}
+
+/// The rows of the overview, of its first `pages` pages: reads used, share
+/// of the records, C>T, G>A and name.
+fn overview_rows(summary: &Pdf, pages: usize) -> Vec<Vec<String>> {
+    summary.texts[..pages]
+        .iter()
+        .flat_map(|page| {
+            assert_eq!(
+                page[3..OVERVIEW_HEAD],
+                [
+                    "Reads used",
+                    "Of the records",
+                    "C>T, first base at the 5' end",
+                    "G>A, last base at the 3' end",
+                    "Reference sequence"
+                ]
+            );
+            assert_eq!((page.len() - OVERVIEW_HEAD) % 5, 0, "{page:?}");
+            page[OVERVIEW_HEAD..].chunks(5).map(<[String]>::to_vec)
+        })
+        .collect()
+}
+
+/// Puts a row of the overview and the page of a reference sequence against
+/// the tables and plots of its folder.
+fn assert_summary_is_the_folder(run: &Run, row: &[String], page: &[String], records: u64) {
+    let name = &row[4];
+    let used = used_in(run, name);
+    assert_eq!(row[0], used.to_string(), "{name}");
+    let share = format!("{:.1}", used as f64 * 100.0 / records as f64);
+    assert_eq!(row[1], format!("{share} %"), "{name}");
+    let bases = run.text(&format!("{name}/misincorporation.txt"));
+    for (column, end, table, base, substitution) in [
+        (2, "5p", "5p_freq_misincorporations.txt", "C", "C>T"),
+        (3, "3p", "3p_freq_misincorporations.txt", "G", "G>A"),
+    ] {
+        let shown = &row[column];
+        if first_bases(&bases, end, base) == 0.0 {
+            assert_eq!(shown, "-", "{name} {substitution}");
+        } else {
+            let table = frequency_table(&run.text(&format!("{name}/{table}")))[substitution][0];
+            assert_eq!(
+                shown.split_once('.').map(|(_, decimals)| decimals.len()),
+                Some(3),
+                "{name} {substitution}: {shown}"
+            );
+            let shown: f64 = shown.parse().expect("a frequency");
+            assert!(
+                (shown - table).abs() <= 0.0005 + TABLE_ROUNDING,
+                "{name} {substitution}: {shown} for {table}"
+            );
+        }
+    }
+
+    // The page: its name and reads, then the 5' and 3' damage, the edit
+    // distances and the lengths of both strands, as in the folder.
+    let reads = if used == 1 { "read" } else { "reads" };
+    let mut expected = vec![
+        format!("Results for {name}"),
+        format!("{used} {reads} used, {share} % of {records} records"),
+    ];
+    for plot in ["DamagePlot_five_prime.svg", "DamagePlot_three_prime.svg"] {
+        let text = run.text(&format!("{name}/{plot}"));
+        expected.extend(texts(&roxmltree::Document::parse(&text).expect("XML")));
+    }
+    for plot in ["edit_distance.pdf", "Length_plot.pdf"] {
+        expected.extend(pdf(&run.bytes(&format!("{name}/{plot}"))).texts[0].clone());
+    }
+    assert_eq!(page, expected, "{name}");
+}
+
+#[test]
+fn several_species_have_a_summary_of_their_folders() {
+    let run = legacy("summary", "prefix_refs.sam", &["-s", "ref10,ref1"]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    assert!(
+        run.stderr()
+            .contains("summary of 2 reference sequences written to "),
+        "{}",
+        run.stderr()
+    );
+    let summary = pdf(&run.bytes("prefix_refs.sam_summary.pdf"));
+    assert_eq!(summary.pages, [SUMMARY_PAGE; 3]);
+    assert_eq!(
+        summary.info,
+        "<< /Title (Summary of damage patterns, prefix_refs.sam) /Producer (damageprofiler-rs) >>"
+    );
+    assert_eq!(
+        summary.texts[0][..3],
+        [
+            "Summary of damage patterns",
+            "prefix_refs.sam",
+            "2 reference sequences, each with a page of plots after this one"
+        ]
+    );
+    // In the order of the list, not of the header.
+    let rows = overview_rows(&summary, 1);
+    let names: Vec<&str> = rows.iter().map(|row| row[4].as_str()).collect();
+    assert_eq!(names, ["ref10", "ref1"]);
+    for (row, page) in rows.iter().zip(&summary.texts[1..]) {
+        assert_summary_is_the_folder(&run, row, page, 10);
+    }
+    // Both kinds of first base: ref10 has a C at the 5' end, ref1 no G at
+    // the 3' end.
+    assert_ne!(rows[0][2], "-");
+    assert_eq!(rows[1][3], "-");
+
+    // The plots of the folders are those of a run of one name.
+    let alone = legacy("summary-alone", "prefix_refs.sam", &["-s", "ref1"]);
+    assert!(alone.output.status.success(), "{}", alone.stderr());
+    for plot in PLOTS {
+        assert_eq!(
+            run.bytes(&format!("ref1/{plot}")),
+            alone.bytes(&format!("ref1/{plot}")),
+            "{plot}"
+        );
+    }
+}
+
+#[test]
+fn one_name_has_no_summary() {
+    let species_file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("legacy_plots/one_species.txt");
+    fs::create_dir_all(species_file.parent().expect("a folder")).expect("a folder");
+    fs::write(&species_file, "ref1\n").expect("a species file");
+    let species_file = species_file.to_string_lossy();
+    for (test, input, more) in [
+        ("one-name", "prefix_refs.sam", &["-s", "ref1"][..]),
+        ("one-line", "two_refs.sam", &["-sf", &species_file]),
+        ("no-names", "prefix_refs.sam", &[]),
+    ] {
+        let run = legacy(test, input, more);
+        assert!(run.output.status.success(), "{test}: {}", run.stderr());
+        assert!(
+            names(&run.directory)
+                .iter()
+                .all(|name| !name.ends_with("_summary.pdf")),
+            "{test}"
+        );
+        assert!(!run.stderr().contains("summary of"), "{test}");
+    }
+}
+
+#[test]
+fn the_summary_follows_the_species_file() {
+    let run = legacy(
+        "summary-file",
+        "two_refs.sam",
+        &["-sf", &fixture("species.txt").to_string_lossy()],
+    );
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let summary = pdf(&run.bytes("two_refs.sam_summary.pdf"));
+    assert_eq!(summary.pages, [SUMMARY_PAGE; 3]);
+    let rows = overview_rows(&summary, 1);
+    let names: Vec<&str> = rows.iter().map(|row| row[4].as_str()).collect();
+    assert_eq!(names, ["ref1", "gi|15826865|ref|NC_002677.1|"]);
+    for (row, page) in rows.iter().zip(&summary.texts[1..]) {
+        assert_summary_is_the_folder(&run, row, page, 10);
+    }
+}
+
+/// A name without reads has a row and a page of zeros; a name given twice
+/// has one of each. The reads of `basic.sam` are damaged at both ends.
+#[test]
+fn every_name_has_one_page() {
+    let run = legacy("summary-absent", "basic.sam", &["-s", "ref1,absent,ref1"]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    assert!(
+        run.stderr()
+            .contains("summary of 2 reference sequences written to "),
+        "{}",
+        run.stderr()
+    );
+    let summary = pdf(&run.bytes("basic.sam_summary.pdf"));
+    assert_eq!(summary.pages, [SUMMARY_PAGE; 3]);
+    let rows = overview_rows(&summary, 1);
+    assert_eq!(rows[1], ["0", "0.0 %", "-", "-", "absent"]);
+    assert_eq!(rows[0][4], "ref1");
+    for (row, page) in rows.iter().zip(&summary.texts[1..]) {
+        assert_summary_is_the_folder(&run, row, page, 60);
+    }
+    for column in [2, 3] {
+        let frequency: f64 = rows[0][column].parse().expect("a frequency");
+        assert!(frequency > 0.1, "{:?}", rows[0]);
+    }
+    assert_eq!(summary.texts[2][1], "0 reads used, 0.0 % of 60 records");
+
+    // Two names, as DamageProfiler 1.1 counts them: a summary of one.
+    let twice = legacy("summary-twice", "basic.sam", &["-s", "ref1,ref1"]);
+    assert!(twice.output.status.success(), "{}", twice.stderr());
+    let summary = pdf(&twice.bytes("basic.sam_summary.pdf"));
+    assert_eq!(summary.pages, [SUMMARY_PAGE; 2]);
+    assert_eq!(overview_rows(&summary, 1), rows[..1]);
+}
+
+/// The overview takes as many pages as its rows need, 28 rows to a page.
+#[test]
+fn many_names_have_an_overview_of_several_pages() {
+    let mut names = vec!["ref10".to_owned(), "ref1".to_owned()];
+    names.extend((3..=30).map(|index| format!("absent{index:02}")));
+    let run = legacy("summary-many", "prefix_refs.sam", &["-s", &names.join(",")]);
+    assert!(run.output.status.success(), "{}", run.stderr());
+    let summary = pdf(&run.bytes("prefix_refs.sam_summary.pdf"));
+    assert_eq!(summary.pages, [SUMMARY_PAGE; 32]);
+    for (page, of) in [(0, 1), (1, 2)] {
+        assert_eq!(
+            summary.texts[page][2],
+            format!(
+                "30 reference sequences, each with a page of plots after these 2; page {of} of the list"
+            )
+        );
+    }
+    assert_eq!(
+        summary.texts[0].len(),
+        OVERVIEW_HEAD + 28 * 5,
+        "28 rows on the first page"
+    );
+    let rows = overview_rows(&summary, 2);
+    let listed: Vec<&str> = rows.iter().map(|row| row[4].as_str()).collect();
+    assert_eq!(listed, names);
+    for (row, page) in rows.iter().zip(&summary.texts[2..]) {
+        assert_summary_is_the_folder(&run, row, page, 10);
     }
 }

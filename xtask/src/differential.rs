@@ -601,13 +601,11 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work) -> Result<Out
 
     // The plots of both tools are drawn differently: they are compared by
     // name only, and left out of the comparison of the files with the log.
-    // The summary of several species, `<input>_summary.pdf`, comes with M3-06.
     let ignored = |name: &str| original.ignore.iter().any(|suffix| name.ends_with(suffix));
     let plots = |files: &BTreeMap<String, Vec<u8>>| -> Vec<String> {
         files
             .keys()
             .filter(|name| name.ends_with(".svg") || name.ends_with(".pdf"))
-            .filter(|name| !name.ends_with("_summary.pdf"))
             .cloned()
             .collect()
     };

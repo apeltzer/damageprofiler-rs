@@ -37,7 +37,8 @@ fn list(text: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The plot files, which the recordings do not hold.
+/// The plot files, which the recordings do not hold, besides the summary of
+/// several species, `<input>_summary.pdf`.
 const PLOTS: [&str; 8] = [
     "DamagePlot.pdf",
     "DamagePlot_five_prime.svg",
@@ -62,6 +63,7 @@ struct Run {
 /// Whether a path names a plot file.
 fn is_plot(name: &str) -> bool {
     PLOTS.contains(&name.rsplit('/').next().unwrap_or(name))
+        || (!name.contains('/') && name.ends_with("_summary.pdf"))
 }
 
 /// All files below a directory, by path relative to it.
@@ -221,8 +223,7 @@ fn output_trees_equal_the_java_tools() {
             }
         }
         // The plots under the names and in the folders of the Java tool's
-        // run. Its summary of several species, `<input>_summary.pdf`, follows
-        // with M3-06.
+        // run, with its summary of several species, `<input>_summary.pdf`.
         let provenance: serde_json::Value = serde_json::from_slice(
             &fs::read(
                 repository()
@@ -239,7 +240,6 @@ fn output_trees_equal_the_java_tools() {
             .iter()
             .map(|name| name.as_str().expect("a name"))
             .filter(|name| name.ends_with(".svg") || name.ends_with(".pdf"))
-            .filter(|name| !name.ends_with("_summary.pdf"))
             .collect();
         expected.sort_unstable();
         assert!(!expected.is_empty(), "{case}: no plots recorded");

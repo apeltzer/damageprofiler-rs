@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-20 |
+| Status | Accepted on 2026-12-20. The summary of several species followed with M3-06 ([0014](0014-legacy-summary.md)) |
 | Issue | M3-03 |
 | Question | [PLAN.md](../../PLAN.md), milestone M3: "Legacy plot files under the Java file names, including PDF". OP-12: "Same file names and content without pixel identity". The table of libraries: "Own SVG writer; `svg2pdf` for PDF … The PDF files of M3-03 still need a converter". Section 7: `-title`, `-yaxis_dp_max` and the five colour options are accepted and reported as without effect until the plots exist |
 | Code | `PLOT_FILES`, `PlotSettings` and `LegacyReport::plots` in [`legacy.rs`](../../crates/damageprofiler-core/src/legacy.rs); [`plot.rs`](../../crates/damageprofiler-core/src/plot.rs) with [`colour.rs`](../../crates/damageprofiler-core/src/plot/colour.rs), [`drawing.rs`](../../crates/damageprofiler-core/src/plot/drawing.rs) and [`pdf.rs`](../../crates/damageprofiler-core/src/plot/pdf.rs); the options in [`legacy.rs` of the binary](../../crates/damageprofiler-rs/src/legacy.rs) |

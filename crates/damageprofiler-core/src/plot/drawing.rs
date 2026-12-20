@@ -94,6 +94,120 @@ pub(crate) enum Item {
     },
 }
 
+impl Item {
+    /// The item moved by `dx` to the right and `dy` down.
+    fn moved(&self, dx: f64, dy: f64) -> Self {
+        match self {
+            Self::Rect {
+                x,
+                y,
+                width,
+                height,
+                fill,
+            } => Self::Rect {
+                x: x + dx,
+                y: y + dy,
+                width: *width,
+                height: *height,
+                fill: *fill,
+            },
+            Self::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                stroke,
+                width,
+                round,
+            } => Self::Line {
+                x1: x1 + dx,
+                y1: y1 + dy,
+                x2: x2 + dx,
+                y2: y2 + dy,
+                stroke: *stroke,
+                width: *width,
+                round: *round,
+            },
+            Self::Text(text) => Self::Text(Text {
+                x: text.x + dx,
+                y: text.y + dy,
+                ..text.clone()
+            }),
+            Self::Clip {
+                id,
+                x,
+                y,
+                width,
+                height,
+                items,
+            } => Self::Clip {
+                id,
+                x: x + dx,
+                y: y + dy,
+                width: *width,
+                height: *height,
+                items: items.iter().map(|item| item.moved(dx, dy)).collect(),
+            },
+            Self::Curve {
+                runs,
+                stroke,
+                width,
+                name,
+            } => Self::Curve {
+                runs: runs
+                    .iter()
+                    .map(|run| run.iter().map(|&(x, y)| (x + dx, y + dy)).collect())
+                    .collect(),
+                stroke: *stroke,
+                width: *width,
+                name: name.clone(),
+            },
+            Self::Column {
+                left,
+                right,
+                base,
+                top,
+                radius,
+                fill,
+                name,
+            } => Self::Column {
+                left: left + dx,
+                right: right + dx,
+                base: base + dy,
+                top: top + dy,
+                radius: *radius,
+                fill: *fill,
+                name: name.clone(),
+            },
+        }
+    }
+}
+
+impl Drawing {
+    /// A page of `width` by `height` that holds `items` and other drawings,
+    /// each with its top left corner at the point given with it. For PDF
+    /// pages: the ids of clipped parts are not made unique, as SVG would
+    /// need them to be.
+    pub(crate) fn page(
+        width: f64,
+        height: f64,
+        title: String,
+        mut items: Vec<Item>,
+        parts: &[(&Self, f64, f64)],
+    ) -> Self {
+        for (part, x, y) in parts {
+            items.extend(part.items.iter().map(|item| item.moved(*x, *y)));
+        }
+        Self {
+            width,
+            height,
+            description: title.clone(),
+            title,
+            items,
+        }
+    }
+}
+
 /// Text with the five characters that XML gives a meaning escaped, and
 /// control characters as spaces.
 pub(crate) fn escape(text: &str) -> String {
@@ -324,6 +438,88 @@ mod tests {
         assert_eq!(n(1.5), "1.5");
         assert_eq!(n(1.256), "1.26");
         assert_eq!(n(-0.001), "0");
+    }
+
+    #[test]
+    fn a_page_moves_every_part_of_its_drawings() {
+        let black = Colour::rgb(0, 0, 0);
+        let text = |x: f64, y: f64| Text {
+            x,
+            y,
+            size: 10.0,
+            bold: false,
+            fill: black,
+            anchor: Anchor::Start,
+            upright: true,
+            content: "a".to_owned(),
+        };
+        // Each kind of item at (x, y), with what does not move kept.
+        let items = |x: f64, y: f64| {
+            vec![
+                Item::Rect {
+                    x,
+                    y,
+                    width: 3.0,
+                    height: 4.0,
+                    fill: black,
+                },
+                Item::Line {
+                    x1: x,
+                    y1: y,
+                    x2: x + 1.0,
+                    y2: y + 2.0,
+                    stroke: black,
+                    width: 2.0,
+                    round: true,
+                },
+                Item::Text(text(x, y)),
+                Item::Clip {
+                    id: "area",
+                    x,
+                    y,
+                    width: 5.0,
+                    height: 6.0,
+                    items: vec![
+                        Item::Curve {
+                            runs: vec![vec![(x, y), (x + 1.0, y + 2.0)], vec![(x, y)]],
+                            stroke: black,
+                            width: 2.0,
+                            name: "curve".to_owned(),
+                        },
+                        Item::Column {
+                            left: x,
+                            right: x + 1.0,
+                            base: y + 2.0,
+                            top: y,
+                            radius: 4.0,
+                            fill: black,
+                            name: "column".to_owned(),
+                        },
+                    ],
+                },
+            ]
+        };
+        let plot = Drawing {
+            width: 20.0,
+            height: 10.0,
+            title: "plot".to_owned(),
+            description: "a plot".to_owned(),
+            items: items(1.0, 2.0),
+        };
+        let page = Drawing::page(
+            100.0,
+            50.0,
+            "page".to_owned(),
+            vec![Item::Text(text(7.0, 8.0))],
+            &[(&plot, 0.0, 0.0), (&plot, 40.0, 30.0)],
+        );
+        assert_eq!((page.width, page.height), (100.0, 50.0));
+        assert_eq!(page.title, "page");
+        assert_eq!(page.description, "page");
+        let mut expected = vec![Item::Text(text(7.0, 8.0))];
+        expected.extend(items(1.0, 2.0));
+        expected.extend(items(41.0, 32.0));
+        assert_eq!(page.items, expected);
     }
 
     #[test]

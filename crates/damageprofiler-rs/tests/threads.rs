@@ -236,7 +236,9 @@ fn files_and_messages_are_the_same() {
         None,
     );
     assert_eq!(species.code, Some(0), "{}", species.stderr);
-    assert_eq!(species.files.len(), 36);
+    // Ten tables and eight plots of each name, and the summary of both.
+    assert_eq!(species.files.len(), 37);
+    assert!(species.files.contains_key("many.sam_summary.pdf"));
 
     let profile = same_for_all(&directory, "profile", &["-i", "many.sam"], None);
     assert_eq!(profile.code, Some(0), "{}", profile.stderr);

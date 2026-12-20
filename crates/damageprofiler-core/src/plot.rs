@@ -18,6 +18,7 @@
 mod colour;
 mod drawing;
 mod pdf;
+pub(crate) mod summary;
 
 pub use colour::{Colour, ColourError};
 pub use drawing::Drawing;

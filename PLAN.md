@@ -198,9 +198,10 @@ As built in M1-07:
 - `-v` prints `damageprofiler-rs <version> (legacy mode: command line and output of DamageProfiler v1.1)`. `dmgprof.json` still names DamageProfiler 1.1, as the files have to equal the Java tool's.
 - Exit codes are this tool's (below), not the Java tool's, which exits 0 on a missing input file and 1 on most else.
 - `--threads <N>` is accepted as a second option that the Java tool does not have, next to `--compat` (M2-01).
-- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files and, from M3-03, the eight plot files: no `DamageProfiler.log`.
+- Every run prints one line on standard error that names the mode and the reproduced or corrected deviations. Nothing but errors goes to standard output or into the output folder besides the ten files and, from M3-03, the eight plot files, and from M3-06 the summary of several species: no `DamageProfiler.log`.
 - `--compat fixed` (OP-02, built in M1-08) corrects the defects of the Java tool's writers and nothing else: D-01, D-02, D-03 and D-19. What is counted stays as the Java tool counts it, so the seven other files are identical. `dmgprof.json` keeps its metadata, `tool_name` DamageProfiler and `version` 1.1, so that the layout is exactly the Java tool's; whether a corrected file should say so in its metadata is open.
 - Added with M3-03 ([decision record](docs/decisions/0011-legacy-plots.md)): the eight plot files of DamageProfiler 1.1 under its names, three PDF and five SVG, in every folder that gets tables. They show the numbers of the tables of the same run, drawn in the style of `profile`'s plots, with every 3' curve the right way round (D-13) and the edit distances of the reads where `editDistance.txt` has zeros (D-01). `-title` sets the title (the input's file name without extension unless given), `-yaxis_dp_max` the top of the frequency axis (0.4 unless given, 0 fits it to the data), `-sslib` draws `G>A` thin, and the five colour options take hexadecimal codes and the colour names of CSS; other colour forms and a `-yaxis_dp_max` below 0 are errors with exit code 1. The PDF writer is own code. The summary PDF of several species follows with M3-06.
+- Added with M3-06 ([decision record](docs/decisions/0014-legacy-summary.md)): with `-s` or `-sf` and more than one name, `<input>_summary.pdf` beside the folders, under the Java tool's name and in the same cases. It begins with an overview table of the names in the order of the list: reads used, their share of all records, `C>T` at the first base of the 5' end and `G>A` at the last base of the 3' end. Then each name has a page with the plots of its folder: 5' and 3' damage, edit distances and lengths. Pages are 1440 by 920 points. A name without reads gets a page with its own empty plots, and a name given twice gets one page.
 
 `profile` as built in M1-08:
 
@@ -539,7 +540,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M3-03 Legacy plot files under the Java file names, including PDF
 - [x] M3-04 Self-contained HTML report with a stratum browser
 - [x] M3-05 `report` command
-- [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
+- [x] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
 - [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
 
 ### M4: mapDamage2 and PMDtools counting features
