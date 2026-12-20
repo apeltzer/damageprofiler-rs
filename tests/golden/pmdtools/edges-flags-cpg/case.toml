@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on tests/fixtures/pmdtools_edges_flags.sam: a duplicate, a secondary and a QC-failed read and one without such a flag."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../../fixtures/pmdtools_edges_flags.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

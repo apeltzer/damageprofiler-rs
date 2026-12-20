@@ -1,0 +1,24 @@
+{
+  "description": "PMDtools --deamination --CpG on tests/fixtures/pmdtools_edges_iupac_n.sam: the reads of pmdtools_edges_iupac.sam with N in place of K.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--CpG"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_iupac_n.sam": "d095690bc07dd4eb97cf117ad30cd44134f4e0e38ad2454f12b60c2b3b2fa879"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T20:50:03Z"
+}

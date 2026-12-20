@@ -683,9 +683,67 @@ fn reads_without_md_tags() {
         reference_flanked.text("counts.tsv"),
         from_reference.text("counts.tsv")
     );
-    // Without them the reference is not read for reads with tags.
+    // Without them too, the bases of reads with tags come from the reference.
     let md_around_0 = profile("md-reference-around-0", "basic_chrT.sam", &reference);
-    assert_eq!(md_around_0.text("counts.tsv"), from_md.text("counts.tsv"));
+    assert_eq!(
+        md_around_0.text("counts.tsv"),
+        from_reference.text("counts.tsv")
+    );
+    assert_eq!(md_around_0.json()["reads"]["md_differs_from_reference"], 0);
+}
+
+/// With a reference, the bases of a read come from it also when the read has
+/// a usable `MD` tag. A tag that gives other bases is counted and named on
+/// standard error and in the report.
+#[test]
+fn the_reference_wins_over_md_tags() {
+    // read036 matches chrT over 68 bases; its tag is made to claim a C where
+    // the reference has the read's A at the first base.
+    let original = fs::read_to_string(fixture("basic_chrT.sam")).expect("the fixture");
+    assert!(original.contains("NM:i:0\tMD:Z:68\n"));
+    let line = original
+        .lines()
+        .find(|line| line.starts_with("read036\t"))
+        .expect("read036");
+    let wrong_line = line.replace("NM:i:0\tMD:Z:68", "NM:i:1\tMD:Z:0C67");
+    let wrong = original.replacen(line, &wrong_line, 1);
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("profile-inputs");
+    fs::create_dir_all(&directory).expect("a directory");
+    let input = directory.join("wrong_md.sam");
+    fs::write(&input, wrong).expect("written");
+    let input = input.to_str().expect("UTF-8");
+
+    let reference = with_reference("chrT.fa");
+    let reference: Vec<&str> = reference.iter().map(String::as_str).collect();
+    let right = profile("md-right", "basic_chrT.sam", &reference);
+    let wrong = profile("md-wrong", input, &reference);
+    assert!(wrong.output.status.success(), "{}", wrong.stderr());
+    for file in ["counts.tsv", "frequencies.tsv", "edit_distance.tsv"] {
+        assert_eq!(wrong.text(file), right.text(file), "{file}");
+    }
+    let reads = |run: &Run| run.json()["reads"].clone();
+    assert_eq!(reads(&right)["md_differs_from_reference"], 0);
+    assert_eq!(reads(&wrong)["md_differs_from_reference"], 1);
+    assert!(
+        wrong
+            .stderr()
+            .contains("warning: 1 with an MD tag that gives other bases than the reference"),
+        "{}",
+        wrong.stderr()
+    );
+    assert!(!right.stderr().contains("other bases than the reference"));
+    let page = wrong.text("report.html");
+    assert!(page.contains("reads whose MD tag gives other bases than the reference"));
+    assert!(
+        !right
+            .text("report.html")
+            .contains("other bases than the reference")
+    );
+    // Without a reference the tag gives the bases, and the read shows a C>T.
+    let tagged = profile("md-wrong-no-reference", input, &[]);
+    let untagged = profile("md-right-no-reference", "basic_chrT.sam", &[]);
+    assert_ne!(tagged.text("counts.tsv"), untagged.text("counts.tsv"));
+    assert_eq!(reads(&tagged)["md_differs_from_reference"], 0);
 }
 
 /// D-17. Six of the eight reads have an `MD` tag that does not fit them.
@@ -833,7 +891,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.3");
+    assert_eq!(json["format_version"], "1.4");
     assert!(
         json["input"]
             .as_str()
@@ -1336,15 +1394,17 @@ fn errors() {
         vec!["-i", basic, "-o", "profile/_errors", "--max-reads", "1.5"],
         vec!["-i", basic, "-o", "profile/_errors", "--seed", "-1"],
         vec!["-i", basic, "-o", "profile/_errors", "--seed", "x"],
-        // A format that is none yet, and one without its version.
+        // A version of a format that is none, and a format without its
+        // version.
         vec![
             "-i",
             basic,
             "-o",
             "profile/_errors",
             "--emit",
-            "pmdtools-0.60",
+            "pmdtools-0.59",
         ],
+        vec!["-i", basic, "-o", "profile/_errors", "--emit", "pmdtools"],
         vec!["-i", basic, "-o", "profile/_errors", "--emit", "mapdamage"],
         vec![
             "-i",

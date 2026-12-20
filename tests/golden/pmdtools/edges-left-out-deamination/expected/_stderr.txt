@@ -1,0 +1,3 @@
+cigar found: 3H30M PMDtools only supports cigar operations M, I, S and D, the alignment has been excluded
+cigar found: 15M20N15M PMDtools only supports cigar operations M, I, S and D, the alignment has been excluded
+cigar found: 15M1P15M PMDtools only supports cigar operations M, I, S and D, the alignment has been excluded

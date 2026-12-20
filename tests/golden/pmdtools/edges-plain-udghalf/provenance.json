@@ -1,0 +1,24 @@
+{
+  "description": "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_plain.sam: reads that PMDtools counts as damageprofiler-rs does: matches and deletions without insertions or clips, on both strands.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--UDGhalf"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_plain.sam": "2f497958838a13f29b3de2b4d22ff995dee155f0ba03b6a5144a7b81ae098a98"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T20:51:05Z"
+}

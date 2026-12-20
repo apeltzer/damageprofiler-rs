@@ -26,6 +26,7 @@ use std::time::{Duration, SystemTime};
 
 use damageprofiler_core::filter::ReadFilter;
 use damageprofiler_core::grouping::By;
+use damageprofiler_core::library::Treatment;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{self, Emit, Profile, Window};
 use damageprofiler_core::record::Record;
@@ -162,8 +163,11 @@ fn counted(
         sampling,
         selection.as_ref(),
         &ReadFilter::DEFAULT,
-        // So that mapDamage's counts are compared too.
-        Emit { mapdamage: true },
+        // So that the counts of mapDamage and PMDtools are compared too.
+        Emit {
+            mapdamage: true,
+            pmdtools: Some(Treatment::Half),
+        },
         threads,
     )
     .unwrap_or_else(|error| panic!("{}: {error}", path.display()))

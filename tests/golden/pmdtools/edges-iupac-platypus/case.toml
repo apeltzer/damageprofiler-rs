@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --platypus on tests/fixtures/pmdtools_edges_iupac.sam: a reverse read with K among its bases, and a forward read."
+inputs = []
+args = ["--platypus"]
+stdin = "../../../fixtures/pmdtools_edges_iupac.sam"
+stdout_file = "platypus.txt"
+keep_streams = true

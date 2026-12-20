@@ -1,0 +1,25 @@
+{
+  "description": "How the Python of the PMDtools container writes a count divided by a count, as PMDtools 0.60 writes the tables of --deamination and --platypus and the line of --first.",
+  "tool": "python",
+  "tool_version": "3.9.7",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "python",
+    "pmdtools_numbers.py",
+    "ratios.txt"
+  ],
+  "inputs_sha256": {
+    "pmdtools_numbers.py": "98614e84027d184e3222befb6c18ee1a842249203729019ecff2d3f14855f1aa",
+    "ratios.txt": "9e560aa74433426a7721a51907c947550a41ef6005fb9b2d0a49f69dd4602d9a"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "fractions.tsv"
+  ],
+  "generated_utc": "2026-12-20T20:40:56Z"
+}

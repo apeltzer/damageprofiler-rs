@@ -1,0 +1,24 @@
+{
+  "description": "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_flags_kept.sam: the read of pmdtools_edges_flags.sam without such a flag, alone.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--UDGhalf"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_flags_kept.sam": "49460fa8e8ebdc2f4ae8753c6304433719bec0f331332fa117c77b1241bd298c"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T20:49:30Z"
+}

@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_plain.sam: reads that PMDtools counts as damageprofiler-rs does: matches and deletions without insertions or clips, on both strands."
+inputs = []
+args = ["--deamination", "--UDGhalf"]
+stdin = "../../../fixtures/pmdtools_edges_plain.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

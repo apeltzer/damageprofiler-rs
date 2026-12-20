@@ -12,9 +12,10 @@
 //! molecules are counted too, `--around` of them. `--library` and
 //! `--treatment` say which counts show the damage of the library in the
 //! summary file and the report; they change no table. `--emit mapdamage-2.2.3`
-//! writes the tables of mapDamage 2.2.3 too, into `compat/mapdamage`. The
-//! other formats follow in later milestones; an option that does not exist
-//! yet is an error, not ignored.
+//! writes the tables of mapDamage 2.2.3 too, into `compat/mapdamage`, and
+//! `--emit pmdtools-0.60` the files of PMDtools 0.60, into `compat/pmdtools`.
+//! The other formats follow in later milestones; an option that does not
+//! exist yet is an error, not ignored.
 
 use std::fs;
 use std::io::BufReader;
@@ -29,6 +30,7 @@ use damageprofiler_core::filter::{
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
+use damageprofiler_core::pmdtools;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
     self, DEFAULT_AROUND, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, Emit, FILES, PLOTS, PlotOptions,
@@ -241,6 +243,11 @@ enum Format {
     /// 2.2.3, in compat/mapdamage/results_<input name>/
     #[value(name = "mapdamage-2.2.3")]
     MapDamage,
+    /// deamination.txt, platypus.txt and first.txt of PMDtools 0.60, as its
+    /// --deamination, --platypus and --first write them, with the treatment
+    /// of --treatment, in compat/pmdtools/
+    #[value(name = "pmdtools-0.60")]
+    Pmdtools,
 }
 
 /// The top of the frequency axis, as `--ymax` takes it.
@@ -362,7 +369,16 @@ impl Options {
     fn emit(&self) -> Emit {
         Emit {
             mapdamage: self.emit.contains(&Format::MapDamage),
+            pmdtools: self
+                .emit
+                .contains(&Format::Pmdtools)
+                .then(|| self.library().treatment),
         }
+    }
+
+    /// The folder of the files of PMDtools.
+    fn pmdtools_folder(&self) -> PathBuf {
+        self.outdir.join("compat").join("pmdtools")
     }
 
     /// The folder of the files of mapDamage.
@@ -669,6 +685,14 @@ fn run(options: &Options) -> Result<Done, Failure> {
             }
             None => Ok(()),
         })
+        .and_then(|()| match &counted.pmdtools {
+            Some(files) => {
+                let directory = options.pmdtools_folder();
+                fs::create_dir_all(&directory)?;
+                files.write_to(&directory)
+            }
+            None => Ok(()),
+        })
         .map_err(|error| {
             Failure::input(format!(
                 "cannot write to {}: {error}",
@@ -695,6 +719,11 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
                 mapdamage::MapDamage::files(options.reference.is_some()).count()
             } else {
                 0
+            }
+            + if counted.pmdtools.is_some() {
+                pmdtools::FILES.len()
+            } else {
+                0
             },
         options.outdir.display()
     );
@@ -709,6 +738,25 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
                 ", without dnacomp.txt, which needs --reference"
             }
         );
+    }
+    if let Some(files) = &counted.pmdtools {
+        eprintln!(
+            "  the files of PMDtools {} in {}, as with its {}",
+            pmdtools::VERSION,
+            options.pmdtools_folder().display(),
+            match options.library().treatment {
+                Treatment::None => "--UDGminus",
+                Treatment::Half => "--UDGhalf",
+                Treatment::Full => "--CpG",
+            }
+        );
+        if files.left_out() > 0 {
+            eprintln!(
+                "  {} left out of them, as PMDtools leaves them out: with hard clips, padding or \
+                 skipped regions, or without base qualities",
+                files.left_out()
+            );
+        }
     }
     if let Some(index) = by_index {
         eprintln!(
@@ -751,6 +799,13 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
         eprintln!(
             "  {} with an MD tag that does not fit the read; the reference was used instead",
             counted.md_replaced
+        );
+    }
+    if counted.md_differs > 0 {
+        eprintln!(
+            "  warning: {} with an MD tag that gives other bases than the reference; the \
+             reference was used. The tags may belong to another reference.",
+            counted.md_differs
         );
     }
     for (reason, count) in SkipReason::ALL.iter().zip(counted.skipped) {

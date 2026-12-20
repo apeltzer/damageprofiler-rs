@@ -1,0 +1,6 @@
+tool = "python"
+description = "How the Python of the PMDtools container writes a count divided by a count, as PMDtools 0.60 writes the tables of --deamination and --platypus and the line of --first."
+inputs = ["../../../fixtures/python/pmdtools_numbers.py", "../../../fixtures/r/ratios.txt"]
+args = ["pmdtools_numbers.py", "ratios.txt"]
+stdout_file = "fractions.tsv"
+keep_streams = true

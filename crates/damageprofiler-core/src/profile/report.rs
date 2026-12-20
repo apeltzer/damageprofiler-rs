@@ -180,6 +180,7 @@ pub(crate) struct Page<'a> {
     pub(crate) skipped: [u64; 3],
     /// Reads whose bases came from the reference.
     pub(crate) md_replaced: u64,
+    pub(crate) md_differs: u64,
     /// The random share of `--subsample`.
     pub(crate) subsample: Option<Subsample>,
     /// The reads at most of `--max-reads`.
@@ -220,6 +221,7 @@ impl ProfileReport<'_> {
             filtered: profile.filtered,
             skipped: profile.skipped,
             md_replaced: profile.md_replaced,
+            md_differs: profile.md_differs,
             subsample: self.sampling.subsample,
             max_reads: self.sampling.max_reads.map(NonZero::get),
             references: self.selection.and_then(|chosen| {
@@ -581,6 +583,13 @@ impl Page<'_> {
             "Of those, reads with an unusable MD tag whose bases came from the reference",
             &grouped(self.md_replaced),
         );
+        if self.md_differs > 0 {
+            line(
+                out,
+                "Of those, reads whose MD tag gives other bases than the reference; the reference's were counted",
+                &grouped(self.md_differs),
+            );
+        }
         out.push_str("</tbody>\n</table>\n<h3>Settings</h3>\n<table class=\"run\">\n<tbody>\n");
         line(
             out,

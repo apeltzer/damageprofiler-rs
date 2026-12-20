@@ -1,0 +1,24 @@
+{
+  "description": "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_indel_context.sam: a C before a deletion that begins with G, a C before an insertion that the reference follows with G, and a G after a deletion that ends with C.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--UDGhalf"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_indel_context.sam": "10a8688147223ac717a6438512fee8b28dfffb54581509f00ee673e03be40b58"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T20:49:52Z"
+}
