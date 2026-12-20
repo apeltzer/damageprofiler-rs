@@ -1,0 +1,2 @@
+[E::fai_build_core] Format error, unexpected " " at line 4
+[faidx] Could not build fai index /dev/stdout

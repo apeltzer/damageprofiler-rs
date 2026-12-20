@@ -168,13 +168,170 @@ fn build_index(path: &Path) -> Result<fasta::fai::Index, ReferenceError> {
         path: path.to_owned(),
         source,
     })?;
-    let mut indexer = fasta::io::Indexer::new(BufReader::new(file));
+    index_fasta(BufReader::new(file)).map_err(|e| index_error(e.to_string()))
+}
+
+/// One line of a FASTA file, without its bytes.
+struct Line {
+    /// Bytes of the line, its line feed included.
+    width: u64,
+    /// Bytes before the line ending, which is a line feed or a carriage return
+    /// and a line feed.
+    bases: u64,
+    /// Whether the line holds spaces and tabs only, and at least one of them.
+    spaces_only: bool,
+    /// Whether the line ends with a line feed; only the last line of a file may not.
+    has_line_feed: bool,
+}
+
+/// Reads one line, which may be longer than memory allows to hold, without
+/// keeping it. `None` at the end of the input.
+fn skip_line<R: BufRead>(reader: &mut R) -> io::Result<Option<Line>> {
+    let mut width = 0u64;
+    let mut last = None;
+    let mut spaces_only = true;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            if width == 0 {
+                return Ok(None);
+            }
+            let bases = width - u64::from(last == Some(b'\r'));
+            return Ok(Some(Line {
+                width,
+                bases,
+                spaces_only: spaces_only && bases > 0,
+                has_line_feed: false,
+            }));
+        }
+        let (taken, found) = match memchr::memchr(b'\n', buf) {
+            Some(at) => (at + 1, true),
+            None => (buf.len(), false),
+        };
+        let content = &buf[..taken - usize::from(found)];
+        spaces_only &= content.iter().all(|&b| b == b' ' || b == b'\t');
+        if let Some(&byte) = content.last() {
+            last = Some(byte);
+        }
+        width += taken as u64;
+        reader.consume(taken);
+        if found {
+            let bases = width - 1 - u64::from(last == Some(b'\r'));
+            return Ok(Some(Line {
+                width,
+                bases,
+                spaces_only: spaces_only && bases > 0,
+                has_line_feed: true,
+            }));
+        }
+    }
+}
+
+/// The `.fai` index of an uncompressed FASTA file, by the rules that
+/// samtools 1.25 follows, as recorded in `tests/golden/samtools/faidx-*`.
+///
+/// Every line of a sequence but the last has the bases and the bytes of the
+/// first; the last may have fewer bases. Blank lines may follow the last line
+/// of a sequence, before the next `>` or the end of the file, and are not part
+/// of it. A blank line or a shorter line with bases after it, a longer line, a
+/// line of other bytes with as many bases, and a line of spaces are errors,
+/// because no line of an index can describe them. The name of a sequence ends
+/// at the first space or tab of its header line.
+fn index_fasta<R: BufRead>(mut reader: R) -> io::Result<fasta::fai::Index> {
+    let invalid = |reason: String| io::Error::new(io::ErrorKind::InvalidData, reason);
     let mut records = Vec::new();
-    while let Some(record) = indexer
-        .index_record()
-        .map_err(|e| index_error(e.to_string()))?
-    {
-        records.push(record);
+    let mut offset = 0u64;
+    let mut line = 0u64;
+    let mut header = Vec::new();
+    loop {
+        let buf = reader.fill_buf()?;
+        let Some(&first) = buf.first() else {
+            break;
+        };
+        if first != b'>' {
+            return Err(invalid(format!(
+                "line {}: a FASTA file has `>` and a name before each sequence",
+                line + 1
+            )));
+        }
+        header.clear();
+        offset += reader.read_until(b'\n', &mut header)? as u64;
+        line += 1;
+        let name: Vec<u8> = header[1..]
+            .iter()
+            .copied()
+            .take_while(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+            .collect();
+        let shown = String::from_utf8_lossy(&name).into_owned();
+        if name.is_empty() {
+            return Err(invalid(format!("line {line}: a sequence without a name")));
+        }
+        let start = offset;
+        let mut length = 0u64;
+        // Bases and bytes of the first line.
+        let mut first_line: Option<(u64, u64)> = None;
+        let mut shorter = false;
+        let mut blank = false;
+        loop {
+            match reader.fill_buf()?.first() {
+                None | Some(b'>') => break,
+                Some(_) => {}
+            }
+            let Some(this) = skip_line(&mut reader)? else {
+                break;
+            };
+            offset += this.width;
+            line += 1;
+            if this.spaces_only {
+                return Err(invalid(format!(
+                    "line {line}: a line of spaces in sequence {shown}"
+                )));
+            }
+            if this.bases == 0 {
+                blank = true;
+                continue;
+            }
+            if blank {
+                return Err(invalid(format!(
+                    "line {line}: bases after a blank line in sequence {shown}"
+                )));
+            }
+            if shorter {
+                return Err(invalid(format!(
+                    "line {line}: bases after a shorter line in sequence {shown}"
+                )));
+            }
+            // The last line of a file may lack its line feed; it counts as if it had one.
+            let width = this.width + u64::from(!this.has_line_feed);
+            match first_line {
+                None => first_line = Some((this.bases, width)),
+                Some((bases, _)) if this.bases > bases => {
+                    return Err(invalid(format!(
+                        "line {line}: {} bases where the first line of sequence {shown} has {bases}",
+                        this.bases
+                    )));
+                }
+                Some((bases, _)) if this.bases < bases => shorter = true,
+                Some((_, bytes)) if width != bytes => {
+                    return Err(invalid(format!(
+                        "line {line}: a line ending other than that of the first line of sequence {shown}"
+                    )));
+                }
+                Some(_) => {}
+            }
+            length += this.bases;
+        }
+        let Some((bases, bytes)) = first_line else {
+            return Err(invalid(format!("sequence {shown} has no bases")));
+        };
+        let nonzero = |n: u64| std::num::NonZero::new(n).expect("a line with bases");
+        records.push(fasta::fai::Record::new(
+            name,
+            length,
+            start,
+            nonzero(bases),
+            nonzero(bytes),
+        ));
     }
     Ok(fasta::fai::Index::from(records))
 }
@@ -562,6 +719,137 @@ mod tests {
             fasta.region(b"three", 0, 1, &mut out),
             Err(ReferenceError::UnknownSequence(_))
         ));
+    }
+
+    /// The index as a `.fai` file has it.
+    fn fai_text(index: &fasta::fai::Index) -> String {
+        index
+            .as_ref()
+            .iter()
+            .map(|r| {
+                format!(
+                    "{}\t{}\t{}\t{}\t{}\n",
+                    String::from_utf8_lossy(r.name()),
+                    r.length(),
+                    r.position(),
+                    r.line_base_count(),
+                    r.line_width()
+                )
+            })
+            .collect()
+    }
+
+    /// The index of `bytes` built through a buffer of every size from one byte,
+    /// so that lines and headers cross the ends of the buffer; all must agree.
+    fn index_through_any_buffer(bytes: &[u8]) -> Result<String, String> {
+        let whole = index_fasta(bytes)
+            .map(|i| fai_text(&i))
+            .map_err(|e| e.to_string());
+        for capacity in [1, 2, 3, 5, 8, 13] {
+            let small = index_fasta(BufReader::with_capacity(capacity, bytes))
+                .map(|i| fai_text(&i))
+                .map_err(|e| e.to_string());
+            assert_eq!(small, whole, "a buffer of {capacity} bytes");
+        }
+        whole
+    }
+
+    /// Every layout in `tests/fixtures/fasta`, against the index that
+    /// samtools 1.25 wrote for it, or its refusal.
+    #[test]
+    fn the_index_built_in_memory_is_that_of_samtools() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = root.join("tests/golden/samtools");
+        let mut seen = 0;
+        let mut names: Vec<_> = std::fs::read_dir(&cases)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("faidx-"))
+            .collect();
+        names.sort();
+        for name in names {
+            let case = cases.join(&name);
+            let layout = name.trim_start_matches("faidx-").replace('-', "_");
+            let bytes =
+                std::fs::read(root.join(format!("tests/fixtures/fasta/{layout}.fa"))).unwrap();
+            let provenance: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(case.join("provenance.json")).unwrap())
+                    .unwrap();
+            let ours = index_through_any_buffer(&bytes);
+            if provenance["exit_code"] == 0 {
+                let theirs = std::fs::read_to_string(case.join("expected/index.fai")).unwrap();
+                assert_eq!(ours, Ok(theirs), "{name}");
+            } else {
+                assert!(
+                    ours.is_err(),
+                    "{name}: samtools refuses it, we gave {ours:?}"
+                );
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 11);
+    }
+
+    #[test]
+    fn sequences_around_blank_lines_are_read_whole() {
+        let text = ">s1 described\nACGTACGT\nACGT\n\n\n>s2\nGGGGCCCC\nGGGGCCCC\n\n>s3\nNA\r\n\r\n";
+        let path = fasta_file("blank_lines", text, None);
+        let fasta = IndexedFasta::open(&path).unwrap();
+        every_range_is(
+            &fasta,
+            &[
+                (b"s1", b"ACGTACGTACGT"),
+                (b"s2", b"GGGGCCCCGGGGCCCC"),
+                (b"s3", b"NA"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_long_line_is_indexed_without_being_held() {
+        let mut text = b">long\n".to_vec();
+        text.extend(std::iter::repeat_n(b'A', 100_000));
+        text.extend(b"\n");
+        text.extend(std::iter::repeat_n(b'C', 3));
+        let index = index_fasta(BufReader::with_capacity(64, &text[..])).unwrap();
+        assert_eq!(fai_text(&index), "long\t100003\t6\t100000\t100001\n");
+    }
+
+    #[test]
+    fn what_no_index_can_describe_is_an_error_that_says_where() {
+        for (text, message) in [
+            (
+                "ACGT\n",
+                "line 1: a FASTA file has `>` and a name before each sequence",
+            ),
+            (
+                "\n>s1\nACGT\n",
+                "line 1: a FASTA file has `>` and a name before each sequence",
+            ),
+            (
+                ">s1\nACGT\n\nACGT\n",
+                "line 4: bases after a blank line in sequence s1",
+            ),
+            (
+                ">s1\nACGT\nAC\nACGT\n",
+                "line 4: bases after a shorter line in sequence s1",
+            ),
+            (
+                ">s1\nACGT\nACGTA\n",
+                "line 3: 5 bases where the first line of sequence s1 has 4",
+            ),
+            (
+                ">s1\nACGT\r\nACGT\nA\n",
+                "line 3: a line ending other than that of the first line of sequence s1",
+            ),
+            (">s1\nACGT\n  \n", "line 3: a line of spaces in sequence s1"),
+            (">s1\n>s2\nACGT\n", "sequence s1 has no bases"),
+            ("> s1\nACGT\n", "line 1: a sequence without a name"),
+        ] {
+            let error = index_fasta(text.as_bytes()).unwrap_err();
+            assert_eq!(error.to_string(), message, "{text:?}");
+        }
+        assert_eq!(fai_text(&index_fasta(&b""[..]).unwrap()), "");
     }
 
     #[test]

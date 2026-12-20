@@ -1,0 +1,26 @@
+{
+  "description": "samtools faidx on tests/fixtures/fasta/longer_later.fa, a FASTA file laid out as its name says; the index goes to standard output.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "faidx",
+    "--fai-idx",
+    "/dev/stdout",
+    "longer_later.fa"
+  ],
+  "inputs_sha256": {
+    "longer_later.fa": "7ca13c2ae0a2e5fb84e248362edbd75df525b0fcd8898aa070c67c18bfb35db4"
+  },
+  "exit_code": 1,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "index.fai"
+  ],
+  "generated_utc": "2026-12-20T20:21:38Z"
+}

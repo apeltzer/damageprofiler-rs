@@ -1,0 +1,2 @@
+[E::fai_build_core] Different line length in sequence 's1' at line 3
+[faidx] Could not build fai index /dev/stdout

@@ -1,0 +1,26 @@
+{
+  "description": "samtools faidx on tests/fixtures/fasta/blank_between.fa, a FASTA file laid out as its name says; the index goes to standard output.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "faidx",
+    "--fai-idx",
+    "/dev/stdout",
+    "blank_between.fa"
+  ],
+  "inputs_sha256": {
+    "blank_between.fa": "91604ce4d5d4d49a68c3d49c9eac288c20a65c034a363b2ec0141fdd08198b0b"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "index.fai"
+  ],
+  "generated_utc": "2026-12-20T20:21:38Z"
+}

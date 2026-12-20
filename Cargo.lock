@@ -466,6 +466,7 @@ name = "damageprofiler-core"
 version = "0.0.0"
 dependencies = [
  "crossbeam-channel",
+ "memchr",
  "noodles",
  "noodles-bgzf",
  "serde_json",

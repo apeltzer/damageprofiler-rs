@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools faidx on tests/fixtures/fasta/trailing_blank.fa, a FASTA file laid out as its name says; the index goes to standard output."
+inputs = ["../../../fixtures/fasta/trailing_blank.fa"]
+args = ["faidx", "--fai-idx", "/dev/stdout", "trailing_blank.fa"]
+stdout_file = "index.fai"
+keep_streams = true
