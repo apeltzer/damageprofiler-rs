@@ -128,7 +128,7 @@ pub struct Options {
 }
 
 /// The top of the frequency axis, as `--ymax` takes it.
-fn top_frequency(text: &str) -> Result<f64, String> {
+pub(crate) fn top_frequency(text: &str) -> Result<f64, String> {
     let top: f64 = text.parse().map_err(|_| "not a number".to_owned())?;
     if top > 0.0 && top <= 1.0 {
         Ok(top)
@@ -181,16 +181,10 @@ impl Options {
             Some(positions) => positions,
             None => DEFAULT_PLOT_POSITIONS.min(self.window),
         };
-        let title = self.title.clone().unwrap_or_else(|| {
-            if self.input.as_os_str() == "-" {
-                "standard input".to_owned()
-            } else {
-                self.input.file_name().map_or_else(
-                    || self.input.to_string_lossy().into_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                )
-            }
-        });
+        let title = self
+            .title
+            .clone()
+            .unwrap_or_else(|| profile::default_title(&self.input.to_string_lossy()));
         Ok(Some((title, positions, self.ymax)))
     }
 

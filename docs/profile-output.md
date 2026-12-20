@@ -292,6 +292,19 @@ Groups with as many reads are taken in the order of the tables. The plots of a g
 
 The page needs no network and no server. Without the script, it shows all reads and the table of groups without links that work. It is also well-formed XML, so that a program can read the numbers out of it with an XML parser; the summary file is the better source. A dash is a frequency or length that cannot be given, such as the `C>T` frequency of a group without a `C` at the first position.
 
+### Drawing again: `report`
+
+```sh
+damageprofiler-rs report -i results/damageprofiler-rs.json -o results/ \
+    [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report]
+```
+
+draws the plots and `report.html` again from the summary file, without the input. With the options of the run, the files are those that `profile` wrote, byte for byte; with others, those that `profile` would have written with them, for example with the same `--ymax` for several samples after the fact. `-i -` reads the summary file from standard input. The title is the file name of the run's input unless given, and `--plot-positions` can be at most the window of the run.
+
+The counters are rebuilt from `counts`, `lengths` and `edit_distance` of each entry; the curves and the summary of the lengths, which follow from them, are not read. A file of format 1.x is read, and keys that 1.0 does not have are passed over. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, and a number of reads that the lengths or the edit distances do not add up to. Nothing is written then.
+
+A summary file written by another version of this program is drawn; the footer of the page names both versions, and `report` says so on standard error. The groups stay text until they are drawn, so a file takes about its own size in memory: 43 MB for a file of 30 MB with 5,000 groups.
+
 ## Exit codes
 
 0 on success, also when no read was counted: the tables then have their header line and no counts, `frequencies.tsv` has `NA`, and `strata[].length` is `null`. 1 for an error on the command line. 2 for an error in the input: a file that is missing, empty, cut off inside a record or not an alignment file, a malformed record, a reference that does not fit, a CRAM file without its reference, a BED file with a line that is no region, a list of places of which the input has none. 3 for a CRAM file of a version other than 3.0 and 3.1.

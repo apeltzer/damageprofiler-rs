@@ -20,5 +20,8 @@ noodles = { version = "=0.122.0", features = ["bam", "bgzf", "core", "cram", "cs
 noodles-bgzf = { version = "=0.55.0", features = ["libdeflate"] }
 # Already in the tree through noodles-bgzf; chosen in docs/decisions/0002-threads.md.
 crossbeam-channel = "0.5"
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# float_roundtrip and raw_value: the summary file is read back by `report`; a
+# fraction of --subsample has to come back as the same number, and the groups
+# stay text until they are drawn.
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip", "raw_value"] }
 thiserror = "2.0.21"

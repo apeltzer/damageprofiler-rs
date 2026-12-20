@@ -90,7 +90,9 @@ pub const FORMAT_VERSION: &str = "1.0";
 pub use crate::grouping::ALL;
 
 mod report;
+mod summary;
 pub use report::{MOST_GROUPS_DRAWN, MOST_GROUPS_LISTED, REPORT};
+pub use summary::{SummaryError, SummaryFile};
 
 /// The plots of a profile, in the folder `plots` of the output and in the
 /// order they are written: the substitution frequencies at both ends, the
@@ -602,6 +604,29 @@ fn frequency(
     let covered = covered(counts, end, position, reference);
     // Counts stay far below 2^53, so both conversions are exact.
     (covered > 0).then(|| pair(counts, end, position, reference, read) as f64 / covered as f64)
+}
+
+/// The title of the plots and the report unless one is given: the file name
+/// of the input as it was named, or `standard input` for `-`.
+pub fn default_title(input: &str) -> String {
+    if input == "-" {
+        return "standard input".to_owned();
+    }
+    Path::new(input).file_name().map_or_else(
+        || input.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The [`PLOTS`] of the reads of one tally, with their names, as SVG
+/// documents.
+fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 3] {
+    let [damage, lengths, distances] = drawings(tally, options.title, options);
+    [
+        (PLOTS[0], damage.svg()),
+        (PLOTS[1], lengths.svg()),
+        (PLOTS[2], distances.svg()),
+    ]
 }
 
 /// The three plots of the reads of one tally, under `title`: the damage at
@@ -1134,12 +1159,7 @@ impl ProfileReport<'_> {
     /// The [`PLOTS`] of all counted reads, with their names, as SVG
     /// documents.
     pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
-        let [damage, lengths, distances] = drawings(&self.profile.tally, options.title, options);
-        [
-            (PLOTS[0], damage.svg()),
-            (PLOTS[1], lengths.svg()),
-            (PLOTS[2], distances.svg()),
-        ]
+        plot_files(&self.profile.tally, options)
     }
 
     /// `damageprofiler-rs.json` as text.

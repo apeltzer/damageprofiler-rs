@@ -661,3 +661,58 @@ fn a_list_of_names_gives_what_each_name_gives_alone() {
         }
     }
 }
+
+/// The summary file gives back the counters it was written from, and the
+/// plots and the report drawn from it are those of the run, for groups that
+/// were counted on one thread and on three.
+#[test]
+fn the_summary_file_gives_back_what_the_report_is_drawn_from() {
+    let directory = scratch("summary");
+    let records = records(READS);
+    let path = directory.join("all.sam");
+    fs::write(&path, sam(&records.iter().collect::<Vec<_>>())).expect("file written");
+    let by = By::parse("library,reference").expect("keys");
+    let options = profile::PlotOptions {
+        title: "all.sam",
+        positions: 25,
+        top: None,
+    };
+    for threads in [Threads::ONE, Threads::new(3)] {
+        let counted = counted(&path, &by, threads);
+        // A number of reads that some groups have and others do not.
+        let mut reads: Vec<u64> = counted.strata.iter().map(|s| s.counts.reads()).collect();
+        reads.sort_unstable();
+        let middle = reads[reads.len() / 2];
+        assert!(reads[0] < middle, "the groups are all of one size");
+        for minimum in [1, middle] {
+            let report = ProfileReport {
+                profile: &counted,
+                input: "all.sam",
+                reference: None,
+                version: "test",
+                min_reads_per_stratum: minimum,
+                sampling: Sampling::ALL,
+                selection: None,
+            };
+            let json = report.json();
+            let summary = profile::SummaryFile::read(&json).expect("a summary file");
+            let all = summary.all();
+            assert_eq!(all.reads, counted.tally.reads);
+            assert_eq!(all.counts, counted.tally.counts);
+            assert_eq!(all.lengths, counted.tally.lengths);
+            assert_eq!(all.edit_distances, counted.tally.edit_distances);
+            assert_eq!(summary.plots(&options), report.plots(&options));
+            let page = report.html(&options);
+            assert!(summary.html(&options, "test") == page);
+            // Drawn by another version, the page says which.
+            let other = summary.html(&options, "other");
+            assert!(other.contains(
+                "Counted by damageprofiler-rs test with <code>profile</code>, drawn by \
+                 damageprofiler-rs other with <code>report</code>."
+            ));
+            assert!(
+                other.contains("<meta name=\"generator\" content=\"damageprofiler-rs other\"/>")
+            );
+        }
+    }
+}

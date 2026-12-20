@@ -8,14 +8,17 @@
 //! reads. The page is also well-formed XML, so that it can be read with an
 //! XML parser, and like every other file it holds no date.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::num::NonZero;
 
 use super::{
     EXCLUDED_FLAGS, PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency,
 };
 use crate::counts::{End, Symbol};
 use crate::plot::{escape, grouped, percent};
+use crate::sampling::Subsample;
 use crate::statistics::Summary;
 use crate::strata::Stratum;
 use crate::tally::Tally;
@@ -99,12 +102,69 @@ impl Numbers {
 }
 
 /// The counters of a group at full size, one group at a time.
-fn full(stratum: &ProfileStratum) -> std::borrow::Cow<'_, Tally> {
+fn full(stratum: &ProfileStratum) -> Cow<'_, Tally> {
     match &stratum.counts {
-        Stratum::Full(tally) => std::borrow::Cow::Borrowed(tally),
-        Stratum::Small(tally) => std::borrow::Cow::Owned(tally.to_full()),
-        Stratum::Mid(tally) => std::borrow::Cow::Owned(tally.to_full()),
+        Stratum::Full(tally) => Cow::Borrowed(tally),
+        Stratum::Small(tally) => Cow::Owned(tally.to_full()),
+        Stratum::Mid(tally) => Cow::Owned(tally.to_full()),
     }
+}
+
+/// A group that has rows in the tables, as the report lists it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Group<'a> {
+    /// Its name in the tables.
+    pub(crate) name: &'a str,
+    /// Its value for each key, as the tables write it.
+    pub(crate) values: &'a [String],
+    /// Its reads.
+    pub(crate) reads: u64,
+}
+
+/// What the report shows: the facts of a run and its counters, taken from
+/// the run itself or from its summary file.
+#[derive(Clone, Debug)]
+pub(crate) struct Page<'a> {
+    /// The version of the program that counted.
+    pub(crate) version: &'a str,
+    /// The version of the program that draws the page, if it is another.
+    pub(crate) drawn_by: Option<&'a str>,
+    /// The input as it was named on the command line.
+    pub(crate) input: &'a str,
+    /// The reference file as it was named on the command line.
+    pub(crate) reference: Option<&'a str>,
+    /// Positions counted from each end.
+    pub(crate) window: u32,
+    /// The names of the keys of `--by`, empty without it.
+    pub(crate) by: Vec<&'static str>,
+    /// The fewest reads of a group in the tables.
+    pub(crate) min_reads_per_stratum: u64,
+    /// Groups counted, also those too small for the tables.
+    pub(crate) strata_counted: u64,
+    /// Records read.
+    pub(crate) records: u64,
+    /// Whether counting stopped at `--max-reads`.
+    pub(crate) stopped_at_max_reads: bool,
+    /// Records outside the random share.
+    pub(crate) not_sampled: u64,
+    /// Reads left out for each flag, in the order of [`EXCLUDED_FLAGS`].
+    pub(crate) filtered: [u64; 5],
+    /// Reads skipped for each reason, in the order of [`SkipReason::ALL`].
+    pub(crate) skipped: [u64; 3],
+    /// Reads whose bases came from the reference.
+    pub(crate) md_replaced: u64,
+    /// The random share of `--subsample`.
+    pub(crate) subsample: Option<Subsample>,
+    /// The reads at most of `--max-reads`.
+    pub(crate) max_reads: Option<u64>,
+    /// The reference sequences of `--references`.
+    pub(crate) references: Option<Vec<&'a str>>,
+    /// The file of `--regions`, its regions and their positions.
+    pub(crate) regions: Option<(Option<&'a str>, u64, u64)>,
+    /// The counters of all reads.
+    pub(crate) all: &'a Tally,
+    /// The groups in the tables, in their order.
+    pub(crate) groups: Vec<Group<'a>>,
 }
 
 impl ProfileReport<'_> {
@@ -115,13 +175,65 @@ impl ProfileReport<'_> {
     pub fn html(&self, options: &PlotOptions) -> String {
         let profile = self.profile;
         let written: Vec<&ProfileStratum> = self.written_strata().collect();
-        let mut most: Vec<usize> = (0..written.len()).collect();
+        let page = Page {
+            version: self.version,
+            drawn_by: None,
+            input: self.input,
+            reference: self.reference,
+            window: self.window(),
+            by: profile.by.keys().iter().map(|key| key.name()).collect(),
+            min_reads_per_stratum: self.min_reads_per_stratum,
+            strata_counted: profile.strata.len() as u64,
+            records: profile.records,
+            stopped_at_max_reads: self.stopped_at_max_reads(),
+            not_sampled: profile.not_sampled,
+            filtered: profile.filtered,
+            skipped: profile.skipped,
+            md_replaced: profile.md_replaced,
+            subsample: self.sampling.subsample,
+            max_reads: self.sampling.max_reads.map(NonZero::get),
+            references: self.selection.and_then(|chosen| {
+                let ids = chosen.selection.references()?;
+                Some(
+                    ids.iter()
+                        .map(|&id| chosen.names[id as usize].as_str())
+                        .collect(),
+                )
+            }),
+            regions: self.selection.and_then(|chosen| {
+                let (regions, positions) = chosen.selection.regions()?;
+                Some((chosen.regions, regions, positions))
+            }),
+            all: &profile.tally,
+            groups: written
+                .iter()
+                .map(|stratum| Group {
+                    name: &stratum.name,
+                    values: &stratum.values,
+                    reads: stratum.counts.reads(),
+                })
+                .collect(),
+        };
+        page.html(options, |index| full(written[index]))
+    }
+}
+
+impl Page<'_> {
+    /// The page, with the plots drawn with `options`. `tally_of` gives the
+    /// counters of a group by its place in [`Page::groups`]; it is asked for
+    /// one group at a time.
+    pub(crate) fn html<'t>(
+        &self,
+        options: &PlotOptions,
+        tally_of: impl Fn(usize) -> Cow<'t, Tally>,
+    ) -> String {
+        let mut most: Vec<usize> = (0..self.groups.len()).collect();
         // A stable sort: groups of as many reads stay in the order of the
         // tables.
-        most.sort_by_key(|&index| std::cmp::Reverse(written[index].counts.reads()));
+        most.sort_by_key(|&index| std::cmp::Reverse(self.groups[index].reads));
         let listed: BTreeSet<usize> = most.iter().take(MOST_GROUPS_LISTED).copied().collect();
         let drawn: BTreeSet<usize> = most.iter().take(MOST_GROUPS_DRAWN).copied().collect();
-        let used = profile.tally.reads;
+        let used = self.all.reads;
 
         let mut page = String::new();
         let title = escape(options.title);
@@ -129,12 +241,13 @@ impl ProfileReport<'_> {
             page,
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"/>\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>\n\
-             <meta name=\"generator\" content=\"damageprofiler-rs {version}\"/>\n\
+             <meta name=\"generator\" content=\"damageprofiler-rs {generator}\"/>\n\
              <title>{title} · damageprofiler-rs</title>\n\
              <style>/*<![CDATA[*/\n{STYLE}/*]]>*/</style>\n</head>\n<body>\n<header>\n\
              <p class=\"tool\">damageprofiler-rs {version}</p>\n<h1>{title}</h1>\n\
              <p class=\"input\">Damage profile of <code>{input}</code>",
             version = escape(self.version),
+            generator = escape(self.drawn_by.unwrap_or(self.version)),
             input = escape(self.input),
         );
         if let Some(reference) = self.reference {
@@ -147,12 +260,12 @@ impl ProfileReport<'_> {
         page.push_str(
             "</p>\n</header>\n<main>\n<section id=\"view\" aria-label=\"Numbers and plots\">\n",
         );
-        let records_note = format!("of {} records", grouped(profile.records));
+        let records_note = format!("of {} records", grouped(self.records));
         self.view(
             &mut page,
             "All reads",
             "",
-            &profile.tally,
+            self.all,
             &records_note,
             options.title,
             options,
@@ -161,21 +274,15 @@ impl ProfileReport<'_> {
 
         // The views of the groups, to be put in place of the one above.
         let mut templates = String::new();
-        if !profile.by.is_empty() {
-            let keys: Vec<&str> = profile.by.keys().iter().map(|key| key.name()).collect();
+        if !self.by.is_empty() {
+            let keys = &self.by;
             let mut rows = String::new();
-            row(
-                &mut rows,
-                Some(0),
-                "all",
-                &Numbers::of(&profile.tally),
-                used,
-            );
-            for (index, stratum) in written.iter().enumerate() {
+            row(&mut rows, Some(0), "all", &Numbers::of(self.all), used);
+            for (index, group) in self.groups.iter().enumerate() {
                 if !listed.contains(&index) {
                     continue;
                 }
-                let tally = full(stratum);
+                let tally = tally_of(index);
                 let numbers = Numbers::of(&tally);
                 let id = index + 1;
                 if drawn.contains(&index) {
@@ -183,23 +290,21 @@ impl ProfileReport<'_> {
                     // element of that id scrolls to it and may take the focus away
                     // from the heading that the script gives it.
                     let _ = writeln!(templates, "<template id=\"template-{id}\">");
-                    let described: Vec<String> = profile
-                        .by
-                        .keys()
+                    let described: Vec<String> = keys
                         .iter()
-                        .zip(&stratum.values)
-                        .map(|(key, value)| format!("{}: {}", key.name(), escape(value)))
+                        .zip(group.values)
+                        .map(|(key, value)| format!("{key}: {}", escape(value)))
                         .collect();
                     self.view(
                         &mut templates,
-                        &escape(&stratum.name),
+                        &escape(group.name),
                         &described.join("; "),
                         &tally,
                         &format!(
                             "{} % of the reads used",
                             percent(numbers.reads, used.max(1))
                         ),
-                        &format!("{}, {}", options.title, stratum.name),
+                        &format!("{}, {}", options.title, group.name),
                         options,
                     );
                     templates.push_str("</template>\n");
@@ -207,7 +312,7 @@ impl ProfileReport<'_> {
                 row(
                     &mut rows,
                     drawn.contains(&index).then_some(id),
-                    &stratum.name,
+                    group.name,
                     &numbers,
                     used,
                 );
@@ -218,8 +323,8 @@ impl ProfileReport<'_> {
                  <h2 id=\"groups-heading\">Groups</h2>\n<p>Reads grouped by {}: {} groups, {} of them with \
                  at least {} {} in the tables.",
                 keys.join(", "),
-                grouped(profile.strata.len() as u64),
-                grouped(written.len() as u64),
+                grouped(self.strata_counted),
+                grouped(self.groups.len() as u64),
                 grouped(self.min_reads_per_stratum),
                 if self.min_reads_per_stratum == 1 {
                     "read"
@@ -227,7 +332,7 @@ impl ProfileReport<'_> {
                     "reads"
                 },
             );
-            if listed.len() < written.len() {
+            if listed.len() < self.groups.len() {
                 let _ = write!(
                     page,
                     " The {} with the most reads are listed here; <code>strata.tsv</code> lists all.",
@@ -259,13 +364,23 @@ impl ProfileReport<'_> {
         }
 
         self.run(&mut page);
+        let written = match self.drawn_by {
+            None => format!(
+                "Written by damageprofiler-rs {} with <code>profile</code>",
+                escape(self.version)
+            ),
+            Some(drawn_by) => format!(
+                "Counted by damageprofiler-rs {} with <code>profile</code>, drawn by damageprofiler-rs {} \
+                 with <code>report</code>",
+                escape(self.version),
+                escape(drawn_by)
+            ),
+        };
         let _ = write!(
             page,
-            "</main>\n<footer>\n<p>Written by damageprofiler-rs {} with <code>profile</code>. The numbers of all \
-             reads and of every group in the tables are in <code>damageprofiler-rs.json</code> and in the \
-             tables of this folder.</p>\n</footer>\n{templates}<script>//<![CDATA[\n{SCRIPT}//]]></script>\n\
-             </body>\n</html>\n",
-            escape(self.version)
+            "</main>\n<footer>\n<p>{written}. The numbers of all reads and of every group in the tables are \
+             in <code>damageprofiler-rs.json</code> and the tables written with it.</p>\n</footer>\n\
+             {templates}<script>//<![CDATA[\n{SCRIPT}//]]></script>\n</body>\n</html>\n",
         );
         page
     }
@@ -360,7 +475,6 @@ impl ProfileReport<'_> {
 
     /// What happened to the records of the input, and the settings.
     fn run(&self, out: &mut String) {
-        let profile = self.profile;
         let line = |out: &mut String, label: &str, value: &str| {
             let _ = writeln!(
                 out,
@@ -373,85 +487,74 @@ impl ProfileReport<'_> {
         );
         line(
             out,
-            if self.stopped_at_max_reads() {
+            if self.stopped_at_max_reads {
                 "Records read, until the number of reads asked for was reached"
             } else {
                 "Records read"
             },
-            &grouped(profile.records),
+            &grouped(self.records),
         );
-        if self.sampling.subsample.is_some() {
-            line(
-                out,
-                "Not in the random share",
-                &grouped(profile.not_sampled),
-            );
+        if self.subsample.is_some() {
+            line(out, "Not in the random share", &grouped(self.not_sampled));
         }
-        for (label, count) in FLAG_LABELS.iter().zip(profile.filtered) {
+        for (label, count) in FLAG_LABELS.iter().zip(self.filtered) {
             line(out, &format!("Left out: {label}"), &grouped(count));
         }
-        for (label, count) in SKIP_LABELS.iter().zip(profile.skipped) {
+        for (label, count) in SKIP_LABELS.iter().zip(self.skipped) {
             line(out, &format!("Skipped: {label}"), &grouped(count));
         }
-        line(out, "Reads used", &grouped(profile.used()));
+        line(out, "Reads used", &grouped(self.all.reads));
         line(
             out,
             "Of those, reads with an unusable MD tag whose bases came from the reference",
-            &grouped(profile.md_replaced),
+            &grouped(self.md_replaced),
         );
         out.push_str("</tbody>\n</table>\n<h3>Settings</h3>\n<table class=\"run\">\n<tbody>\n");
         line(
             out,
             "Positions counted from each end",
-            &grouped(u64::from(self.window())),
+            &grouped(u64::from(self.window)),
         );
-        let keys: Vec<&str> = profile.by.keys().iter().map(|key| key.name()).collect();
-        let by = if keys.is_empty() {
+        let by = if self.by.is_empty() {
             "nothing".to_owned()
         } else {
-            keys.join(", ")
+            self.by.join(", ")
         };
         line(out, "Reads grouped by", &by);
-        if !keys.is_empty() {
+        if !self.by.is_empty() {
             line(
                 out,
                 "Fewest reads of a group in the tables",
                 &grouped(self.min_reads_per_stratum),
             );
         }
-        if let Some(subsample) = self.sampling.subsample {
+        if let Some(subsample) = self.subsample {
             line(
                 out,
                 "Random share of the reads",
                 &format!("{}, seed {}", subsample.fraction(), subsample.seed()),
             );
         }
-        if let Some(most) = self.sampling.max_reads {
-            line(out, "Reads at most", &grouped(most.get()));
+        if let Some(most) = self.max_reads {
+            line(out, "Reads at most", &grouped(most));
         }
-        if let Some(chosen) = self.selection {
-            if let Some(references) = chosen.selection.references() {
-                let names: Vec<String> = references
-                    .iter()
-                    .map(|&id| escape(&chosen.names[id as usize]))
-                    .collect();
-                line(out, "Reads on the reference sequences", &names.join(", "));
-            }
-            if let Some((regions, positions)) = chosen.selection.regions() {
-                let file = chosen
-                    .regions
-                    .map(|file| format!(" of <code>{}</code>", escape(file)))
-                    .unwrap_or_default();
-                line(
-                    out,
-                    "Reads overlapping the regions",
-                    &format!(
-                        "{} regions{file}, {} positions",
-                        grouped(regions),
-                        grouped(positions)
-                    ),
-                );
-            }
+        if let Some(references) = &self.references {
+            let names: Vec<String> = references.iter().map(|name| escape(name)).collect();
+            line(out, "Reads on the reference sequences", &names.join(", "));
+        }
+        if let Some((file, regions, positions)) = self.regions {
+            let file = file
+                .map(|file| format!(" of <code>{}</code>", escape(file)))
+                .unwrap_or_default();
+            line(
+                out,
+                "Reads overlapping the regions",
+                &format!(
+                    "{} regions{file}, {} positions",
+                    grouped(regions),
+                    grouped(positions)
+                ),
+            );
         }
         out.push_str("</tbody>\n</table>\n</section>\n");
     }

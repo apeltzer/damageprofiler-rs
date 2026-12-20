@@ -216,6 +216,13 @@ As built in M1-07:
 - Reads are left out by flag as OP-08 says. A read with an unusable `MD` tag is skipped without a reference and counted from it with one (D-17); a read past the end of its reference sequence is skipped (D-18). A read without any `MD` tag when no reference was given ends the run with exit code 2, because that concerns the whole file.
 - When a read has a usable `MD` tag, its bases come from the tag even if `-r` was given. The CpG context of a `C` or `G` at the edge of the alignment is then `unknown`. Whether the reference should win when both are there is decided with the context-aware counting of M4-05.
 
+`report` as built in M3-05 ([decision record](docs/decisions/0013-report-command.md)):
+
+- `-i FILE`, the summary file of a run of `profile` (`-` for standard input), `-o DIR`, and the options of the plots of `profile`: `--no-plots`, `--no-report`, `--plot-positions`, `--ymax` and `--title`. With the options of the run, the plots and `report.html` are the files `profile` wrote, byte for byte; with others, the files `profile` would have written with them. The title is the file name of the run's input unless given.
+- A file of format 1.x is read, with keys that 1.0 does not have passed over. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, with the place of the value in the message; nothing is written then.
+- The counters are rebuilt from `counts`, `lengths` and `edit_distance`. The groups stay text until they are drawn, so a file takes about its own size in memory.
+- A file written by another version of the program is drawn; the page names both versions.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -223,7 +230,7 @@ As built in M1-07:
 | 0 | Success, including valid input with zero usable reads |
 | 1 | Usage error |
 | 2 | Input error: missing or unreadable file, malformed record, reference mismatch |
-| 3 | Unsupported feature requested. This includes a CRAM file of a version other than 3.0 and 3.1 |
+| 3 | Unsupported feature requested. This includes a CRAM file of a version other than 3.0 and 3.1, and a summary file of a format other than 1.x |
 
 ### Output layout
 
@@ -531,7 +538,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M3-02 SVG plots: damage at both ends, length, edit distance; fixed-axis options
 - [x] M3-03 Legacy plot files under the Java file names, including PDF
 - [x] M3-04 Self-contained HTML report with a stratum browser
-- [ ] M3-05 `report` command
+- [x] M3-05 `report` command
 - [ ] M3-06 Multi-reference summary replacing `<input>_summary.pdf`
 - [ ] M3-07 Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream
 
