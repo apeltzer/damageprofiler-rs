@@ -302,10 +302,17 @@ fn a_single_stranded_library_after_udg_counts_the_cytosines_that_keep_their_dama
         );
     }
 
-    // Without the reference bases next to the reads, the last C of a read
-    // with an MD tag is of unknown context.
+    // Without a reference, the last C of a read with an MD tag is of unknown
+    // context. With one, it is known also without the bases next to the reads.
     let run = profile(
         "ss-full-unknown",
+        &["--library", "ss", "--treatment", "full"],
+    );
+    let (_, ours) = run.deamination(0, "3p");
+    assert_eq!(ours[0], None);
+    assert!(ours[1..].iter().all(Option::is_some));
+    let run = profile(
+        "ss-full-around-0",
         &[
             "--library",
             "ss",
@@ -318,8 +325,7 @@ fn a_single_stranded_library_after_udg_counts_the_cytosines_that_keep_their_dama
         ],
     );
     let (_, ours) = run.deamination(0, "3p");
-    assert_eq!(ours[0], None);
-    assert!(ours[1..].iter().all(Option::is_some));
+    assert!(ours.iter().all(Option::is_some));
 }
 
 /// The kind of library changes the damage it shows, in the summary file and

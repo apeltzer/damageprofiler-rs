@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_indel_context.sam: a C before a deletion that begins with G, a C before an insertion that the reference follows with G, and a G after a deletion that ends with C."
+inputs = []
+args = ["--deamination", "--UDGhalf"]
+stdin = "../../../fixtures/pmdtools_edges_indel_context.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

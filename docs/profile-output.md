@@ -9,17 +9,18 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--around 
     [--exclude-flags 0xf04] [--require-flags FLAGS] [--min-mapq 0] [--only-merged] \
     [--min-length N] [--max-length N] [--min-baseq 0] \
     [--plot-positions 25] [--ymax 0.3] [--title TEXT] [--no-plots] [--no-report] \
-    [--emit mapdamage-2.2.3]
+    [--emit mapdamage-2.2.3,pmdtools-0.60]
 ```
 
-writes seven files and `report.html` into the output directory and three plots into `plots/` below it, and with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`, five with `-r`. This page says what is in them.
+writes seven files and `report.html` into the output directory and three plots into `plots/` below it, with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`, five with `-r`, and with `--emit pmdtools-0.60` three files of PMDtools into `compat/pmdtools/`. This page says what is in them.
 
-The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. With `-r`, the bases of the reference next to the reads are counted too ([below](#composition-tsv)). The layout of the tables is meant to stay. `--library` and `--treatment` say which of the counts are the damage of the library ([below](#the-kind-of-library)). The summary file `damageprofiler-rs.json` has format version 1.3, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. With `-r`, the reference bases of every read come from the FASTA, and the bases next to the reads are counted too ([below](#composition-tsv)). The layout of the tables is meant to stay. `--library` and `--treatment` say which of the counts are the damage of the library ([below](#the-kind-of-library)). The summary file `damageprofiler-rs.json` has format version 1.4, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
 ## Which reads are counted
 
 - Unmapped, secondary, supplementary, QC-fail and duplicate reads are left out, unless `--exclude-flags` says otherwise. More filters [below](#filters).
-- A read whose `MD` tag does not fit its CIGAR or sequence is counted with bases from the reference if `-r` was given. Without `-r` it is skipped.
+- With `-r`, the reference bases of a read come from the FASTA, also when it has an `MD` tag. A read whose tag gives other bases is counted with those of the FASTA, under `md_differs_from_reference` in the summary file, and a warning on standard error says how many there were: the tags may belong to another reference. A read on a sequence that the FASTA lacks, or one that runs past the end of its sequence there, takes its bases from its tag.
+- Without `-r`, the reference bases come from the `MD` tags. A read whose tag does not fit its CIGAR or sequence is skipped; with `-r` it is counted.
 - A read without usable `MD` tag that runs past the end of its reference sequence, or that is not placed on one, is skipped.
 - A read without any `MD` tag when `-r` was not given ends the run with an error.
 
@@ -241,7 +242,7 @@ One row for every combination that was seen at least once.
 | `context` | For a reference `C` or `G`: `CpG`, `nonCpG`, or `unknown` when the neighbouring reference base is not known. `.` for every other reference symbol |
 | `count` | Number of times |
 
-A `C` is in CpG context when the next reference base is `G`, a `G` when the one before is `C`, on the forward strand of the reference. An `MD` tag says nothing about the bases next to an alignment, so without `-r` a `C` or `G` at its edge is `unknown`. With `-r` they are read from the FASTA, also for reads with tags, unless `--around 0` is given: then reads with tags are counted without the FASTA and keep `unknown` there. At the ends of a reference sequence, next to a skipped region and next to a base other than `A`, `C`, `G` and `T`, the context is `unknown` in any case.
+A `C` is in CpG context when the next reference base is `G`, a `G` when the one before is `C`, on the forward strand of the reference. An `MD` tag says nothing about the bases next to an alignment, so without `-r` a `C` or `G` at its edge is `unknown`. With `-r` they are read from the FASTA, also for reads with tags. At the ends of a reference sequence, next to a skipped region and next to a base other than `A`, `C`, `G` and `T`, the context is `unknown` in any case.
 
 ### `frequencies.tsv`
 
@@ -274,7 +275,7 @@ With `-r`, rows with negative positions come before them, with the bases of the 
 
 The bases of the reference sequences that the reads are on are in the summary file, as `reference_composition`, to compare the rows with: each sequence that has a counted read, counted once.
 
-**Reading the reference.** Input sorted by position asks for one reference sequence after the other, and each is read whole from the FASTA once. When a read is on a sequence that comes before the previous read's sequence in the header, the input is not sorted, and from then on only the bases around each read are read, so that memory stays that of one sequence; the bases of the sequences that were not read whole are counted at the end. The output is the same either way. On a BAM file of 2.9 million reads of 100 bases with `MD` tags on one chromosome of 63 million bases, one thread took 1.97 s with the reference bases next to the reads and 1.84 s with `--around 0`, as long as without them before; the run held 67 MiB, the chromosome included, where `--around 0` needs no reference bases for reads with `MD` tags and held 6 MiB.
+**Reading the reference.** Input sorted by position asks for one reference sequence after the other, and each is read whole from the FASTA once. When a read is on a sequence that comes before the previous read's sequence in the header, the input is not sorted, and from then on only the bases around each read are read, so that memory stays that of one sequence; the bases of the sequences that were not read whole are counted at the end. The output is the same either way. On a BAM file of 2.9 million reads of 100 bases with `MD` tags on one chromosome of 63 million bases, one thread took 2.01 s with `-r`, 1.94 s with `-r --around 0` and 1.84 s without `-r`; with `-r` the run held 67 MiB, the chromosome included, and 6 MiB without. `--emit pmdtools-0.60` took 2.41 s with `-r`.
 
 ## The kind of library
 
@@ -312,6 +313,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | `reads.filtered` | Reads left out, by reason: each of the twelve flags, `without_required_flags`, `mapping_quality`, `not_merged`, `length` and `no_base_qualities`, all of them always there. A read is counted under the first reason that applies, in this order ([filters](#filters)) |
 | `reads.skipped` | Reads skipped, by reason: `md_unusable`, `past_reference_end`, `unplaced` |
 | `reads.md_replaced_by_reference` | Reads with an unusable `MD` tag whose bases came from the reference |
+| `reads.md_differs_from_reference` | Reads with a usable `MD` tag that gives other reference bases than the FASTA, whose bases came from the FASTA; 0 without `-r` |
 | `reference_composition` | `sequences`, the number of reference sequences with a counted read, and how many of their bases are `A`, `C`, `G` and `T`, in either case, and `N`, every other base. `null` without `-r` or with `--around 0` |
 | `strata_counted` | Number of groups that were counted, `all` not among them; 0 without `--by`. It can be larger than the number of entries in `strata`, which leaves out groups below `--min-reads-per-stratum` |
 | `strata[].name`, `reads`, `reads_forward`, `reads_reverse` | `all` first, then every group that is in the tables, with its reads |
@@ -327,9 +329,9 @@ What was run, what happened to the reads, and for all reads and each group a sum
 
 The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
 
-**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.3.schema.json`](../schema/damageprofiler-rs-1.3.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.3.schema.json. The schema refuses every key that it does not describe.
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.4.schema.json`](../schema/damageprofiler-rs-1.4.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.4.schema.json. The schema refuses every key that it does not describe.
 
-**Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.3 does not fit the schema of 1.2, which refuses its new keys.
+**Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.4 does not fit the schema of 1.3, which refuses its new key.
 
 | Version | Changes |
 | --- | --- |
@@ -337,6 +339,7 @@ The other frequencies of `frequencies.tsv` follow from `counts`: the count of a 
 | 1.1 | The settings of the [filters](#filters): `required_flags`, `min_mapping_quality`, `only_merged`, `min_length`, `max_length`, `min_base_quality`, and seven more flags that `excluded_flags` can name; their reasons in `reads.filtered`. A file of 1.0 is that of a run with the default filters, and `report` reads both |
 | 1.2 | The bases of the reference next to the reads and in the sequences they are on: `settings.around`, `strata[].flanks` and `reference_composition`. `report` reads 1.0, 1.1 and 1.2 |
 | 1.3 | The kind of library: `settings.library`, `settings.treatment` and `strata[].deamination`. `report` reads 1.0 to 1.3, and draws a file before 1.3 as that of a double-stranded library without UDG, which it was counted as |
+| 1.4 | `reads.md_differs_from_reference`, with the reference bases of every read from the FASTA when `-r` is given. `report` reads 1.0 to 1.4 |
 
 **Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
 
@@ -416,11 +419,29 @@ MultiQC's mapDamage module reads the last three, and names the sample after the 
 
 Which reads are counted is decided as for the other files: the [filters](#filters), `--references`, `--regions`, `--subsample` and `--max-reads` apply. The flags that `profile` leaves out unless told otherwise are those that mapDamage always leaves out. `--min-baseq Q` does what mapDamage's `-Q Q` does: a read base below `Q` and the reference base under it are not counted but keep their position, soft-clipped bases are counted whatever their quality, and the tables have mapDamage's line about it. `--by` does not split these tables.
 
-The reference bases come from the `MD` tags where the reads have usable ones, so the tables other than `dnacomp.txt` can be written without `-r`, which mapDamage always needs. The second line of the two tables with comments then says `the MD tags of its reads as reference` in place of the FASTA file. The first line names this program and its version, and says that the layout is mapDamage's.
+With `-r` the reference bases come from the FASTA, as in mapDamage. Without it they come from the `MD` tags, so the tables other than `dnacomp.txt` can be written without `-r`, which mapDamage always needs. The second line of the two tables with comments then says `the MD tags of its reads as reference` in place of the FASTA file. The first line names this program and its version, and says that the layout is mapDamage's.
 
 Where they differ from mapDamage's tables, [docs/deviations.md](deviations.md#mapdamage-223) says so, D-21 to D-26: the first line, the order of the lengths, skipped regions, reads without qualities, reads past the end of their sequence, and sums too large for R. The cases under `tests/golden/mapdamage/` were recorded from the pinned mapDamage and are compared by `tests/mapdamage.rs`, and `cargo xtask differential` compares seven runs on real data ([tests/differential/record.md](../tests/differential/record.md)). The numbers of the frequency files were compared with R 4.4.2 of the same container: 16,888 fractions in `tests/golden/r/number-formatting`, and a million more once.
 
 Not written: `dnacomp_genome.csv`, which mapDamage writes with its statistics and which `reference_composition` stands in for, mapDamage's plots, and its Bayesian estimates (M5). Its options `--length`, `--readplot` and `--merge-reference-sequences` have no counterpart.
+
+## The files of PMDtools 0.60
+
+`--emit pmdtools-0.60` writes three files into `compat/pmdtools/`, as PMDtools 0.60 writes them to standard output with `--deamination`, `--platypus` and `--first`. `--treatment` gives the treatment: `none` is PMDtools without an option, `half` its `--UDGhalf` and `full` its `--CpG`. They are counted in the same pass from the same reads, and the other files do not change with them.
+
+| File | What it holds |
+| --- | --- |
+| `deamination.txt` | At the positions 0 to 29 from each end of the molecule, of the reference `C` counted at the 5' end and the reference `G` counted at the 3' end, the share under each read base: `CT`, `CA`, `CG`, `CC` from the 5' end, `GA`, `GT`, `GC`, `GG` from the 3' end. Five decimals, `0.00000` where the count is 0. Which reference bases are counted is the treatment's, as in [the kind of library](#the-kind-of-library): every one, those in CpG context and those at position 0, or those in CpG context |
+| `platypus.txt` | At the same positions, for each of the 16 pairs of reference and read base and each end, the share of the reference base under that read base; first outside CpG context, then of `C` and `G` in it (`_CpG_5`, `_CpG_3`). Every reference base is counted whatever the treatment. Up to four decimals, `0` where the count is 0 |
+| `first.txt` | `C>T_at_1st_position_and_SE:`, the share of `T` of the reference `C` at the first base of the 5' end under a read `C` or `T`, and its standard error √(f(1 − f)/n); with `--treatment full` of those in CpG context. `nan` where there is none, and as standard error where the share is 0 |
+
+The positions are those of `profile`, from 0: clipped and inserted bases take one, deleted bases none. A base of the read or the reference other than `A`, `C`, `G` and `T` is not counted, and neither is one below `--min-baseq`, as with PMDtools' `-q`. The numbers are written as Python 3 writes them, as PMDtools does, and each row of the two tables ends in a tab, as there.
+
+Which reads are counted is decided as for the other files: the [filters](#filters), `--references`, `--regions`, `--subsample` and `--max-reads` apply. Beyond those, reads with hard clips, padding or skipped regions and reads without base qualities are left out, as PMDtools leaves them out, and standard error says how many. `--library` and `--by` do not change these files; PMDtools has no table for the 3' end of a single-stranded library.
+
+Where they differ from PMDtools' files, [docs/deviations.md](deviations.md#pmdtools-060) says so, D-27 to D-33: the CpG context of a base next to the ends of the read, a deletion or an insertion, read bases after a deletion in a clipped read, reads without `MD` tags, letters other than `A`, `C`, `G`, `T`, `N`, `Y` and `R`, and flags. `--first` fails in PMDtools 0.60; `first.txt` is what it computes. The cases under `tests/golden/pmdtools/` were recorded from the pinned PMDtools and are compared by `tests/pmdtools.rs`, and `cargo xtask differential` compares runs on real data ([tests/differential/record.md](../tests/differential/record.md)).
+
+Not written: PMDtools' PMD scores, its filtering of reads by them and its other outputs.
 
 ## Exit codes
 

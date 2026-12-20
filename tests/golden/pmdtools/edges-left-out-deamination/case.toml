@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination on tests/fixtures/pmdtools_edges_left_out.sam: reads with a hard clip, a skipped region, padding, without qualities and without an MD tag."
+inputs = []
+args = ["--deamination"]
+stdin = "../../../fixtures/pmdtools_edges_left_out.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

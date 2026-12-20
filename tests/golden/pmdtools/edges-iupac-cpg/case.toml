@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on tests/fixtures/pmdtools_edges_iupac.sam: a reverse read with K among its bases, and a forward read."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../../fixtures/pmdtools_edges_iupac.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

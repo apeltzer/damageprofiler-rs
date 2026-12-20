@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on tests/fixtures/pmdtools_edges_flags_kept.sam: the read of pmdtools_edges_flags.sam without such a flag, alone."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../../fixtures/pmdtools_edges_flags_kept.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

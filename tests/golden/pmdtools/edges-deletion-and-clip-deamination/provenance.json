@@ -1,0 +1,23 @@
+{
+  "description": "PMDtools --deamination on tests/fixtures/pmdtools_edges_deletion_and_clip.sam: reads with a deletion together with a soft clip or an insertion, whose reference PMDtools rebuilds from a string that holds the deleted bases.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_deletion_and_clip.sam": "275ceb66bdb342db738b0e2a37451d317d4a5f5f15a6b9fbc49bcb3171e086a8"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-20T20:49:01Z"
+}

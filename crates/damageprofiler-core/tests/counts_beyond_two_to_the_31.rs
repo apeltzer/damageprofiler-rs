@@ -140,9 +140,11 @@ fn the_tables_of_profile() {
         skipped: single.skipped.map(|count| count * FACTOR),
         skipped_examples: single.skipped_examples.clone(),
         md_replaced: single.md_replaced * FACTOR,
+        md_differs: single.md_differs * FACTOR,
         by: single.by.clone(),
         strata: Vec::new(),
         mapdamage: None,
+        pmdtools: None,
         genome: None,
     };
     assert_eq!(many.used(), single.used() * FACTOR);

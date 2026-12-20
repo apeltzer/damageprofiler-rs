@@ -105,6 +105,7 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
             for command in [
                 &["profile"][..],
                 &["profile", "--emit", "mapdamage-2.2.3"],
+                &["profile", "--emit", "pmdtools-0.60", "--treatment", "half"],
                 &["profile", "--around", "25", "--by", "reference"],
                 &["legacy"],
             ] {
@@ -153,8 +154,9 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
 }
 
 /// A FASTA file for the sequences of the generated reads, of bases that do not
-/// depend on the reads: the reads have `MD` tags, so only the bases next to
-/// them and the bases of the sequences are taken from it.
+/// depend on the reads. With it, the reference bases of the reads come from
+/// it and not from their `MD` tags, which give other bases for most reads, so
+/// the runs with it also show how those reads are counted and reported.
 fn generated_reference() -> String {
     let mut text = String::new();
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
@@ -229,6 +231,26 @@ fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
             "reference",
         ],
         &["profile", "--treatment", "full", "--threads", "3"],
+        &[
+            "profile",
+            "--emit",
+            "pmdtools-0.60",
+            "--treatment",
+            "full",
+            "--threads",
+            "4",
+        ],
+        &[
+            "profile",
+            "-r",
+            reference,
+            "--emit",
+            "pmdtools-0.60,mapdamage-2.2.3",
+            "--min-baseq",
+            "20",
+            "--threads",
+            "3",
+        ],
         &[
             "profile",
             "--subsample",

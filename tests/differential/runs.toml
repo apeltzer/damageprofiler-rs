@@ -27,6 +27,14 @@
 # into the folder of the output where `profile` puts its tables. It needs a
 # FASTA file that holds every sequence of the header, so it runs on the inputs
 # that have one.
+#
+# A run with `original = "pmdtools"` (issue M4-05) compares with PMDtools 0.60:
+# `args` are PMDtools' with `--deamination` or `--platypus`, `stdin` the SAM
+# file it reads, and `ours` the arguments of `profile` with `--emit
+# pmdtools-0.60`, the same file with `-i` and the `--treatment` of PMDtools'
+# arguments. Its standard output is compared with the file of the same name in
+# `compat/pmdtools/`. `deviation` names the deviations of PMDtools by which that
+# file differs; the run fails when it does not differ, and the record says how.
 
 # ---------------------------------------------------------------------------
 # Derived inputs
@@ -134,6 +142,36 @@ args = ["view", "-C", "--no-PG", "--output-fmt-option", "version=3.0", "-T", "de
 name = "species_jk2067.txt"
 description = "Four reference names for -sf: two plain, one with spaces around it, one without reads"
 copy = "tests/differential/species_jk2067.txt"
+
+[[derived]]
+name = "jk2782.pmdtools.sam"
+description = "The reads of jk2782-mammoth-mt that profile counts, as SAM text for PMDtools, which counts every read whatever its flags (D-33)"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-F", "0xF04", "-o", "derived/jk2782.pmdtools.sam", "data/jk2782-mammoth-mt/JK2782.mapped.bam"]
+
+[[derived]]
+name = "jk2067.pmdtools.sam"
+description = "The reads of jk2067 that profile counts, as SAM text"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-F", "0xF04", "-o", "derived/jk2067.pmdtools.sam", "data/jk2067/JK2067.bam"]
+
+[[derived]]
+name = "jk2067.pmdtools_plain.sam"
+description = "Of those, the reads of more than 30 bases with matches only, on which D-28, D-29 and D-30 cannot arise within 30 positions"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-F", "0xF04", "-e", "qlen > 30 && cigar =~ \"^[0-9]+M$\"", "-o", "derived/jk2067.pmdtools_plain.sam", "data/jk2067/JK2067.bam"]
+
+[[derived]]
+name = "jk2134.pmdtools.sam"
+description = "The reads of jk2134-ena that profile counts, as SAM text"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-F", "0xF04", "-o", "derived/jk2134.pmdtools.sam", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam"]
+
+[[derived]]
+name = "jk2134.pmdtools_plain.sam"
+description = "Of those, the reads of more than 30 bases with matches only"
+tool = "samtools"
+args = ["view", "-h", "--no-PG", "-F", "0xF04", "-e", "qlen > 30 && cigar =~ \"^[0-9]+M$\"", "-o", "derived/jk2134.pmdtools_plain.sam", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam"]
 
 # ---------------------------------------------------------------------------
 # Runs: each dataset as it is
@@ -334,3 +372,118 @@ original = "mapdamage"
 covers = "minimap2 on a viral genome, no MD tags"
 args = ["-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta", "--no-stats"]
 ours = ["profile", "-i", "data/sarscov2-minimap2/test.paired_end.sorted.bam", "-r", "derived/sarscov2.fasta", "--emit", "mapdamage-2.2.3"]
+
+# ---------------------------------------------------------------------------
+# Runs against PMDtools 0.60
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2782-pmdtools"
+original = "pmdtools"
+covers = "PMDtools --deamination on a mammoth library without UDG"
+args = ["--deamination"]
+stdin = "derived/jk2782.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2782.pmdtools.sam", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2782-pmdtools-udghalf"
+original = "pmdtools"
+covers = "--UDGhalf: C and G in CpG context, and at the first position of each end in any"
+args = ["--deamination", "--UDGhalf"]
+stdin = "derived/jk2782.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2782.pmdtools.sam", "--treatment", "half", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2782-pmdtools-cpg"
+original = "pmdtools"
+covers = "--CpG: C and G in CpG context, which PMDtools takes from the read for a C"
+args = ["--deamination", "--CpG"]
+stdin = "derived/jk2782.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2782.pmdtools.sam", "--treatment", "full", "--emit", "pmdtools-0.60"]
+deviation = "D-27"
+
+[[run]]
+name = "jk2782-pmdtools-platypus"
+original = "pmdtools"
+covers = "--platypus: every pair of bases, in CpG context and outside it"
+args = ["--platypus"]
+stdin = "derived/jk2782.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2782.pmdtools.sam", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-pmdtools"
+original = "pmdtools"
+covers = "--deamination on 125,285 reads of a library with full UDG, 2 of them with a deletion and an insertion or a clip"
+args = ["--deamination"]
+stdin = "derived/jk2067.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools.sam", "--emit", "pmdtools-0.60"]
+deviation = "D-29"
+
+[[run]]
+name = "jk2067-pmdtools-udghalf"
+original = "pmdtools"
+covers = "--UDGhalf on the same reads, among them reads of 30 bases or fewer and reads with insertions and deletions"
+args = ["--deamination", "--UDGhalf"]
+stdin = "derived/jk2067.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools.sam", "--treatment", "half", "--emit", "pmdtools-0.60"]
+deviation = "D-28, D-29, D-30"
+
+[[run]]
+name = "jk2067-pmdtools-platypus"
+original = "pmdtools"
+covers = "--platypus on the same reads"
+args = ["--platypus"]
+stdin = "derived/jk2067.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools.sam", "--emit", "pmdtools-0.60"]
+deviation = "D-29, D-30"
+
+[[run]]
+name = "jk2067-plain-pmdtools-udghalf"
+original = "pmdtools"
+covers = "--UDGhalf on the reads of jk2067 of more than 30 bases with matches only"
+args = ["--deamination", "--UDGhalf"]
+stdin = "derived/jk2067.pmdtools_plain.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools_plain.sam", "--treatment", "half", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-plain-pmdtools-cpg"
+original = "pmdtools"
+covers = "--CpG on the same reads"
+args = ["--deamination", "--CpG"]
+stdin = "derived/jk2067.pmdtools_plain.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools_plain.sam", "--treatment", "full", "--emit", "pmdtools-0.60"]
+deviation = "D-27"
+
+[[run]]
+name = "jk2067-plain-pmdtools-platypus"
+original = "pmdtools"
+covers = "--platypus on the same reads"
+args = ["--platypus"]
+stdin = "derived/jk2067.pmdtools_plain.sam"
+ours = ["profile", "-i", "derived/jk2067.pmdtools_plain.sam", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2134-pmdtools"
+original = "pmdtools"
+covers = "--deamination on 204,658 reads on the mitochondrial genome with soft clips from circular realignment, 2 of them with a deletion and an insertion or a clip"
+args = ["--deamination"]
+stdin = "derived/jk2134.pmdtools.sam"
+ours = ["profile", "-i", "derived/jk2134.pmdtools.sam", "--emit", "pmdtools-0.60"]
+deviation = "D-29"
+
+[[run]]
+name = "jk2134-plain-pmdtools-udghalf"
+original = "pmdtools"
+covers = "--UDGhalf on the reads of jk2134-ena of more than 30 bases with matches only"
+args = ["--deamination", "--UDGhalf"]
+stdin = "derived/jk2134.pmdtools_plain.sam"
+ours = ["profile", "-i", "derived/jk2134.pmdtools_plain.sam", "--treatment", "half", "--emit", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2134-plain-pmdtools-cpg"
+original = "pmdtools"
+covers = "--CpG on the same reads"
+args = ["--deamination", "--CpG"]
+stdin = "derived/jk2134.pmdtools_plain.sam"
+ours = ["profile", "-i", "derived/jk2134.pmdtools_plain.sam", "--treatment", "full", "--emit", "pmdtools-0.60"]
+deviation = "D-27"

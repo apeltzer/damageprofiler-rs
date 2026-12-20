@@ -356,6 +356,7 @@ pub struct SummaryFile<'a> {
     filtered: [u64; REASONS],
     skipped: [u64; 3],
     md_replaced: u64,
+    md_differs: u64,
     subsample: Option<Subsample>,
     max_reads: Option<u64>,
     references: Option<Vec<String>>,
@@ -521,6 +522,12 @@ impl<'a> SummaryFile<'a> {
             *count = number(reasons, &reasons_at, reason.name())?;
         }
         let md_replaced = number(reads, reads_at, "md_replaced_by_reference")?;
+        // From format 1.4 on; before, a usable tag won over the reference.
+        let md_differs = if reads.get("md_differs_from_reference").is_some() {
+            number(reads, reads_at, "md_differs_from_reference")?
+        } else {
+            0
+        };
         let strata_counted = number(&document, root, "strata_counted")?;
 
         let strata_at = "strata";
@@ -595,6 +602,7 @@ impl<'a> SummaryFile<'a> {
             filtered,
             skipped,
             md_replaced,
+            md_differs,
             subsample,
             max_reads,
             references,
@@ -651,6 +659,7 @@ impl<'a> SummaryFile<'a> {
             filtered: self.filtered,
             skipped: self.skipped,
             md_replaced: self.md_replaced,
+            md_differs: self.md_differs,
             subsample: self.subsample,
             max_reads: self.max_reads,
             references: self

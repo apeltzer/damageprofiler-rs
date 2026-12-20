@@ -60,6 +60,17 @@ command = ["pmdtools"]
 runtime = "Python 3.9.7"
 ignore = []
 
+# The Python of the PMDtools container, for how PMDtools writes numbers.
+[tools.python]
+version = "3.9.7"
+image = "quay.io/biocontainers/pmdtools"
+tag = "0.60--hdfd78af_5"
+digest = "sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa"
+platform = "linux/amd64"
+command = ["python"]
+runtime = "Python 3.9.7"
+ignore = []
+
 [tools.samtools]
 version = "1.25"
 image = "quay.io/biocontainers/samtools"

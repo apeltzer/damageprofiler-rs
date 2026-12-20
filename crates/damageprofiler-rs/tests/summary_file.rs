@@ -294,7 +294,7 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3"]);
+    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and

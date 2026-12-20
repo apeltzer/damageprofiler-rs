@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --UDGhalf on tests/fixtures/pmdtools_edges_left_out_with_md.sam: the reads of pmdtools_edges_left_out.sam with an MD tag on the read that had none."
+inputs = []
+args = ["--deamination", "--UDGhalf"]
+stdin = "../../../fixtures/pmdtools_edges_left_out_with_md.sam"
+stdout_file = "deamination.txt"
+keep_streams = true

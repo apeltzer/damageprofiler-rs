@@ -1,0 +1,7 @@
+tool = "pmdtools"
+description = "PMDtools --platypus on tests/fixtures/pmdtools_edges_deletion_and_clip.sam: reads with a deletion together with a soft clip or an insertion, whose reference PMDtools rebuilds from a string that holds the deleted bases."
+inputs = []
+args = ["--platypus"]
+stdin = "../../../fixtures/pmdtools_edges_deletion_and_clip.sam"
+stdout_file = "platypus.txt"
+keep_streams = true

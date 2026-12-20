@@ -25,6 +25,13 @@ pub enum Origin {
     Reference,
     /// From the reference sequence, because the record's `MD` tag is unusable.
     ReferenceAfterMd(MdError),
+    /// From the reference sequence, although the record's `MD` tag is usable,
+    /// because a reference was given (native rules). `differs` says whether
+    /// the tag gives other bases than the reference, case aside.
+    ReferenceOverMd {
+        /// The bases of the tag are not those of the reference.
+        differs: bool,
+    },
 }
 
 /// Why no reference bases could be found for a record.
@@ -161,6 +168,9 @@ pub struct ReferenceResolver<'a> {
     around: u32,
     compositions: Option<&'a Compositions>,
     bases: Vec<u8>,
+    /// The bases of a record's `MD` tag, while those of the reference are
+    /// compared with them.
+    tagged: Vec<u8>,
     md: Vec<u8>,
 }
 
@@ -188,6 +198,7 @@ impl<'a> ReferenceResolver<'a> {
             around: 0,
             compositions: None,
             bases: Vec::new(),
+            tagged: Vec::new(),
             md: Vec::new(),
         }
     }
@@ -394,62 +405,97 @@ impl<'a> ReferenceResolver<'a> {
 
     /// The reference bases for the native mode.
     ///
-    /// * With a usable `MD` tag, the bases come from it. The bases before and
-    ///   after the alignment, for the context of the bases at its edges, come
-    ///   from the reference with the flanks below, and are unknown without.
-    /// * Otherwise they are cut from the reference as stored, together with the
-    ///   base before and the base after the alignment where there is one.
+    /// * With a reference that has the record's sequence and reaches to the
+    ///   end of its alignment, the bases are cut from it as stored, together
+    ///   with the base before and the base after the alignment where there is
+    ///   one, also when the record has a usable `MD` tag. The tag is then
+    ///   compared with the reference, and [`Origin::ReferenceOverMd`] says
+    ///   whether it gives other bases. The reference wins because it was
+    ///   given for that: a tag that differs belongs to another reference, or
+    ///   is wrong.
+    /// * Otherwise, with a usable `MD` tag, the bases come from it. The bases
+    ///   before and after the alignment, for the context of the bases at its
+    ///   edges, come from the reference with the flanks below where it has
+    ///   them, and are unknown without.
     ///
     /// Either way, with [`with_flanks`](Self::with_flanks) and a reference,
     /// up to that many bases on each side of the alignment are cut from the
     /// reference as `left` and `right`.
-    ///
-    /// Which of the two should win when both are available is settled with the
-    /// context-aware counting of milestone M4; until then the tag wins, because
-    /// it cannot belong to another reference than the one the reads were
-    /// aligned to.
     pub fn native(
         &mut self,
         record: &Record,
     ) -> Result<(AlignedReference<'_>, Origin), ResolveError> {
-        let own = match &record.md {
-            Some(md) => {
-                match reference_from_md(&record.cigar, &record.sequence, md, &mut self.bases) {
-                    Ok(fit) => {
-                        let flanks = if self.around > 0 && self.provider.is_some() {
-                            self.flanks_of(record)?
-                        } else {
-                            None
-                        };
-                        let (held, _) = self.held();
-                        let (left, right) = flanks.map_or((&[][..], &[][..]), |[left, right]| {
-                            (&held[left], &held[right])
-                        });
-                        let reference = AlignedReference {
-                            before: left.last().copied(),
-                            after: right.first().copied(),
-                            left,
-                            right,
-                            ..AlignedReference::new(&self.bases)
-                        };
-                        return Ok((reference, Origin::Md(fit)));
-                    }
-                    Err(error) => Some(error),
-                }
-            }
-            None => None,
-        };
+        let own = record
+            .md
+            .as_ref()
+            .map(|md| reference_from_md(&record.cigar, &record.sequence, md, &mut self.tagged));
         if self.provider.is_none() {
-            return Err(own.map_or(ResolveError::NoMd, ResolveError::Md));
+            return match own {
+                Some(Ok(fit)) => {
+                    std::mem::swap(&mut self.bases, &mut self.tagged);
+                    Ok((AlignedReference::new(&self.bases), Origin::Md(fit)))
+                }
+                Some(Err(error)) => Err(ResolveError::Md(error)),
+                None => Err(ResolveError::NoMd),
+            };
         }
-        let (Some(id), Some(position)) = (record.reference_id, record.position) else {
-            return Err(ResolveError::Unplaced);
+        let placed = match (record.reference_id, record.position) {
+            (Some(id), Some(position)) => Some((id, position)),
+            _ => None,
         };
-        let length = self.length_of(id)?;
-        let end = position + record.reference_span();
-        if end > length {
-            return Err(ResolveError::PastTheEnd { end, length });
-        }
+        // Where the reference can give the bases: the sequence is in it and
+        // the alignment ends within it.
+        let covered = match placed {
+            Some((id, position)) => match self.length_of(id) {
+                Ok(length) => {
+                    let end = position + record.reference_span();
+                    if end <= length {
+                        Some((id, position, end, length))
+                    } else if matches!(own, Some(Ok(_))) {
+                        None
+                    } else {
+                        return Err(ResolveError::PastTheEnd { end, length });
+                    }
+                }
+                Err(
+                    error @ (ResolveError::Unplaced
+                    | ResolveError::Reference(ReferenceError::UnknownSequence(_))),
+                ) => {
+                    if matches!(own, Some(Ok(_))) {
+                        None
+                    } else {
+                        return Err(error);
+                    }
+                }
+                Err(error) => return Err(error),
+            },
+            None if matches!(own, Some(Ok(_))) => None,
+            None => return Err(ResolveError::Unplaced),
+        };
+        let Some((id, position, end, length)) = covered else {
+            // The tag gives the bases, the reference what it has next to them.
+            let Some(Ok(fit)) = own else {
+                unreachable!("only a usable tag gets here")
+            };
+            std::mem::swap(&mut self.bases, &mut self.tagged);
+            let flanks = if self.around > 0 {
+                self.flanks_of(record)?
+            } else {
+                None
+            };
+            let (held, _) = self.held();
+            let (left, right) = flanks.map_or((&[][..], &[][..]), |[left, right]| {
+                (&held[left], &held[right])
+            });
+            let reference = AlignedReference {
+                before: left.last().copied(),
+                after: right.first().copied(),
+                left,
+                right,
+                ..AlignedReference::new(&self.bases)
+            };
+            return Ok((reference, Origin::Md(fit)));
+        };
         // One base on each side at least, for the context of the bases at
         // the edges.
         let around = u64::from(self.around);
@@ -473,6 +519,13 @@ impl<'a> ReferenceResolver<'a> {
                 on += len;
             }
         }
+        let origin = match own {
+            None => Origin::Reference,
+            Some(Err(error)) => Origin::ReferenceAfterMd(error),
+            Some(Ok(_)) => Origin::ReferenceOverMd {
+                differs: !self.tagged.eq_ignore_ascii_case(&self.bases),
+            },
+        };
         let reference = AlignedReference {
             bases: &self.bases,
             before: position.checked_sub(1).map(|i| held[at(i)]),
@@ -480,10 +533,7 @@ impl<'a> ReferenceResolver<'a> {
             left: &held[at(position.saturating_sub(around))..at(position)],
             right: &held[at(end)..at((end + around).min(length))],
         };
-        Ok((
-            reference,
-            own.map_or(Origin::Reference, Origin::ReferenceAfterMd),
-        ))
+        Ok((reference, origin))
     }
 }
 
@@ -674,16 +724,36 @@ mod tests {
     }
 
     #[test]
-    fn a_usable_md_tag_wins_over_the_reference() {
+    fn a_reference_wins_over_a_usable_tag_by_the_native_rules_only() {
         let header = header();
         let memory = memory();
         let mut resolver = ReferenceResolver::new(&header, Some(&memory));
         // The tag claims a T where chr1 has a G.
         let read = record(0, "4M", "ACGT", Some("2T1"));
-        let (reference, _) = resolver.htsjdk(&read).unwrap();
+        let (reference, origin) = resolver.htsjdk(&read).unwrap();
         assert_eq!(reference.bases, b"ACTT");
-        let (reference, _) = resolver.native(&read).unwrap();
+        assert_eq!(origin, Origin::Md(MdFit::Exact));
+        let (reference, origin) = resolver.native(&read).unwrap();
+        assert_eq!(text(&reference), ("ACGT".into(), None, Some('a')));
+        assert_eq!(origin, Origin::ReferenceOverMd { differs: true });
+        // A tag that agrees, also with soft-masked bases of the reference.
+        for (position, bases) in [(0, "ACGT"), (4, "acgt")] {
+            let (reference, origin) = resolver
+                .native(&record(position, "4M", "ACGT", Some("4")))
+                .unwrap();
+            assert_eq!(text(&reference).0, bases);
+            assert_eq!(origin, Origin::ReferenceOverMd { differs: false });
+        }
+        // A deletion that the tag gives wrong.
+        let (_, origin) = resolver
+            .native(&record(0, "1M2D1M", "AT", Some("1^GG1")))
+            .unwrap();
+        assert_eq!(origin, Origin::ReferenceOverMd { differs: true });
+        // Without a reference, the tag gives the bases.
+        let mut resolver = ReferenceResolver::new(&header, None);
+        let (reference, origin) = resolver.native(&read).unwrap();
         assert_eq!(text(&reference), ("ACTT".into(), None, None));
+        assert_eq!(origin, Origin::Md(MdFit::Exact));
     }
 
     #[test]
@@ -935,8 +1005,7 @@ mod tests {
         let mut resolver = ReferenceResolver::new(&header, Some(&memory)).with_flanks(3);
         for md in [None, Some("4")] {
             let (reference, _) = resolver.native(&record(4, "4M", "ACGT", md)).unwrap();
-            let bases = if md.is_some() { "ACGT" } else { "acgt" };
-            assert_eq!(flanked(&reference), ["CGT", bases, "NRA"]);
+            assert_eq!(flanked(&reference), ["CGT", "acgt", "NRA"]);
             // The neighbours, for the context of the bases at the edges.
             assert_eq!(
                 (reference.before, reference.after),
@@ -994,8 +1063,11 @@ mod tests {
         let (reference, _) = resolver
             .native(&record(4, "4M", "ACGT", Some("4")))
             .unwrap();
-        assert_eq!(flanked(&reference), ["", "ACGT", ""]);
-        assert_eq!((reference.before, reference.after), (None, None));
+        assert_eq!(flanked(&reference), ["", "acgt", ""]);
+        assert_eq!(
+            (reference.before, reference.after),
+            (Some(b'T'), Some(b'N'))
+        );
         let mut resolver = ReferenceResolver::new(&header, None).with_flanks(3);
         let (reference, _) = resolver
             .native(&record(4, "4M", "ACGT", Some("4")))

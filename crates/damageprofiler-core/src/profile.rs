@@ -70,9 +70,10 @@ use crate::counts::{Counts, End, Symbol};
 use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
 use crate::json_layout;
-use crate::library::Library;
+use crate::library::{Library, Treatment};
 use crate::mapdamage::MapDamage;
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
+use crate::pmdtools::Pmdtools;
 use crate::pool::{self, Counter, Stop, Threads};
 use crate::record::{Record, Strand};
 use crate::reference::{ReferenceError, ReferenceProvider};
@@ -93,12 +94,13 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.3.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.4.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
 /// next to the molecules and the bases of the reference sequences, 1.3 the
-/// kind of library and the damage that it shows.
-pub const FORMAT_VERSION: &str = "1.3";
+/// kind of library and the damage that it shows, 1.4 the reads whose `MD`
+/// tag gives other bases than the reference.
+pub const FORMAT_VERSION: &str = "1.4";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -258,8 +260,13 @@ pub struct Profile {
     pub skipped_examples: Vec<String>,
     /// Reads with an unusable `MD` tag whose bases came from the reference.
     pub md_replaced: u64,
+    /// Reads with a usable `MD` tag that gives other bases than the
+    /// reference, whose bases came from the reference.
+    pub md_differs: u64,
     /// The counts of mapDamage's tables, if they were asked for.
     pub mapdamage: Option<MapDamage>,
+    /// The counts of PMDtools' files, if they were asked for.
+    pub pmdtools: Option<Pmdtools>,
     /// The bases of the reference sequences that counted reads lie on, if
     /// reference bases next to the molecules were counted.
     pub genome: Option<Genome>,
@@ -280,11 +287,17 @@ pub struct Genome {
 pub struct Emit {
     /// The tables of mapDamage 2.2.3 ([`crate::mapdamage`]).
     pub mapdamage: bool,
+    /// The files of PMDtools 0.60 ([`crate::pmdtools`]), for a library of
+    /// this treatment.
+    pub pmdtools: Option<Treatment>,
 }
 
 impl Emit {
     /// None of them.
-    pub const NONE: Self = Self { mapdamage: false };
+    pub const NONE: Self = Self {
+        mapdamage: false,
+        pmdtools: None,
+    };
 }
 
 impl Profile {
@@ -300,7 +313,9 @@ impl Profile {
             skipped: [0; 3],
             skipped_examples: Vec::new(),
             md_replaced: 0,
+            md_differs: 0,
             mapdamage: None,
+            pmdtools: None,
             genome: None,
         }
     }
@@ -317,7 +332,11 @@ impl Profile {
             *mine += theirs;
         }
         self.md_replaced += other.md_replaced;
+        self.md_differs += other.md_differs;
         if let (Some(mine), Some(theirs)) = (&mut self.mapdamage, &other.mapdamage) {
+            mine.add(theirs);
+        }
+        if let (Some(mine), Some(theirs)) = (&mut self.pmdtools, &other.pmdtools) {
             mine.add(theirs);
         }
     }
@@ -501,6 +520,9 @@ impl Counter for ProfileCounter<'_> {
                     read: read(),
                     source,
                 })?;
+                if let Some(pmdtools) = &mut self.sums.pmdtools {
+                    pmdtools.count(record, &aligned);
+                }
                 self.used += 1;
                 if let Some(counted) = record
                     .reference_id
@@ -508,8 +530,10 @@ impl Counter for ProfileCounter<'_> {
                 {
                     *counted = true;
                 }
-                if matches!(origin, Origin::ReferenceAfterMd(_)) {
-                    self.sums.md_replaced += 1;
+                match origin {
+                    Origin::ReferenceAfterMd(_) => self.sums.md_replaced += 1,
+                    Origin::ReferenceOverMd { differs: true } => self.sums.md_differs += 1,
+                    _ => {}
                 }
             }
             Err(ResolveError::NoMd) => return Err(ProfileError::NoMd { read: read() }),
@@ -653,6 +677,9 @@ pub fn count_selected<S: RecordSource + ?Sized>(
             .collect();
         profile.mapdamage = Some(MapDamage::new(names));
     }
+    if let Some(treatment) = emit.pmdtools {
+        profile.pmdtools = Some(Pmdtools::new(treatment, filter.min_base_quality));
+    }
     let mut examples = Vec::new();
     let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
     let shared = Shared::new(threads);
@@ -669,6 +696,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
             },
             sums: Profile {
                 mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
+                pmdtools: profile.pmdtools.as_ref().map(Pmdtools::empty_like),
                 ..Profile::new(window, around)
             },
             groups: stratifier
@@ -1376,6 +1404,7 @@ impl ProfileReport<'_> {
                 "filtered": named(&reason_names, &profile.filtered),
                 "skipped": named(&skip_names, &profile.skipped),
                 "md_replaced_by_reference": profile.md_replaced,
+                "md_differs_from_reference": profile.md_differs,
             },
             "reference_composition": profile.genome.map(|genome| {
                 let [a, c, g, t, other] = genome.bases;
