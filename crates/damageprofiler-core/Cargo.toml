@@ -25,3 +25,6 @@ crossbeam-channel = "0.5"
 # stay text until they are drawn.
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip", "raw_value"] }
 thiserror = "2.0.21"
+# Already in the tree through noodles; finds the ends of lines when a FASTA file
+# is indexed in memory.
+memchr = "2.8"

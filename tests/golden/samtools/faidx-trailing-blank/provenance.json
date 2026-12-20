@@ -1,0 +1,26 @@
+{
+  "description": "samtools faidx on tests/fixtures/fasta/trailing_blank.fa, a FASTA file laid out as its name says; the index goes to standard output.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "faidx",
+    "--fai-idx",
+    "/dev/stdout",
+    "trailing_blank.fa"
+  ],
+  "inputs_sha256": {
+    "trailing_blank.fa": "8a369f5aec48fe91b6ee832d9033b1578f646ae6e433f0e84c70fabc2e2a7c79"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "index.fai"
+  ],
+  "generated_utc": "2026-12-20T20:21:39Z"
+}

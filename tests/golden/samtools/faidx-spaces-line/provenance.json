@@ -1,0 +1,26 @@
+{
+  "description": "samtools faidx on tests/fixtures/fasta/spaces_line.fa, a FASTA file laid out as its name says; the index goes to standard output.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "faidx",
+    "--fai-idx",
+    "/dev/stdout",
+    "spaces_line.fa"
+  ],
+  "inputs_sha256": {
+    "spaces_line.fa": "633e6fc942f26d9420ebfa8ce71eb3611f3ee9fa733a11da8fa1f7c7e35fbe4a"
+  },
+  "exit_code": 1,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "index.fai"
+  ],
+  "generated_utc": "2026-12-20T20:21:39Z"
+}
