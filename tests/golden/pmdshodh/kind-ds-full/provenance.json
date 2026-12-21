@@ -1,0 +1,29 @@
+{
+  "description": "pmdshodh damage on tests/fixtures/kinds/ds_full.bam, a double-stranded library treated with full UDG, with --library ds --treatment full: the mode check (mode_check) compares the damage pattern with the two options.",
+  "tool": "pmdshodh",
+  "tool_version": "0.4.2",
+  "image": "quay.io/biocontainers/pmdshodh@sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662 (0.4.2--hfa8f182_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pmdshodh",
+    "damage",
+    "ds_full.bam",
+    "--library",
+    "ds",
+    "--treatment",
+    "full",
+    "-o",
+    "/dev/stdout",
+    "--quiet"
+  ],
+  "inputs_sha256": {
+    "ds_full.bam": "0273f9717c00ba2653b80a04f263c10c39b39c902cca92d397941a4f7f4a3a54"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "damage.json"
+  ],
+  "generated_utc": "2026-12-21T04:07:40Z"
+}

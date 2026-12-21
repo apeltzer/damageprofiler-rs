@@ -1,0 +1,25 @@
+{
+  "description": "pmdshodh damage on tests/fixtures/pmdtools_edges_plain.sam, plain reads of 30 to 60 bases: the sites and rates of its mode check (mode_check).",
+  "tool": "pmdshodh",
+  "tool_version": "0.4.2",
+  "image": "quay.io/biocontainers/pmdshodh@sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662 (0.4.2--hfa8f182_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pmdshodh",
+    "damage",
+    "pmdtools_edges_plain.sam",
+    "-o",
+    "/dev/stdout",
+    "--quiet"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges_plain.sam": "2f497958838a13f29b3de2b4d22ff995dee155f0ba03b6a5144a7b81ae098a98"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "damage.json"
+  ],
+  "generated_utc": "2026-12-21T04:07:40Z"
+}

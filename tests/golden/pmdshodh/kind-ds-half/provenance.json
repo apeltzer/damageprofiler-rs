@@ -1,0 +1,29 @@
+{
+  "description": "pmdshodh damage on tests/fixtures/kinds/ds_half.bam, a double-stranded library treated with UDG-half, with --library ds --treatment half: the mode check (mode_check) compares the damage pattern with the two options.",
+  "tool": "pmdshodh",
+  "tool_version": "0.4.2",
+  "image": "quay.io/biocontainers/pmdshodh@sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662 (0.4.2--hfa8f182_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pmdshodh",
+    "damage",
+    "ds_half.bam",
+    "--library",
+    "ds",
+    "--treatment",
+    "half",
+    "-o",
+    "/dev/stdout",
+    "--quiet"
+  ],
+  "inputs_sha256": {
+    "ds_half.bam": "53d41264f4c83c3c65492f772b23e843fa17c60fb8d8c2d6fface16c22048a01"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "damage.json"
+  ],
+  "generated_utc": "2026-12-21T04:07:41Z"
+}

@@ -21,6 +21,7 @@ use crate::counts::{End, Symbol};
 use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
 use crate::library::{Library, Strandedness, Treatment};
 use crate::pairs::Pairs;
+use crate::pattern::Pattern;
 use crate::plot::{escape, grouped, percent};
 use crate::sampling::Subsample;
 use crate::statistics::Summary;
@@ -73,6 +74,49 @@ const _: () = assert!(SKIP_LABELS.len() == SkipReason::ALL.len());
 /// A frequency with `places` decimals, or a dash.
 fn decimals(value: Option<f64>, places: usize) -> String {
     value.map_or_else(|| "–".to_owned(), |value| format!("{value:.places$}"))
+}
+
+/// The kind of library that the damage of `tally` shows, and where it is
+/// not `library`, what shows it.
+fn pattern_html(out: &mut String, tally: &Tally, library: Library) {
+    let pattern = Pattern::of(&tally.counts);
+    let strandedness = match pattern.strandedness {
+        Some(Strandedness::Double) => "double-stranded",
+        Some(Strandedness::Single) => "single-stranded",
+        None => "strandedness not clear",
+    };
+    let treatment = match pattern.treatment {
+        Some(Treatment::None) => "untreated",
+        Some(Treatment::Half) => "UDG-half",
+        Some(Treatment::Full) => "full UDG",
+        None => "treatment not clear",
+    };
+    let disagreements = pattern.disagreements(library);
+    let verdict = if !disagreements.is_empty() {
+        " Not what the reads were counted as:"
+    } else if pattern.strandedness.is_some() || pattern.treatment.is_some() {
+        " It fits what the reads were counted as."
+    } else {
+        ""
+    };
+    let _ = writeln!(
+        out,
+        "<p class=\"pattern\">Kind of library that the damage shows: {strandedness}, \
+         {treatment}.{verdict}</p>"
+    );
+    if !disagreements.is_empty() {
+        out.push_str("<ul class=\"pattern-notes\">\n");
+        for sentence in disagreements {
+            let mut letters = sentence.chars();
+            let capital: String = letters
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect();
+            let _ = writeln!(out, "<li>{}.</li>", escape(&(capital + letters.as_str())));
+        }
+        out.push_str("</ul>\n");
+    }
 }
 
 /// A number as the script sorts by it, or nothing.
@@ -530,6 +574,7 @@ impl Page<'_> {
             }),
         );
         out.push_str("</div>\n");
+        pattern_html(out, tally, self.library);
 
         let [damage, lengths, distances, identities] = drawings(tally, title, options);
         let _ = write!(

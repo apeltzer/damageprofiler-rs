@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/pmdtools_edges_plain.sam, plain reads of 30 to 60 bases: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/pmdtools_edges_plain.sam"]
+args = ["damage", "pmdtools_edges_plain.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

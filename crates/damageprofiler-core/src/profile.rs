@@ -71,10 +71,11 @@ use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
 use crate::histogram::Histogram as Counted;
 use crate::json_layout;
-use crate::library::{Library, Treatment};
+use crate::library::{Library, Strandedness, Treatment};
 use crate::mapdamage::MapDamage;
 use crate::mask::{Mask, MaskedBases, Masking};
 use crate::pairs::{FragmentEnd, Mate, Pairs, fragment_flanks, fragment_length};
+use crate::pattern::{Pattern, PatternCheck, Sites};
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pmdtools::Pmdtools;
 use crate::pool::{self, Counter, Stop, Threads};
@@ -97,15 +98,16 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.7.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.8.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
 /// next to the molecules and the bases of the reference sequences, 1.3 the
 /// kind of library and the damage that it shows, 1.4 the reads whose `MD`
 /// tag gives other bases than the reference, 1.5 the identities of the reads
 /// and the statistics of their edit distances and identities, 1.6 how the
-/// reads of pairs were counted, 1.7 the reference positions taken as `N`.
-pub const FORMAT_VERSION: &str = "1.7";
+/// reads of pairs were counted, 1.7 the reference positions taken as `N`,
+/// 1.8 the kind of library that the damage shows.
+pub const FORMAT_VERSION: &str = "1.8";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -1409,6 +1411,41 @@ fn deamination_json(counts: &Counts, library: Library) -> Value {
     Value::Object(ends)
 }
 
+/// The kind of library that the damage shows, whether it is that of
+/// `library`, and the sites it is called from.
+fn pattern_json(counts: &Counts, library: Library) -> Value {
+    let pattern = Pattern::of(counts);
+    let sites = |sites: Sites| {
+        json!({
+            "sites": sites.sites,
+            "changed": sites.changed,
+            "rate": sites.rate(),
+        })
+    };
+    let seen = &pattern.counts;
+    json!({
+        "library": {
+            "seen": pattern.strandedness.map(Strandedness::name),
+            "agrees": pattern.strandedness_agrees(library),
+            "by_cpg": pattern.by_cpg,
+        },
+        "treatment": {
+            "seen": pattern.treatment.map(Treatment::name),
+            "agrees": pattern.treatment_agrees(library),
+        },
+        "sites": {
+            "5p_first_c_to_t": sites(seen.five_first),
+            "5p_second_c_to_t": sites(seen.five_second),
+            "5p_background_c_to_t": sites(seen.five_background),
+            "5p_first_cpg_c_to_t": sites(seen.five_first_cpg),
+            "3p_last_c_to_t": sites(seen.three_c_to_t),
+            "3p_last_g_to_a": sites(seen.three_g_to_a),
+            "3p_cpg_c_to_t": sites(seen.three_cpg_c_to_t),
+            "3p_cpg_g_to_a": sites(seen.three_cpg_g_to_a),
+        },
+    })
+}
+
 /// The mean, median, standard deviation, smallest and largest edit
 /// distance; `null` without reads.
 fn edit_distance_stats_json(distances: &Counted) -> Value {
@@ -1479,6 +1516,7 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library
         "deamination".to_owned(),
         deamination_json(&tally.counts, library),
     );
+    entry.insert("pattern".to_owned(), pattern_json(&tally.counts, library));
     let mut lengths = Map::new();
     for (strand, strand_name) in STRANDS {
         lengths.insert(strand_name.to_string(), pairs(tally.lengths(strand).iter()));
@@ -1534,6 +1572,28 @@ impl ProfileReport<'_> {
     /// Number of groups that have rows in the tables.
     pub fn strata_in_tables(&self) -> usize {
         self.written_strata().count()
+    }
+
+    /// What the damage of all reads shows, and the groups of the tables
+    /// whose own damage shows another kind of library than the one counted.
+    pub fn pattern_check(&self) -> PatternCheck {
+        let groups = self
+            .written_strata()
+            .filter_map(|stratum| {
+                let pattern = match &stratum.counts {
+                    Stratum::Full(tally) => Pattern::of(&tally.counts),
+                    Stratum::Small(tally) => Pattern::of(&tally.counts.to_dense()),
+                    Stratum::Mid(tally) => Pattern::of(&tally.counts.to_dense()),
+                };
+                pattern
+                    .disagrees(self.library)
+                    .then(|| (stratum.name.clone(), pattern))
+            })
+            .collect();
+        PatternCheck {
+            all: Pattern::of(&self.profile.tally.counts),
+            groups,
+        }
     }
 
     /// Calls `each` for `all` and then for every group that the tables hold,

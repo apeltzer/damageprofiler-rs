@@ -91,6 +91,18 @@ platform = "linux/amd64"
 command = ["bedtools"]
 ignore = []
 
+# Scores reads by the model of PMDtools; its `mode_check` compares the damage
+# pattern with the library type and treatment it is given. The check of the kind
+# of library in `profile` is held against it (M4-09).
+[tools.pmdshodh]
+version = "0.4.2"
+image = "quay.io/biocontainers/pmdshodh"
+tag = "0.4.2--hfa8f182_0-amd64"
+digest = "sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662"
+platform = "linux/amd64"
+command = ["pmdshodh"]
+ignore = []
+
 # Downstream of DamageProfiler: `cargo xtask differential` runs it on the output of
 # the Java tool and of this tool and compares what it parsed.
 [tools.multiqc]

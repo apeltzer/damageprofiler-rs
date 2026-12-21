@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/flags.sam, reads with every flag that a default run of this tool leaves out; pmdshodh scores them all: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/flags.sam"]
+args = ["damage", "flags.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

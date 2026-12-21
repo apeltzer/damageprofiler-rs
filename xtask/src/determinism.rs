@@ -198,6 +198,32 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
             directory: root.to_path_buf(),
         });
     }
+    // The kinds of library, and groups whose damage shows another one.
+    for (input, more) in [
+        ("ds_none", &["--window", "24"][..]),
+        ("ds_half", &["--treatment", "half"]),
+        ("ds_full", &[]),
+        ("ss_none", &[]),
+        ("ss_half", &["--library", "ss"]),
+        ("ss_none_short", &["--library", "ss"]),
+        ("modern", &[]),
+        (
+            "mixed",
+            &["--by", "read-group", "--library", "ss", "--threads", "3"],
+        ),
+    ] {
+        let mut args = strings(&[
+            "profile",
+            "-i",
+            &format!("tests/fixtures/kinds/{input}.bam"),
+        ]);
+        args.extend(strings(more));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    }
     Ok(runs)
 }
 

@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/pmdtools_edges_indel_context.sam, reads with a C before a deletion or an insertion near the 5' end: the context of the C before the deletion is taken from the base after the deletion: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/pmdtools_edges_indel_context.sam"]
+args = ["damage", "pmdtools_edges_indel_context.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

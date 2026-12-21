@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/library_pairs.sam, the reads of pairs of library_pairs.sam, each scored as a molecule of its own: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/library_pairs.sam"]
+args = ["damage", "library_pairs.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

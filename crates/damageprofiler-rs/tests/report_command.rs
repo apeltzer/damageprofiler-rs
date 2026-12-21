@@ -148,7 +148,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
     let few = grouped_reads(&directory, 6, "rg0000");
     let many = grouped_reads(&directory, 105, "rg0000");
     let named = grouped_reads(&directory, 3, "a<b>&\"c'd");
-    let cases: [(&str, Vec<String>, &[&str]); 20] = [
+    let cases: [(&str, Vec<String>, &[&str]); 21] = [
         ("basic", vec!["-i".into(), fixture("basic.sam")], &[]),
         ("flags", vec!["-i".into(), fixture("flags.sam")], &[]),
         (
@@ -344,6 +344,14 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
             ]
             .map(String::from)
             .to_vec(),
+            &[],
+        ),
+        // Groups whose damage shows another kind of library.
+        (
+            "pattern",
+            ["-i", &fixture("kinds/mixed.bam"), "--by", "read-group"]
+                .map(String::from)
+                .to_vec(),
             &[],
         ),
     ];
@@ -743,7 +751,7 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
 fn a_file_of_a_later_format_one_is_read() {
     let directory = work("later");
     let mut summary = summary_of_basic(&directory);
-    summary["format_version"] = "1.7".into();
+    summary["format_version"] = "1.9".into();
     summary["a_new_key"] = serde_json::json!({ "with": [1, 2] });
     summary["settings"]["a_new_setting"] = true.into();
     summary["strata"][0]["a_new_number"] = 3.into();
@@ -812,6 +820,34 @@ fn a_file_of_format_1_6_has_no_mask() {
         .expect("reads")
         .remove("masked")
         .expect("a key of format 1.7");
+    fs::write(
+        directory.join("earlier.json"),
+        serde_json::to_string_pretty(&summary).expect("JSON"),
+    )
+    .expect("file written");
+    let output = run(
+        &directory,
+        &["report", "-i", "earlier.json", "-o", "earlier"],
+        None,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(drawn(&directory.join("earlier")) == drawn(&directory.join("basic")));
+}
+
+/// A file of format 1.7 has no pattern: the report finds it in the counts,
+/// as in a later file.
+#[test]
+fn a_file_of_format_1_7_has_no_pattern() {
+    let directory = work("format-1-7");
+    let mut summary = summary_of_basic(&directory);
+    summary["format_version"] = "1.7".into();
+    for entry in summary["strata"].as_array_mut().expect("a list") {
+        entry
+            .as_object_mut()
+            .expect("an entry")
+            .remove("pattern")
+            .expect("a key of format 1.8");
+    }
     fs::write(
         directory.join("earlier.json"),
         serde_json::to_string_pretty(&summary).expect("JSON"),

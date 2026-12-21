@@ -37,6 +37,7 @@ pub mod mapdamage;
 pub mod mask;
 pub mod md;
 pub mod pairs;
+pub mod pattern;
 pub mod plot;
 pub mod pmdtools;
 pub mod pool;

@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), and D-35 the masks of [bedtools 2.31.1](#bedtools-2311).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -107,3 +107,12 @@ PMDtools writes numbers as Python 3 writes them. `tests/golden/python/number-for
 | ID | bedtools 2.31.1 `maskfasta` | `profile --mask-bed` | Shown by |
 | --- | --- | --- | --- |
 | D-35 | A line whose start and end are equal masks the position before it and the one after it: `chrL 3500 3500` masks 3499 and 3500, counted from 0. | The line has no position and masks nothing. | `maskfasta-between`: the two lines of `tests/fixtures/mask/between.bed` change four positions of `library.fa`; `profile` with them counts what it counts without a mask |
+
+## pmdshodh 0.4.2
+
+`profile` calls the kind of library that the damage of the reads shows, and compares it with `--library` and `--treatment`, with the rules and cutoffs of the mode check of pmdshodh 0.4.2 ([decision 0024](decisions/0024-library-check.md), [docs/profile-output.md](profile-output.md#the-kind-the-damage-shows)). pmdshodh counts its sites in a pass over the reads of its own; `profile` takes them from the counts of its tables. The cases named in the last column are under `tests/golden/pmdshodh/`, recorded from the container pinned in `reference-tools/manifest.toml`; `crates/damageprofiler-rs/tests/pattern.rs` compares them. On the seven kinds of library of `tests/fixtures/kinds` and on `library.sam`, `indels.sam`, `softclip.sam`, `pmdtools_edges_deletion_and_clip.sam` and `pmdtools_edges_plain.sam`, the calls, the rates and the numbers of sites are pmdshodh's, bit for bit; apart from the two rows below, also on `library_pairs.sam` with `--pairs reads` and on `flags.sam` with `--exclude-flags unmapped`. pmdshodh scores each read of a pair as a molecule of its own, as DamageProfiler counts them (D-34), and every read whatever its flags, as PMDtools does (D-33).
+
+| ID | pmdshodh 0.4.2 | `profile` | Shown by |
+| --- | --- | --- | --- |
+| D-36 | Counts only reads longer than 10 bases, and a base at the 5' end only where more than 10 bases follow it, so that the damage of the 3' end of a short read stays out of the 5' rates. | Every read, at every position of the window. The background, bases 21 to 25 from the 5' end, takes in bases near the 3' end of reads shorter than 35 bases, which in a single-stranded library carry its `C>T`. | `kind-ss-none-short`, a single-stranded library of reads of 26 to 34 bases: a background of 0.0059 in pmdshodh, 0.0315 in `profile`; the call, untreated, is the same. Every other rate and site is pmdshodh's |
+| D-37 | The CpG context of a `C` comes from the reference base of the next base of the read: after a deletion the base on the other side of it, after an insertion none, which counts as outside CpG context. | The context is that of the reference sequence ([`counts.tsv`](profile-output.md#countstsv)), deleted bases included. | `edges-indel-context`: the `C` at the second base of `c_before_deletion` is before a deleted `G`; pmdshodh counts it outside CpG context, `profile` in it |

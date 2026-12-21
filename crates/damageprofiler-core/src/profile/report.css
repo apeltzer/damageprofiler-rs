@@ -62,6 +62,17 @@ code {
   color: var(--secondary-ink);
   font-size: 0.85rem;
 }
+.pattern {
+  margin: 0 0 16px;
+}
+.pattern-notes {
+  margin: -8px 0 16px;
+  padding: 8px 16px 8px 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+}
 .tile .value {
   font-size: 1.75rem;
   font-weight: 600;

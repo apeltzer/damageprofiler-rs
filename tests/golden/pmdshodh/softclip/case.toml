@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/softclip.sam, reads with soft-clipped bases: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/softclip.sam"]
+args = ["damage", "softclip.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

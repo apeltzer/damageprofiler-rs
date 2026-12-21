@@ -90,7 +90,7 @@ A change made for speed has to leave every file as it was. Compare the output fo
 Every file the program writes has to be the same, byte for byte, on Linux and macOS, on x86_64 and aarch64. `cargo xtask determinism` runs the release build on every fixture and on generated reads and lists a SHA-256 of every file, message and exit code. CI makes the list on Linux x86_64, Linux aarch64 and macOS arm64 for every pull request and compares them.
 
 ```sh
-cargo xtask determinism                                      # 3,553 runs, a few seconds after the build
+cargo xtask determinism                                      # 3,561 runs, a few seconds after the build
 cargo xtask determinism --real --out arm64.tsv               # and the runs on downloaded real data
 cargo xtask determinism --binary path/to/damageprofiler-rs --out other.tsv   # another build
 diff arm64.tsv other.tsv

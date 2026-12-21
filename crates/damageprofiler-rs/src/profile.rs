@@ -32,6 +32,7 @@ use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
 use damageprofiler_core::mask::Mask;
 use damageprofiler_core::pairs::Pairs;
+use damageprofiler_core::pattern::PatternCheck;
 use damageprofiler_core::pmdtools;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
@@ -595,7 +596,7 @@ fn warn_of_index(used: IndexUse) -> Option<PathBuf> {
 
 /// What a run gives: the counts, the number of groups that the tables hold,
 /// and the index that the input was read by, if it was.
-type Done = (Profile, usize, Option<PathBuf>);
+type Done = (Profile, usize, Option<PathBuf>, PatternCheck);
 
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<Done, Failure> {
@@ -700,6 +701,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         mask: mask_name.as_deref(),
     };
     let in_tables = report.strata_in_tables();
+    let check = report.pattern_check();
     fs::create_dir_all(&options.outdir)
         .and_then(|()| report.write_to(&options.outdir))
         .and_then(|()| match &plots {
@@ -754,11 +756,17 @@ fn run(options: &Options) -> Result<Done, Failure> {
                 options.outdir.display()
             ))
         })?;
-    Ok((counted, in_tables, by_index))
+    Ok((counted, in_tables, by_index, check))
 }
 
 /// Says on standard error what was done with the reads.
-fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options: &Options) {
+fn report(
+    counted: &Profile,
+    in_tables: usize,
+    by_index: Option<&Path>,
+    check: &PatternCheck,
+    options: &Options,
+) {
     let selected = options.references.is_some()
         || options.references_file.is_some()
         || options.regions.is_some();
@@ -881,13 +889,20 @@ fn report(counted: &Profile, in_tables: usize, by_index: Option<&Path>, options:
     if counted.used() == 0 {
         eprintln!("  warning: no reads to count; the files hold no counts.");
     }
+    let library = options.library();
+    for sentence in check.all.disagreements(library) {
+        eprintln!("  note: {sentence}");
+    }
+    if let Some(note) = check.groups_note(library) {
+        eprintln!("  note: {note}");
+    }
 }
 
 /// Runs the command and gives its exit code.
 pub fn main(options: &Options) -> ExitCode {
     match run(options) {
-        Ok((counted, in_tables, by_index)) => {
-            report(&counted, in_tables, by_index.as_deref(), options);
+        Ok((counted, in_tables, by_index, check)) => {
+            report(&counted, in_tables, by_index.as_deref(), &check, options);
             ExitCode::SUCCESS
         }
         Err(failure) => {
