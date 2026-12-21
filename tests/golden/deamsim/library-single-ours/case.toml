@@ -1,0 +1,5 @@
+tool = "deamsim"
+description = "gargammel 1.3.1 deamSim -mapdamage ... single with seed 1: damage on 500 fragments as a single-stranded library, C>T at both ends, at the rates of the misincorporation.txt that `profile --emit mapdamage-2.2.3` writes for the inputs of mapdamage/library (tests/fixtures/make_downstream.sh)."
+inputs = ["../../../fixtures/downstream/library/misincorporation.txt", "../../../fixtures/downstream/fragments.fa"]
+args = ["-mapdamage", "misincorporation.txt", "single", "--seed", "1", "fragments.fa"]
+stdout_file = "damaged.fa"

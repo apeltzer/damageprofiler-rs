@@ -1,0 +1,33 @@
+{
+  "description": "gargammel 1.3.1 mapDamage2prof -both: the profiles with C>T and G>A at both ends, from mapDamage 2.2.3's misincorporation.txt of the case mapdamage/two-refs.",
+  "tool": "mapdamage2prof",
+  "tool_version": "1.3.1",
+  "image": "quay.io/biocontainers/gargammel@sha256:c6b97e07d39e53cb6af6759aceeff69be5b25457f728821dbb3b073ebf968733 (1.3.1--hd7584cf_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "mapDamage2prof",
+    "-both",
+    "-5p",
+    "5p.prof",
+    "-3p",
+    "3p.prof",
+    "misincorporation.txt"
+  ],
+  "inputs_sha256": {
+    "misincorporation.txt": "03d1862c2cac37b043e32a181065bbbfa759daf2173108c6aac4c253f68e5d26"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3p.prof",
+    "5p.prof",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3p.prof",
+    "5p.prof",
+    "_stderr.txt",
+    "_stdout.txt"
+  ],
+  "generated_utc": "2026-12-21T04:55:24Z"
+}

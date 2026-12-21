@@ -1,0 +1,6 @@
+tool = "mapdamage2prof"
+description = "gargammel 1.3.1 mapDamage2prof -double on the misincorporation.txt that `profile --emit mapdamage-2.2.3 --min-baseq 20` writes for the inputs of mapdamage/qualities-q20 (tests/fixtures/make_downstream.sh). The table has a fourth comment line for the bases left out, and gargammel, which takes the fourth line for the column names, stops."
+inputs = ["../../../fixtures/downstream/qualities-q20/misincorporation.txt"]
+args = ["-double", "-5p", "5p.prof", "-3p", "3p.prof", "misincorporation.txt"]
+output_dir = "."
+keep_streams = true

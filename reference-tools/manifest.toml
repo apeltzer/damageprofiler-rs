@@ -114,3 +114,28 @@ platform = "linux/amd64"
 command = ["multiqc"]
 runtime = "Python 3.14.7"
 ignore = []
+
+# Downstream of mapDamage: gargammel reads its misincorporation.txt, here that of
+# mapDamage and that of `profile --emit mapdamage-2.2.3`, and what it makes of
+# them has to be the same (M4-10). `mapDamage2prof` turns the table into the
+# profiles of deamSim; the case's input is in the working directory with its
+# output, and is not stored again.
+[tools.mapdamage2prof]
+version = "1.3.1"
+image = "quay.io/biocontainers/gargammel"
+tag = "1.3.1--hd7584cf_0-amd64"
+digest = "sha256:c6b97e07d39e53cb6af6759aceeff69be5b25457f728821dbb3b073ebf968733"
+platform = "linux/amd64"
+command = ["mapDamage2prof"]
+ignore = ["misincorporation.txt"]
+
+# gargammel's deamSim with `-mapdamage`, which reads the table itself to put
+# damage on simulated fragments. Same image as above.
+[tools.deamsim]
+version = "1.3.1"
+image = "quay.io/biocontainers/gargammel"
+tag = "1.3.1--hd7584cf_0-amd64"
+digest = "sha256:c6b97e07d39e53cb6af6759aceeff69be5b25457f728821dbb3b073ebf968733"
+platform = "linux/amd64"
+command = ["deamSim"]
+ignore = []

@@ -1,0 +1,6 @@
+tool = "mapdamage2prof"
+description = "gargammel 1.3.1 mapDamage2prof -double: the profiles of a double-stranded library, C>T at the 5' end and G>A at the 3' end, from mapDamage 2.2.3's misincorporation.txt of the case mapdamage/two-refs."
+inputs = ["../../mapdamage/two-refs/expected/misincorporation.txt"]
+args = ["-double", "-5p", "5p.prof", "-3p", "3p.prof", "misincorporation.txt"]
+output_dir = "."
+keep_streams = true

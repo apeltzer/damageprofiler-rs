@@ -1,0 +1,6 @@
+tool = "mapdamage2prof"
+description = "gargammel 1.3.1 mapDamage2prof -double: the profiles of a double-stranded library, C>T at the 5' end and G>A at the 3' end, from the misincorporation.txt that `profile --emit mapdamage-2.2.3` writes for the inputs of mapdamage/two-refs (tests/fixtures/make_downstream.sh)."
+inputs = ["../../../fixtures/downstream/two-refs/misincorporation.txt"]
+args = ["-double", "-5p", "5p.prof", "-3p", "3p.prof", "misincorporation.txt"]
+output_dir = "."
+keep_streams = true

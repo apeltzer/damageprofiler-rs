@@ -30,3 +30,6 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 jsonschema = { version = "0.66.1", default-features = false }
 # Reads the plots as XML.
 roxmltree = "0.21.3"
+# Checks that the golden cases of gargammel were recorded on the tables that are
+# committed (tests/downstream.rs).
+sha2 = "0.10"

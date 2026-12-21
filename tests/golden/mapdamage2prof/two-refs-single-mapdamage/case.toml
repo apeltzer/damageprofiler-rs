@@ -1,0 +1,6 @@
+tool = "mapdamage2prof"
+description = "gargammel 1.3.1 mapDamage2prof -single: the profiles of a single-stranded library, C>T at both ends, from mapDamage 2.2.3's misincorporation.txt of the case mapdamage/two-refs."
+inputs = ["../../mapdamage/two-refs/expected/misincorporation.txt"]
+args = ["-single", "-5p", "5p.prof", "-3p", "3p.prof", "misincorporation.txt"]
+output_dir = "."
+keep_streams = true

@@ -1,0 +1,6 @@
+tool = "mapdamage2prof"
+description = "gargammel 1.3.1 mapDamage2prof -both: the profiles with C>T and G>A at both ends, from mapDamage 2.2.3's misincorporation.txt of the case mapdamage/library."
+inputs = ["../../mapdamage/library/expected/misincorporation.txt"]
+args = ["-both", "-5p", "5p.prof", "-3p", "3p.prof", "misincorporation.txt"]
+output_dir = "."
+keep_streams = true

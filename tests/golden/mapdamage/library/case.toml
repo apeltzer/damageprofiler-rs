@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on 1,000 synthetic reads with damage at both ends. Its misincorporation.txt is what gargammel reads in the cases mapdamage2prof/library-* and deamsim/library-*."
+inputs = ["../../../fixtures/library.sam", "../../../fixtures/library.fa"]
+args = ["-i", "library.sam", "-r", "library.fa", "-d", "out", "--no-stats"]
+output_dir = "out"
