@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/library.sam, 1,000 reads with substitutions, with library.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked."
+inputs = ["../../../fixtures/library.sam", "../../../fixtures/library.fa"]
+args = ["calmd", "--no-PG", "library.sam", "library.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

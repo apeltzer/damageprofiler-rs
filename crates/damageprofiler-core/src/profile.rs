@@ -69,6 +69,7 @@ use serde_json::{Map, Value, json};
 use crate::counts::{Counts, End, Symbol};
 use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
+use crate::histogram::Histogram as Counted;
 use crate::json_layout;
 use crate::library::{Library, Treatment};
 use crate::mapdamage::MapDamage;
@@ -85,7 +86,7 @@ use crate::selection::{Place, Selection};
 use crate::source::{Header, RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
-use crate::tally::{Accumulator, Flanks, Tally};
+use crate::tally::{Accumulator, Flanks, TENTHS_OF_ALL, Tally};
 use crate::view::{
     AlignedReference, AlignmentView, Context, EventSink, NativeView, WalkError, flanks,
 };
@@ -94,13 +95,14 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.4.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.5.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
 /// next to the molecules and the bases of the reference sequences, 1.3 the
 /// kind of library and the damage that it shows, 1.4 the reads whose `MD`
-/// tag gives other bases than the reference.
-pub const FORMAT_VERSION: &str = "1.4";
+/// tag gives other bases than the reference, 1.5 the identities of the reads
+/// and the statistics of their edit distances and identities.
+pub const FORMAT_VERSION: &str = "1.5";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -119,8 +121,13 @@ pub use summary::{SummaryError, SummaryFile};
 
 /// The plots of a profile, in the folder `plots` of the output and in the
 /// order they are written: the substitution frequencies at both ends, the
-/// read lengths and the edit distances of all counted reads.
-pub const PLOTS: [&str; 3] = ["damage.svg", "lengths.svg", "edit_distance.svg"];
+/// read lengths, the edit distances and the identities of all counted reads.
+pub const PLOTS: [&str; 4] = [
+    "damage.svg",
+    "lengths.svg",
+    "edit_distance.svg",
+    "identity.svg",
+];
 
 /// The positions from each end that the damage plot shows unless told
 /// otherwise, if the window has as many.
@@ -140,13 +147,14 @@ pub struct PlotOptions<'a> {
 }
 
 /// The files of a profile, in the order they are written.
-pub const FILES: [&str; 7] = [
+pub const FILES: [&str; 8] = [
     "damageprofiler-rs.json",
     "strata.tsv",
     "counts.tsv",
     "frequencies.tsv",
     "lengths.tsv",
     "edit_distance.tsv",
+    "identity.tsv",
     "composition.tsv",
 ];
 
@@ -890,18 +898,20 @@ pub fn default_title(input: &str) -> String {
 
 /// The [`PLOTS`] of the reads of one tally, with their names, as SVG
 /// documents.
-fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 3] {
-    let [damage, lengths, distances] = drawings(tally, options.title, options);
+fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 4] {
+    let [damage, lengths, distances, identities] = drawings(tally, options.title, options);
     [
         (PLOTS[0], damage.svg()),
         (PLOTS[1], lengths.svg()),
         (PLOTS[2], distances.svg()),
+        (PLOTS[3], identities.svg()),
     ]
 }
 
-/// The three plots of the reads of one tally, under `title`: the damage at
-/// both ends, the lengths and the edit distances, in the order of [`PLOTS`].
-fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
+/// The four plots of the reads of one tally, under `title`: the damage at
+/// both ends, the lengths, the edit distances and the identities, in the
+/// order of [`PLOTS`].
+fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 4] {
     let counts = &tally.counts;
     let positions = options.positions.min(counts.window());
     let curves = |end: End| -> Vec<Curve> {
@@ -958,7 +968,28 @@ fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
             bins: tally.edit_distances.iter().collect(),
         }],
     };
-    [damage.drawing(), lengths.drawing(), distances.drawing()]
+    // In whole percent, rounded down like the tenths.
+    let mut percents = std::collections::BTreeMap::new();
+    for (tenths, count) in identities(&tally.divergences) {
+        *percents.entry(tenths / 10).or_insert(0) += count;
+    }
+    let identities = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Identities".to_owned(),
+        axis: "Identity in percent, rounded down: matching columns of aligned, inserted and deleted bases"
+            .to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: percents.into_iter().collect(),
+        }],
+    };
+    [
+        damage.drawing(),
+        lengths.drawing(),
+        distances.drawing(),
+        identities.drawing(),
+    ]
 }
 
 /// The contexts that a reference symbol is counted in, with their names.
@@ -1038,6 +1069,65 @@ fn edit_distance_rows(out: &mut String, name: &str, tally: &Tally) {
     for (distance, count) in tally.edit_distances.iter() {
         let _ = writeln!(out, "{name}\t{distance}\t{count}");
     }
+}
+
+/// The rows of one stratum in `identity.tsv`.
+fn identity_rows(out: &mut String, name: &str, tally: &Tally) {
+    for (tenths, count) in identities(&tally.divergences) {
+        let _ = writeln!(out, "{name}\t{}.{}\t{count}", tenths / 10, tenths % 10);
+    }
+}
+
+/// The identities that a histogram of divergences holds, in tenths of a
+/// percent, with their counts, smallest first.
+fn identities(divergences: &Counted) -> Vec<(u32, u64)> {
+    let mut identities: Vec<(u32, u64)> = divergences
+        .iter()
+        .map(|(divergence, count)| (TENTHS_OF_ALL - divergence, count))
+        .collect();
+    identities.reverse();
+    identities
+}
+
+/// The mean of the values of a histogram, or `None` if it is empty.
+fn mean(histogram: &Counted) -> Option<f64> {
+    Summary::of(std::iter::once(histogram)).map(|summary| summary.mean)
+}
+
+/// The statistics of identities in percent, from their divergences.
+struct IdentityStats {
+    mean: f64,
+    median: f64,
+    std_dev: f64,
+    min: f64,
+    max: f64,
+}
+
+impl IdentityStats {
+    /// `None` if there are no divergences.
+    fn of(divergences: &Counted) -> Option<Self> {
+        let summary = Summary::of(std::iter::once(divergences))?;
+        let percent = |tenths: f64| 100.0 - tenths / 10.0;
+        Some(Self {
+            mean: percent(summary.mean),
+            median: percent(summary.median),
+            std_dev: summary.std_dev / 10.0,
+            min: percent(f64::from(divergences.max()?)),
+            max: percent(f64::from(divergences.min()?)),
+        })
+    }
+}
+
+/// The mean edit distance and the mean identity of a group, as `strata.tsv`
+/// writes them.
+fn means_text(distances: &Counted, divergences: &Counted) -> String {
+    let text =
+        |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |value| value.to_string());
+    format!(
+        "{}\t{}",
+        text(mean(distances)),
+        text(IdentityStats::of(divergences).map(|stats| stats.mean))
+    )
 }
 
 /// The rows of one stratum in `composition.tsv`: the reference bases next
@@ -1180,6 +1270,34 @@ fn deamination_json(counts: &Counts, library: Library) -> Value {
     Value::Object(ends)
 }
 
+/// The mean, median, standard deviation, smallest and largest edit
+/// distance; `null` without reads.
+fn edit_distance_stats_json(distances: &Counted) -> Value {
+    Summary::of(std::iter::once(distances)).map_or(Value::Null, |summary| {
+        json!({
+            "mean": summary.mean,
+            "median": summary.median,
+            "std_dev": summary.std_dev,
+            "min": distances.min(),
+            "max": distances.max(),
+        })
+    })
+}
+
+/// The mean, median, standard deviation, smallest and largest identity in
+/// percent; `null` without identities.
+fn identity_stats_json(divergences: &Counted) -> Value {
+    IdentityStats::of(divergences).map_or(Value::Null, |stats| {
+        json!({
+            "mean": stats.mean,
+            "median": stats.median,
+            "std_dev": stats.std_dev,
+            "min": stats.min,
+            "max": stats.max,
+        })
+    })
+}
+
 /// The entry of one stratum in the summary file.
 fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library) -> Value {
     let all_lengths = || tally.lengths.iter();
@@ -1230,6 +1348,21 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library
     entry.insert(
         "edit_distance".to_owned(),
         pairs(tally.edit_distances.iter()),
+    );
+    entry.insert(
+        "edit_distance_stats".to_owned(),
+        edit_distance_stats_json(&tally.edit_distances),
+    );
+    entry.insert(
+        "identity".to_owned(),
+        identities(&tally.divergences)
+            .into_iter()
+            .map(|(tenths, count)| json!([f64::from(tenths) / 10.0, count]))
+            .collect(),
+    );
+    entry.insert(
+        "identity_stats".to_owned(),
+        identity_stats_json(&tally.divergences),
     );
     entry.insert("counts".to_owned(), counts_json(&tally.counts));
     entry.insert("composition".to_owned(), composition_json(&tally.counts));
@@ -1300,16 +1433,16 @@ impl ProfileReport<'_> {
         })
     }
 
-    /// `strata.tsv`: every group with its value for each key and its number of
-    /// reads, also the groups that are too small for the other tables. The
-    /// first row is `all`.
+    /// `strata.tsv`: every group with its value for each key, its number of
+    /// reads and their mean edit distance and identity, also the groups that
+    /// are too small for the other tables. The first row is `all`.
     fn write_strata(&self, out: &mut dyn io::Write) -> io::Result<()> {
         let keys = self.profile.by.keys();
         let mut text = String::from("stratum");
         for key in keys {
             let _ = write!(text, "\t{}", key.column());
         }
-        text.push_str("\treads\treads_forward\treads_reverse\n");
+        text.push_str("\treads\treads_forward\treads_reverse\tmean_edit_distance\tmean_identity\n");
         let all = &self.profile.tally;
         text.push_str(ALL);
         for _ in keys {
@@ -1317,10 +1450,11 @@ impl ProfileReport<'_> {
         }
         let _ = writeln!(
             text,
-            "\t{}\t{}\t{}",
+            "\t{}\t{}\t{}\t{}",
             all.reads,
             all.lengths(Strand::Forward).total(),
-            all.lengths(Strand::Reverse).total()
+            all.lengths(Strand::Reverse).total(),
+            means_text(&all.edit_distances, &all.divergences),
         );
         out.write_all(text.as_bytes())?;
         for stratum in &self.profile.strata {
@@ -1331,7 +1465,15 @@ impl ProfileReport<'_> {
             }
             let forward = stratum.counts.reads_on(Strand::Forward);
             let reverse = stratum.counts.reads_on(Strand::Reverse);
-            let _ = writeln!(text, "\t{}\t{forward}\t{reverse}", stratum.counts.reads());
+            let _ = writeln!(
+                text,
+                "\t{}\t{forward}\t{reverse}\t{}",
+                stratum.counts.reads(),
+                means_text(
+                    stratum.counts.edit_distances(),
+                    stratum.counts.divergences()
+                ),
+            );
             out.write_all(text.as_bytes())?;
         }
         Ok(())
@@ -1471,9 +1613,11 @@ impl ProfileReport<'_> {
     /// where the reference base was not covered.
     ///
     /// `lengths.tsv` has the number of reads per strand and molecule length,
-    /// `edit_distance.tsv` the number of reads per edit distance, and
-    /// `composition.tsv` the bases of the reads by end, strand and position,
-    /// without soft-clipped bases.
+    /// `edit_distance.tsv` the number of reads per edit distance,
+    /// `identity.tsv` the number of reads per identity in percent, rounded
+    /// down to tenths ([`crate::tally::divergence`]), and `composition.tsv` the
+    /// bases of the reads by end, strand and position, without soft-clipped
+    /// bases.
     pub fn write(&self, name: &str, out: &mut dyn io::Write) -> Option<io::Result<()>> {
         Some(match name {
             "damageprofiler-rs.json" => self.write_json(out),
@@ -1495,6 +1639,7 @@ impl ProfileReport<'_> {
             "edit_distance.tsv" => {
                 self.table(out, "stratum\tedit_distance\tcount\n", edit_distance_rows)
             }
+            "identity.tsv" => self.table(out, "stratum\tidentity\tcount\n", identity_rows),
             "composition.tsv" => self.table(
                 out,
                 "stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n",
@@ -1515,7 +1660,7 @@ impl ProfileReport<'_> {
 
     /// The [`PLOTS`] of all counted reads, with their names, as SVG
     /// documents.
-    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
+    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 4] {
         plot_files(&self.profile.tally, options)
     }
 

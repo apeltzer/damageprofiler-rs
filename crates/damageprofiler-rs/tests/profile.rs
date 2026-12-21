@@ -891,7 +891,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.4");
+    assert_eq!(json["format_version"], "1.5");
     assert!(
         json["input"]
             .as_str()
@@ -1208,12 +1208,15 @@ fn groups_and_the_fewest_reads_a_group_needs() {
         assert_eq!(of_all(&some), of_all(&every), "{name}");
     }
 
-    // Without `--by` there is the one row.
+    // Without `--by` there is the one row. Every read has one mismatch: six
+    // of 40 bases, 97.5 % identity, and four of 45 bases, 97.7 % rounded
+    // down, so (6 * 97.5 + 4 * 97.7) / 10 = 97.58 on average.
     let none = profile("groups-none", "prefix_refs.sam", &[]);
     assert!(none.output.status.success(), "{}", none.stderr());
     assert_eq!(
         none.text("strata.tsv"),
-        "stratum\treads\treads_forward\treads_reverse\nall\t10\t6\t4\n"
+        "stratum\treads\treads_forward\treads_reverse\tmean_edit_distance\tmean_identity\n\
+         all\t10\t6\t4\t1\t97.58\n"
     );
     assert!(!none.stderr().contains(" by "), "{}", none.stderr());
     assert_eq!(none.json()["settings"]["by"], serde_json::json!([]));

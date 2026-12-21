@@ -13,7 +13,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZero;
 
-use super::{PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency};
+use super::{
+    IdentityStats, PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency,
+    mean,
+};
 use crate::counts::{End, Symbol};
 use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
 use crate::library::{Library, Strandedness, Treatment};
@@ -96,10 +99,14 @@ struct Numbers {
     three: Option<f64>,
     mean: Option<f64>,
     median: Option<f64>,
+    /// The mean edit distance.
+    distance: Option<f64>,
+    /// The mean identity in percent, if identities were counted.
+    identity: Option<f64>,
 }
 
 impl Numbers {
-    fn of(tally: &Tally, library: Library) -> Self {
+    fn of(tally: &Tally, library: Library, identities: bool) -> Self {
         let lengths = Summary::of(tally.lengths.iter());
         Self {
             reads: tally.reads,
@@ -107,8 +114,17 @@ impl Numbers {
             three: library.frequency(&tally.counts, End::Three, 0),
             mean: lengths.map(|lengths| lengths.mean),
             median: lengths.map(|lengths| lengths.median),
+            distance: mean(&tally.edit_distances),
+            identity: identities
+                .then(|| IdentityStats::of(&tally.divergences).map(|stats| stats.mean))
+                .flatten(),
         }
     }
+}
+
+/// An identity in percent with one decimal, or a dash.
+fn identity_text(value: Option<f64>) -> String {
+    value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} %"))
 }
 
 /// The substitution that shows the damage of `library` at `end`, as HTML,
@@ -180,6 +196,7 @@ pub(crate) struct Page<'a> {
     pub(crate) skipped: [u64; 3],
     /// Reads whose bases came from the reference.
     pub(crate) md_replaced: u64,
+    /// Reads whose `MD` tag gave other bases than the reference.
     pub(crate) md_differs: u64,
     /// The random share of `--subsample`.
     pub(crate) subsample: Option<Subsample>,
@@ -191,6 +208,9 @@ pub(crate) struct Page<'a> {
     pub(crate) regions: Option<(Option<&'a str>, u64, u64)>,
     /// The kind of library, which says which counts show its damage.
     pub(crate) library: Library,
+    /// Whether the identities of the reads were counted; a summary file
+    /// older than format 1.5 does not have them.
+    pub(crate) identities: bool,
     /// The counters of all reads.
     pub(crate) all: &'a Tally,
     /// The groups in the tables, in their order.
@@ -237,6 +257,7 @@ impl ProfileReport<'_> {
                 Some((chosen.regions, regions, positions))
             }),
             library: self.library,
+            identities: true,
             all: &profile.tally,
             groups: written
                 .iter()
@@ -314,7 +335,7 @@ impl Page<'_> {
                 &mut rows,
                 Some(0),
                 "all",
-                &Numbers::of(self.all, self.library),
+                &Numbers::of(self.all, self.library, self.identities),
                 used,
             );
             for (index, group) in self.groups.iter().enumerate() {
@@ -322,7 +343,7 @@ impl Page<'_> {
                     continue;
                 }
                 let tally = tally_of(index);
-                let numbers = Numbers::of(&tally, self.library);
+                let numbers = Numbers::of(&tally, self.library, self.identities);
                 let id = index + 1;
                 if drawn.contains(&index) {
                     // Not `view-{id}`, the address of the view: a browser that finds an
@@ -398,6 +419,8 @@ impl Page<'_> {
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">{three}, last 3′ base</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean length</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Median length</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean edit distance</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean identity</button></th>\
                  </tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>\n",
                 five = damage_html(self.library, End::Five, true),
                 three = damage_html(self.library, End::Three, true),
@@ -439,7 +462,7 @@ impl Page<'_> {
         title: &str,
         options: &PlotOptions,
     ) {
-        let numbers = Numbers::of(tally, self.library);
+        let numbers = Numbers::of(tally, self.library, self.identities);
         let _ = writeln!(out, "<h2 tabindex=\"-1\">{heading}</h2>");
         if !keys.is_empty() {
             let _ = writeln!(out, "<p class=\"keys\">{keys}</p>");
@@ -482,17 +505,33 @@ impl Page<'_> {
                 format!("mean {}", length_text(Some(mean)))
             }),
         );
+        tile(
+            out,
+            "Mean edit distance",
+            &decimals(numbers.distance, 2),
+            &numbers.identity.map_or_else(String::new, |identity| {
+                format!("mean identity {}", identity_text(Some(identity)))
+            }),
+        );
         out.push_str("</div>\n");
 
-        let [damage, lengths, distances] = drawings(tally, title, options);
+        let [damage, lengths, distances, identities] = drawings(tally, title, options);
         let _ = write!(
             out,
             "<figure class=\"plot damage\">\n{}</figure>\n<div class=\"pair\">\n\
-             <figure class=\"plot\">\n{}</figure>\n<figure class=\"plot\">\n{}</figure>\n</div>\n",
+             <figure class=\"plot\">\n{}</figure>\n<figure class=\"plot\">\n{}</figure>\n",
             damage.svg_with_ids("damage-"),
             lengths.svg_with_ids("lengths-"),
             distances.svg_with_ids("distances-"),
         );
+        if self.identities {
+            let _ = write!(
+                out,
+                "<figure class=\"plot\">\n{}</figure>\n",
+                identities.svg_with_ids("identities-"),
+            );
+        }
+        out.push_str("</div>\n");
 
         // The numbers of the two damage curves, for those who cannot see the
         // plot and those who want the digits. After UDG treatment, the
@@ -755,6 +794,11 @@ fn row(out: &mut String, view: Option<usize>, name: &str, numbers: &Numbers, use
         (sort_value(numbers.three), decimals(numbers.three, 3)),
         (sort_value(numbers.mean), length_text(numbers.mean)),
         (sort_value(numbers.median), length_text(numbers.median)),
+        (sort_value(numbers.distance), decimals(numbers.distance, 2)),
+        (
+            sort_value(numbers.identity),
+            identity_text(numbers.identity),
+        ),
     ];
     for (value, text) in cells {
         let _ = write!(out, "<td data-value=\"{value}\">{text}</td>");

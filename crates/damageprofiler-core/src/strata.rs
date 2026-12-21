@@ -27,6 +27,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Mutex, PoisonError};
 
 use crate::counts::{Counts16, SparseCounts};
+use crate::histogram::Histogram;
 use crate::pool::Threads;
 use crate::record::Strand;
 use crate::tally::{Accumulator, Tally};
@@ -79,6 +80,24 @@ impl Stratum {
             Self::Small(tally) => tally.lengths(strand).total(),
             Self::Mid(tally) => tally.lengths(strand).total(),
             Self::Full(tally) => tally.lengths(strand).total(),
+        }
+    }
+
+    /// The edit distances of its reads.
+    pub fn edit_distances(&self) -> &Histogram {
+        match self {
+            Self::Small(tally) => &tally.edit_distances,
+            Self::Mid(tally) => &tally.edit_distances,
+            Self::Full(tally) => &tally.edit_distances,
+        }
+    }
+
+    /// The divergences of its reads, in tenths of a percent.
+    pub fn divergences(&self) -> &Histogram {
+        match self {
+            Self::Small(tally) => &tally.divergences,
+            Self::Mid(tally) => &tally.divergences,
+            Self::Full(tally) => &tally.divergences,
         }
     }
 

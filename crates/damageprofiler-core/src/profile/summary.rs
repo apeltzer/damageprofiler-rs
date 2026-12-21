@@ -21,7 +21,7 @@ use crate::grouping::{ALL, By, Key};
 use crate::library::{Library, Strandedness, Treatment};
 use crate::record::Strand;
 use crate::sampling::Subsample;
-use crate::tally::Tally;
+use crate::tally::{TENTHS_OF_ALL, Tally};
 
 /// What is wrong with a summary file.
 #[derive(Debug, thiserror::Error)]
@@ -202,20 +202,44 @@ fn small(value: &Value, path: &str) -> Result<u32> {
     u32::try_from(whole(value, path)?).map_err(|_| wrong(path, "too large"))
 }
 
+/// An identity in percent with at most one decimal, from 0 to 100, in
+/// tenths of a percent.
+fn tenths(value: &Value, path: &str) -> Result<u32> {
+    let percent = value.as_f64().ok_or_else(|| wrong(path, "not a number"))?;
+    let tenths = (percent * 10.0).round();
+    if (percent * 10.0 - tenths).abs() > 1e-6 || !(0.0..=1000.0).contains(&tenths) {
+        return Err(wrong(
+            path,
+            &format!("{percent} is not a percent with at most one decimal"),
+        ));
+    }
+    // A whole number from 0 to 1000.
+    Ok(tenths as u32)
+}
+
 /// A histogram from `[value, count]` pairs, smallest value first, each count
 /// at least 1.
 fn histogram(value: &Value, path: &str) -> Result<crate::histogram::Histogram> {
+    histogram_of(value, path, small)
+}
+
+/// A histogram from `[value, count]` pairs whose values `of` reads.
+fn histogram_of(
+    value: &Value,
+    path: &str,
+    of: fn(&Value, &str) -> Result<u32>,
+) -> Result<crate::histogram::Histogram> {
     let pairs = list(value, path)?;
     let mut histogram = crate::histogram::Histogram::new();
     let mut last: Option<u32> = None;
     for (index, pair) in pairs.iter().enumerate() {
         let at = format!("{path}[{index}]");
-        let [of, count] = pair
+        let [value, count] = pair
             .as_array()
             .map(Vec::as_slice)
             .and_then(|pair| <&[Value; 2]>::try_from(pair).ok())
             .ok_or_else(|| wrong(&at, "not a pair of numbers"))?;
-        let of = small(of, &at)?;
+        let of = of(value, &at)?;
         let count = whole(count, &at)?;
         if count == 0 {
             return Err(wrong(&at, "a count of 0"));
@@ -264,6 +288,24 @@ fn tally_of(entry: &Value, window: u32, path: &str) -> Result<Tally> {
                 tally.edit_distances.total()
             ),
         ));
+    }
+    // From format 1.5 on. A read without aligned, inserted or deleted bases
+    // has no identity.
+    if entry.get("identity").is_some() {
+        let (identities, at) = field(entry, path, "identity")?;
+        for (tenths, count) in histogram_of(identities, &at, tenths)?.iter() {
+            tally.divergences.add_n(TENTHS_OF_ALL - tenths, count);
+        }
+        if tally.divergences.total() > tally.reads {
+            return Err(wrong(
+                path,
+                &format!(
+                    "{} reads, but identities of {}",
+                    tally.reads,
+                    tally.divergences.total()
+                ),
+            ));
+        }
     }
 
     let (entries, at) = field(entry, path, "counts")?;
@@ -362,6 +404,9 @@ pub struct SummaryFile<'a> {
     references: Option<Vec<String>>,
     regions: Option<(Option<String>, u64, u64)>,
     library: Library,
+    /// Whether the entries have the identities of the reads, from format
+    /// 1.5 on.
+    identities: bool,
     all: Tally,
     groups: Vec<KeptGroup<'a>>,
 }
@@ -545,6 +590,7 @@ impl<'a> SummaryFile<'a> {
             return Err(wrong(&first_at, "not all reads"));
         }
         let all = tally_of(&first, window, &first_at)?;
+        let identities = first.get("identity").is_some();
         if all.reads != used {
             return Err(wrong(
                 &first_at,
@@ -608,6 +654,7 @@ impl<'a> SummaryFile<'a> {
             references,
             regions,
             library,
+            identities,
             all,
             groups,
         })
@@ -634,9 +681,14 @@ impl<'a> SummaryFile<'a> {
     }
 
     /// The [`super::PLOTS`] of all reads, with their names, as
-    /// [`super::ProfileReport::plots`] draws them.
-    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
-        plot_files(&self.all, options)
+    /// [`super::ProfileReport::plots`] draws them; without `identity.svg` if
+    /// the file has no identities, as files older than format 1.5.
+    pub fn plots(&self, options: &PlotOptions) -> Vec<(&'static str, String)> {
+        let mut plots = Vec::from(plot_files(&self.all, options));
+        if !self.identities {
+            plots.retain(|&(name, _)| name != super::PLOTS[3]);
+        }
+        plots
     }
 
     /// `report.html`, as [`super::ProfileReport::html`] writes it. If
@@ -671,6 +723,7 @@ impl<'a> SummaryFile<'a> {
                 .as_ref()
                 .map(|(file, regions, positions)| (file.as_deref(), *regions, *positions)),
             library: self.library,
+            identities: self.identities,
             all: &self.all,
             groups: self
                 .groups

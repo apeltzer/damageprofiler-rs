@@ -1,0 +1,7 @@
+@HD	VN:1.6	SO:unsorted
+@SQ	SN:chrM1	LN:200
+@SQ	SN:chrM2	LN:60
+r_over_r	0	chrM1	96	37	10M	*	0	0	CATACRACCT	*
+y_over_r	0	chrM1	96	37	10M	*	0	0	CATACYACCT	*
+a_over_r	16	chrM1	96	37	10M	*	0	0	CATACAACCT	*
+n_over_n	0	chrM1	119	37	10M	*	0	0	GGNNNNACAT	*

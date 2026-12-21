@@ -54,7 +54,12 @@ fn run(directory: &Path, args: &[&str], stdin: Option<&Path>) -> Output {
 /// The plots and the report in an output folder, by name.
 fn drawn(directory: &Path) -> Vec<(String, Vec<u8>)> {
     let mut files = Vec::new();
-    for name in ["damage.svg", "lengths.svg", "edit_distance.svg"] {
+    for name in [
+        "damage.svg",
+        "lengths.svg",
+        "edit_distance.svg",
+        "identity.svg",
+    ] {
         let path = directory.join("plots").join(name);
         if let Ok(content) = fs::read(&path) {
             files.push((format!("plots/{name}"), content));
@@ -117,13 +122,13 @@ fn drawn_again(
     assert!(again.status.success(), "{name}: {}", stderr(&again));
     assert_eq!(
         stderr(&again),
-        format!("4 files written to {second}\n"),
+        format!("5 files written to {second}\n"),
         "{name}"
     );
 
     let before = drawn(&directory.join(&first));
     let after = drawn(&directory.join(&second));
-    assert_eq!(before.len(), 4, "{name}");
+    assert_eq!(before.len(), 5, "{name}");
     for ((name_before, before), (name_after, after)) in before.iter().zip(&after) {
         assert_eq!(name_before, name_after);
         assert!(before == after, "{name}: {name_before} differs");
@@ -357,9 +362,9 @@ fn other_options_draw_what_profile_would_have_drawn() {
         let files = if options.contains(&"--no-plots") {
             1
         } else if options.contains(&"--no-report") {
-            3
-        } else {
             4
+        } else {
+            5
         };
         assert_eq!(
             stderr(&output),
@@ -508,6 +513,30 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
             "strata[0]: 60 reads, but 59 used".to_owned(),
         ),
         (
+            "identity-decimals",
+            Some(changed(&|summary| {
+                summary["strata"][0]["identity"][0][0] = 94.75.into();
+            })),
+            2,
+            "strata[0].identity[0]: 94.75 is not a percent with at most one decimal".to_owned(),
+        ),
+        (
+            "identity-above-all",
+            Some(changed(&|summary| {
+                summary["strata"][0]["identity"][0][0] = 100.5.into();
+            })),
+            2,
+            "strata[0].identity[0]: 100.5 is not a percent with at most one decimal".to_owned(),
+        ),
+        (
+            "identities",
+            Some(changed(&|summary| {
+                summary["strata"][0]["identity"][0][1] = 100.into();
+            })),
+            2,
+            "strata[0]: 60 reads, but identities of 159".to_owned(),
+        ),
+        (
             "symbol",
             Some(changed(&|summary| {
                 summary["strata"][0]["counts"][0]["read"] = "X".into();
@@ -627,6 +656,40 @@ fn a_file_of_a_later_format_one_is_read() {
     assert!(drawn(&directory.join("later")) == drawn(&directory.join("basic")));
 }
 
+/// A file of format 1.4 has no identities: the report leaves out their plot,
+/// and the other plots are those of a later file.
+#[test]
+fn a_file_of_format_1_4_has_no_identities() {
+    let directory = work("format-1-4");
+    let mut summary = summary_of_basic(&directory);
+    summary["format_version"] = "1.4".into();
+    for entry in summary["strata"].as_array_mut().expect("a list") {
+        let entry = entry.as_object_mut().expect("an entry");
+        for key in ["edit_distance_stats", "identity", "identity_stats"] {
+            entry.remove(key).expect("a key of format 1.5");
+        }
+    }
+    fs::write(
+        directory.join("earlier.json"),
+        serde_json::to_string_pretty(&summary).expect("JSON"),
+    )
+    .expect("file written");
+    let output = run(
+        &directory,
+        &["report", "-i", "earlier.json", "-o", "earlier"],
+        None,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "4 files written to earlier\n");
+    assert!(!directory.join("earlier/plots/identity.svg").exists());
+    let earlier = drawn(&directory.join("earlier"));
+    let later = drawn(&directory.join("basic"));
+    assert!(earlier[..3] == later[..3]);
+    let page = String::from_utf8_lossy(&earlier[3].1).into_owned();
+    assert!(!page.contains("identities-"), "an identity plot");
+    assert!(!page.contains("mean identity"), "a mean identity");
+}
+
 /// A file of format 1.0, which has neither the settings of the filters nor
 /// their reasons, is that of a run with the filters of `profile` unless told
 /// otherwise.
@@ -696,14 +759,14 @@ fn a_file_of_another_version_is_drawn_and_the_report_says_so() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(
         stderr(&output),
-        "4 files written to earlier\n  the summary file was written by damageprofiler-rs \
+        "5 files written to earlier\n  the summary file was written by damageprofiler-rs \
          0.0.1-earlier; the report says so\n"
     );
     let before = drawn(&directory.join("basic"));
     let after = drawn(&directory.join("earlier"));
     // The plots hold no version.
-    assert!(before[..3] == after[..3]);
-    let page = String::from_utf8(after[3].1.clone()).expect("text");
+    assert!(before[..4] == after[..4]);
+    let page = String::from_utf8(after[4].1.clone()).expect("text");
     assert!(page.contains(&format!(
         "Counted by damageprofiler-rs 0.0.1-earlier with <code>profile</code>, drawn by \
          damageprofiler-rs {version} with <code>report</code>."
@@ -713,7 +776,7 @@ fn a_file_of_another_version_is_drawn_and_the_report_says_so() {
     )));
     assert!(page.contains("<p class=\"tool\">damageprofiler-rs 0.0.1-earlier</p>"));
     // Apart from the versions, the page is the one of the run.
-    let original = String::from_utf8(before[3].1.clone()).expect("text");
+    let original = String::from_utf8(before[4].1.clone()).expect("text");
     let lines = |page: &str| -> Vec<String> {
         page.lines()
             .filter(|line| !line.contains("damageprofiler-rs 0") && !line.contains(&version))

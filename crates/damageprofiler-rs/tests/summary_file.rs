@@ -294,7 +294,7 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4"]);
+    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and
@@ -376,6 +376,32 @@ fn column(table: &str, stratum: &str, end: &str, name: &str) -> Vec<Option<f64>>
         .collect()
 }
 
+/// Mean, median, standard deviation with n − 1 in the denominator, smallest
+/// and largest value of `[value, count]` pairs; `None` without values.
+fn statistics(pairs: &Value) -> Option<[f64; 5]> {
+    let mut values = Vec::new();
+    for pair in pairs.as_array().expect("pairs") {
+        let value = pair[0].as_f64().expect("a value");
+        let count = usize::try_from(number(&pair[1])).expect("a count");
+        values.extend(std::iter::repeat_n(value, count));
+    }
+    values.sort_by(f64::total_cmp);
+    let (first, last) = (*values.first()?, *values.last()?);
+    let n = values.len();
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = if n == 1 {
+        0.0
+    } else {
+        values
+            .iter()
+            .map(|value| (value - mean) * (value - mean))
+            .sum::<f64>()
+            / (n - 1) as f64
+    };
+    let median = f64::midpoint(values[(n - 1) / 2], values[n / 2]);
+    Some([mean, median, variance.sqrt(), first, last])
+}
+
 fn number(value: &Value) -> u64 {
     value.as_u64().expect("a count")
 }
@@ -394,6 +420,7 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
             String::from("stratum\tend\tstrand\tposition\treference\tread\tcontext\tcount\n");
         let mut lengths = String::from("stratum\tstrand\tlength\tcount\n");
         let mut distances = String::from("stratum\tedit_distance\tcount\n");
+        let mut identities = String::from("stratum\tidentity\tcount\n");
         let mut composition = String::from("stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n");
         let frequencies = run.text("frequencies.tsv");
         for stratum in document["strata"].as_array().expect("strata") {
@@ -439,6 +466,32 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
             }
             for pair in stratum["edit_distance"].as_array().expect("edit distance") {
                 let _ = writeln!(distances, "{name}\t{}\t{}", pair[0], pair[1]);
+            }
+            for pair in stratum["identity"].as_array().expect("identity") {
+                let percent = pair[0].as_f64().expect("a percent");
+                let _ = writeln!(identities, "{name}\t{percent:.1}\t{}", pair[1]);
+            }
+            // Their statistics, from the same pairs.
+            for (key, pairs) in [
+                ("edit_distance_stats", "edit_distance"),
+                ("identity_stats", "identity"),
+            ] {
+                let what = format!("{}: {name} {key}", run.name);
+                match statistics(&stratum[pairs]) {
+                    None => assert!(stratum[key].is_null(), "{what}"),
+                    Some(expected) => {
+                        for (field, expected) in ["mean", "median", "std_dev", "min", "max"]
+                            .iter()
+                            .zip(expected)
+                        {
+                            let value = stratum[key][field].as_f64().expect("a number");
+                            assert!(
+                                (value - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+                                "{what} {field}: {value} is not {expected}"
+                            );
+                        }
+                    }
+                }
             }
             for end in ["5p", "3p"] {
                 for strand in ["+", "-"] {
@@ -491,6 +544,7 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
         assert_eq!(counts, run.text("counts.tsv"), "{}", run.name);
         assert_eq!(lengths, run.text("lengths.tsv"), "{}", run.name);
         assert_eq!(distances, run.text("edit_distance.tsv"), "{}", run.name);
+        assert_eq!(identities, run.text("identity.tsv"), "{}", run.name);
         assert_eq!(composition, run.text("composition.tsv"), "{}", run.name);
         checked += 1;
     }

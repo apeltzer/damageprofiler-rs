@@ -242,7 +242,7 @@ fn files_and_messages_are_the_same() {
 
     let profile = same_for_all(&directory, "profile", &["-i", "many.sam"], None);
     assert_eq!(profile.code, Some(0), "{}", profile.stderr);
-    assert_eq!(profile.files.len(), 11);
+    assert_eq!(profile.files.len(), 13);
     assert!(
         profile.stderr.contains("of 20000 records counted"),
         "{}",
@@ -256,7 +256,7 @@ fn files_and_messages_are_the_same() {
         None,
     );
     assert_eq!(groups.code, Some(0), "{}", groups.stderr);
-    assert_eq!(groups.files.len(), 11);
+    assert_eq!(groups.files.len(), 13);
     assert!(
         groups.stderr.contains("2 groups by reference"),
         "{}",
@@ -286,7 +286,7 @@ fn files_and_messages_are_the_same() {
         Some(&directory.join("many.sam")),
     );
     assert_eq!(sampled_piped.code, Some(0), "{}", sampled_piped.stderr);
-    for name in ["strata.tsv", "counts.tsv", "lengths.tsv"] {
+    for name in ["strata.tsv", "counts.tsv", "lengths.tsv", "identity.tsv"] {
         assert!(sampled_piped.files[name] == sampled.files[name], "{name}");
     }
 
@@ -302,6 +302,8 @@ fn files_and_messages_are_the_same() {
         "counts.tsv",
         "lengths.tsv",
         "edit_distance.tsv",
+        "identity.tsv",
+        "strata.tsv",
         "composition.tsv",
     ] {
         assert!(piped.files[name] == profile.files[name], "{name}");
@@ -317,7 +319,7 @@ fn files_and_messages_are_the_same() {
         None,
     );
     assert_eq!(tables.code, Some(0), "{}", tables.stderr);
-    assert_eq!(tables.files.len(), 15);
+    assert_eq!(tables.files.len(), 17);
     for (name, content) in &profile.files {
         assert!(tables.files[name] == *content, "{name}");
     }
@@ -541,5 +543,5 @@ fn the_number_of_threads_has_limits() {
         .args(["-@", "256"])
         .assert()
         .success();
-    assert_eq!(tree(&out).len(), 11);
+    assert_eq!(tree(&out).len(), 13);
 }

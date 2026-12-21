@@ -179,12 +179,37 @@ pub struct Tally<C = Counts> {
     pub lengths: [Histogram; 2],
     /// Edit distances.
     pub edit_distances: Histogram,
+    /// Divergences in tenths of a percent, as [`divergence`] gives them.
+    pub divergences: Histogram,
     /// Soft-clipped bases per read.
     pub soft_clipped: Histogram,
     /// The reference bases next to the ends of the molecules.
     pub flanks: Flanks,
     /// Number of reads.
     pub reads: u64,
+}
+
+/// Tenths of a percent in the whole.
+pub const TENTHS_OF_ALL: u32 = 1000;
+
+/// The divergence of a read in tenths of a percent, rounded up: the share of
+/// its alignment columns, the aligned, inserted and deleted bases, that are
+/// part of its edit distance. Clipped bases are not columns. `None` for a
+/// read without columns.
+///
+/// Its identity is the rest, [`TENTHS_OF_ALL`] minus the divergence,
+/// rounded down. For the native view, whose edit distance counts
+/// mismatches, inserted and deleted bases, that is the share of the columns
+/// where the read matches the reference, as BLAST gives identity, and 100 %
+/// only for a read without any difference. The divergence is kept rather
+/// than the identity because the reads that match well, most of them, then
+/// have small values, which a histogram holds in little memory.
+pub fn divergence(summary: &ReadSummary) -> Option<u32> {
+    let columns =
+        u64::from(summary.aligned) + u64::from(summary.inserted) + u64::from(summary.deleted);
+    let matches = columns.checked_sub(u64::from(summary.edit_distance))?;
+    // The identity is at most 1000, as matches do not exceed columns.
+    (columns > 0).then(|| TENTHS_OF_ALL - (matches * u64::from(TENTHS_OF_ALL) / columns) as u32)
 }
 
 /// The positions DamageProfiler 1.1 counts from each end (D-04).
@@ -198,6 +223,7 @@ impl Tally {
             counts: Counts::new(window),
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
+            divergences: Histogram::new(),
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(0),
             reads: 0,
@@ -257,6 +283,7 @@ impl<C> Tally<C> {
     fn bytes_of_histograms(&self) -> usize {
         self.lengths.iter().map(Histogram::bytes).sum::<usize>()
             + self.edit_distances.bytes()
+            + self.divergences.bytes()
             + self.soft_clipped.bytes()
             + self.flanks.bytes()
     }
@@ -271,6 +298,7 @@ impl<C> Tally<C> {
             mine.merge(theirs);
         }
         self.edit_distances.merge(&other.edit_distances);
+        self.divergences.merge(&other.divergences);
         self.soft_clipped.merge(&other.soft_clipped);
         self.flanks.merge(&other.flanks);
         self.reads += other.reads;
@@ -289,6 +317,7 @@ impl Tally<SparseCounts> {
             counts: SparseCounts::new(window),
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
+            divergences: Histogram::new(),
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(0),
             reads: 0,
@@ -352,6 +381,7 @@ impl Tally<SparseCounts> {
             counts,
             lengths: [Histogram::new(), Histogram::new()],
             edit_distances: Histogram::new(),
+            divergences: Histogram::new(),
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(self.flanks.around()),
             reads: 0,
@@ -454,6 +484,9 @@ impl<C: Cells> EventSink for Tally<C> {
     fn read(&mut self, summary: &ReadSummary) {
         self.lengths[summary.strand as usize].add(summary.length);
         self.edit_distances.add(summary.edit_distance);
+        if let Some(divergence) = divergence(summary) {
+            self.divergences.add(divergence);
+        }
         self.soft_clipped.add(summary.soft_clipped);
         self.reads += 1;
     }
@@ -749,5 +782,39 @@ mod tests {
     #[should_panic(expected = "different settings")]
     fn merging_tallies_of_different_settings_is_refused() {
         Tally::new(100, SoftClips::Counted).merge(&Tally::new(100, SoftClips::Excluded));
+    }
+
+    #[test]
+    fn the_identity_is_rounded_down_and_kept_as_the_divergence() {
+        let summary = |aligned: u32, inserted: u32, deleted: u32, edit_distance: u32| ReadSummary {
+            strand: Strand::Forward,
+            length: aligned + inserted,
+            edit_distance,
+            aligned,
+            inserted,
+            deleted,
+            soft_clipped: 5,
+            hard_clipped: 0,
+            reference_span: u64::from(aligned + deleted),
+        };
+        // 39 of 40 columns match: 97.5 % exactly, 2.5 % divergence.
+        assert_eq!(divergence(&summary(40, 0, 0, 1)), Some(25));
+        // 44 of 45: 97.77 %, 97.7 % rounded down, 2.3 % divergence.
+        assert_eq!(divergence(&summary(45, 0, 0, 1)), Some(23));
+        // Inserted and deleted bases are columns, clipped bases are not: 30
+        // aligned with one mismatch, 2 inserted and 1 deleted are 33 columns
+        // of which 29 match, 87.87 %, so 87.8 %.
+        assert_eq!(divergence(&summary(30, 2, 1, 4)), Some(122));
+        assert_eq!(divergence(&summary(30, 0, 0, 0)), Some(0));
+        // Without columns there is no identity, nor with more differences
+        // than columns, which no view reports.
+        assert_eq!(divergence(&summary(0, 0, 0, 0)), None);
+        assert_eq!(divergence(&summary(3, 0, 0, 4)), None);
+
+        let mut tally = Tally::native(5);
+        tally.read(&summary(40, 0, 0, 1));
+        tally.read(&summary(0, 0, 0, 0));
+        assert_eq!((tally.reads, tally.divergences.total()), (2, 1));
+        assert_eq!(tally.divergences.count(25), 1);
     }
 }

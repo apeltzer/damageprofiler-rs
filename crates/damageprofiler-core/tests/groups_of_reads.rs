@@ -477,7 +477,12 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
         let mut with_all = vec!["all"];
         with_all.extend(&in_tables);
 
-        for name in ["counts.tsv", "lengths.tsv", "edit_distance.tsv"] {
+        for name in [
+            "counts.tsv",
+            "lengths.tsv",
+            "edit_distance.tsv",
+            "identity.tsv",
+        ] {
             let (text, plain_text) = (
                 files.file(name).expect("a file"),
                 plain.file(name).expect("a file"),
@@ -525,7 +530,9 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
                 "reference",
                 "reads",
                 "reads_forward",
-                "reads_reverse"
+                "reads_reverse",
+                "mean_edit_distance",
+                "mean_identity"
             ]
         );
         let listed: Vec<&str> = rows.iter().map(|row| row[0]).collect();
@@ -552,6 +559,40 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
             .map(|row| row[3].parse::<u64>().expect("a number"))
             .sum();
         assert_eq!(total, with.tally.reads, "the groups have all reads");
+        // The mean edit distances of the groups, weighed by their reads, are
+        // that of all reads.
+        let weighed = |row: &Vec<&str>| {
+            row[3].parse::<f64>().expect("a number") * row[6].parse::<f64>().expect("a mean")
+        };
+        let groups: f64 = rows[1..].iter().map(weighed).sum();
+        let all = weighed(&rows[0]);
+        assert!((groups - all).abs() <= 1e-9 * all, "{groups} against {all}");
+        // The means of each group in the tables are those of its rows in
+        // edit_distance.tsv and identity.tsv.
+        for (column, name) in [(6, "edit_distance.tsv"), (7, "identity.tsv")] {
+            let text = files.file(name).expect("a file");
+            let mut sums: BTreeMap<&str, (f64, u64)> = BTreeMap::new();
+            for row in table(&text).1 {
+                let count: u64 = row[2].parse().expect("a count");
+                let sum = sums.entry(row[0]).or_default();
+                sum.0 += row[1].parse::<f64>().expect("a value") * count as f64;
+                sum.1 += count;
+            }
+            for row in rows.iter().filter(|row| with_all.contains(&row[0])) {
+                match sums.get(row[0]) {
+                    Some(&(sum, count)) => {
+                        let mean = row[column].parse::<f64>().expect("a mean");
+                        let expected = sum / count as f64;
+                        assert!(
+                            (mean - expected).abs() <= 1e-9 * expected.max(1.0),
+                            "{name}: {} has {mean}, its rows {expected}",
+                            row[0]
+                        );
+                    }
+                    None => assert_eq!(row[column], "NA", "{name}: {row:?}"),
+                }
+            }
+        }
 
         // The summary file names the same groups as the tables.
         let json: serde_json::Value =
