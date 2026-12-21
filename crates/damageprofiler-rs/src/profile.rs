@@ -30,6 +30,7 @@ use damageprofiler_core::filter::{
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
+use damageprofiler_core::pairs::Pairs;
 use damageprofiler_core::pmdtools;
 use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
@@ -78,6 +79,12 @@ pub struct Options {
     /// their damage in the summary file and the report
     #[arg(long, value_name = "UDG", default_value = "none")]
     treatment: Udg,
+
+    /// How the two reads of a pair that were not merged are counted: as the
+    /// two ends of their fragment, with its template length, or each as a
+    /// molecule of its own
+    #[arg(long, value_name = "AS", default_value = "fragments")]
+    pairs: PairsAs,
 
     /// Count the reads per group as well as all together. One or more of
     /// reference, sample, library, read-group, separated by commas
@@ -204,6 +211,17 @@ enum LibraryType {
     Ds,
     /// Single-stranded: damage shows as C>T at both ends
     Ss,
+}
+
+/// How the reads of pairs are counted, as `--pairs` takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum PairsAs {
+    /// The first read is the 5' end of the fragment and the last read its 3'
+    /// end, and the template length of a proper pair its length
+    Fragments,
+    /// Each read is a molecule with two ends and its own length, as
+    /// DamageProfiler counts it
+    Reads,
 }
 
 /// The treatment with UDG, as `--treatment` takes it.
@@ -362,7 +380,11 @@ impl Options {
             (None, Some(_)) => DEFAULT_AROUND,
             (None, None) => 0,
         };
-        Ok(Window::new(self.window, around))
+        let pairs = match self.pairs {
+            PairsAs::Fragments => Pairs::Fragments,
+            PairsAs::Reads => Pairs::Reads,
+        };
+        Ok(Window::new(self.window, around).with_pairs(pairs))
     }
 
     /// Which reads are counted.

@@ -77,9 +77,9 @@ impl Stratum {
     /// Number of reads counted on one strand.
     pub fn reads_on(&self, strand: Strand) -> u64 {
         match self {
-            Self::Small(tally) => tally.lengths(strand).total(),
-            Self::Mid(tally) => tally.lengths(strand).total(),
-            Self::Full(tally) => tally.lengths(strand).total(),
+            Self::Small(tally) => tally.strands[strand as usize],
+            Self::Mid(tally) => tally.strands[strand as usize],
+            Self::Full(tally) => tally.strands[strand as usize],
         }
     }
 
@@ -430,7 +430,7 @@ mod tests {
         }
         sink.read(&ReadSummary {
             strand,
-            length,
+            length: Some(length),
             edit_distance: below(4) as u32,
             aligned: length,
             inserted: 0,

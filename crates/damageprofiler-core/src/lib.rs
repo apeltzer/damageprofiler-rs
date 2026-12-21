@@ -35,6 +35,7 @@ pub mod legacy;
 pub mod library;
 pub mod mapdamage;
 pub mod md;
+pub mod pairs;
 pub mod plot;
 pub mod pmdtools;
 pub mod pool;

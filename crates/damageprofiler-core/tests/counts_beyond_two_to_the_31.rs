@@ -146,6 +146,8 @@ fn the_tables_of_profile() {
         mapdamage: None,
         pmdtools: None,
         genome: None,
+        pairs: single.pairs,
+        mates: single.mates.map(|count| count * FACTOR),
     };
     assert_eq!(many.used(), single.used() * FACTOR);
     assert!(many.used() > 1 << 42);

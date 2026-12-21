@@ -2,7 +2,7 @@
 
 ```sh
 damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--around 10] [--window 25] \
-    [--library ds] [--treatment none] \
+    [--library ds] [--treatment none] [--pairs fragments] \
     [--by reference,library] [--min-reads-per-stratum 1] \
     [--references chrM,chr1 | --references-file names.txt] [--regions targets.bed] [--no-index] \
     [--subsample 0.1] [--seed 0] [--max-reads 1000000] [--threads 1] \
@@ -14,7 +14,7 @@ damageprofiler-rs profile -i sample.bam -o results/ [-r reference.fa] [--around 
 
 writes eight files and `report.html` into the output directory and four plots into `plots/` below it, with `--emit mapdamage-2.2.3` four tables of mapDamage into `compat/mapdamage/`, five with `-r`, and with `--emit pmdtools-0.60` three files of PMDtools into `compat/pmdtools/`. This page says what is in them.
 
-The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. With `-r`, the reference bases of every read come from the FASTA, and the bases next to the reads are counted too ([below](#composition-tsv)). The layout of the tables is meant to stay. `--library` and `--treatment` say which of the counts are the damage of the library ([below](#the-kind-of-library)). The summary file `damageprofiler-rs.json` has format version 1.5, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
+The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which one is decided by content, not by the file name. `-i -` reads standard input. A CRAM file needs `-r` with the FASTA file it was written against ([CRAM input](#cram-input) below). With `-r`, the FASTA is compared with the header of the input first: a sequence of another length, or a FASTA with none of the header's sequences, ends the run. With `-r`, the reference bases of every read come from the FASTA, and the bases next to the reads are counted too ([below](#composition-tsv)). The layout of the tables is meant to stay. `--library` and `--treatment` say which of the counts are the damage of the library ([below](#the-kind-of-library)). The two reads of a pair that were not merged are counted as the two ends of their fragment ([below](#reads-of-pairs)). The summary file `damageprofiler-rs.json` has format version 1.6, which a published JSON Schema describes ([below](#damageprofiler-rsjson)).
 
 ## Which reads are counted
 
@@ -26,6 +26,26 @@ The input is SAM, BAM, CRAM 3.0 or 3.1, or SAM compressed with `bgzip`; which on
 
 Skipped reads are counted in the summary file by reason, and the first ten are named on standard error.
 
+## Reads of pairs
+
+A read of a pair that was not merged is one end of a longer molecule: the first read starts at the fragment's 5' end, and the last read is the other strand read from the fragment's 3' end. Counting each as a molecule of its own, as DamageProfiler does, puts the 3' end of every read at a place that is no end of the molecule, where there is no damage, and counts the 3' damage of the fragment, which shows at the 5' end of the last read as `C>T`, as 5' damage.
+
+`--pairs fragments`, the default, counts them as the ends of their fragment. A read is of a pair when it has the flag `paired` (`0x1`) and one of `first` (`0x40`) and `last` (`0x80`); a read with neither or both is counted as a molecule of its own.
+
+| Read | Counted as |
+| --- | --- |
+| First read | The 5' end of the fragment, on the strand of the read; its 3' end is not counted |
+| Last read | The 3' end of the fragment, on the strand opposite the read's: its bases and the reference's are complemented, its 5' end is counted as the fragment's 3' end, and its 3' end is not counted. With `-r`, the reference bases next to its 5' end are those next to the fragment's 3' end |
+| Molecule length | The absolute template length (`TLEN`) of the first read, if the pair is proper (`0x2`) and it is not 0. The last read gives none, nor does a first read without one: they count in no length, and in everything else |
+
+So a fragment of a proper pair counts as two reads in `strata.tsv`, both on the strand of the fragment, and as one molecule in `lengths.tsv`. Up to the length of each read, its end gives the counts that the whole fragment, read as one molecule, would give. The edit distances and identities are those of each read, of its own alignment.
+
+The length filters `--min-length` and `--max-length` take the length of the fragment for both reads of a pair: they keep or leave out both. A read of a pair whose fragment has no length is left out by them under `length`.
+
+`--pairs reads` counts each read as a molecule of its own, with both ends and its own length, as DamageProfiler 1.1 counts every read and as `profile` did before format 1.6. `legacy`, and the tables of mapDamage and PMDtools of `--emit`, count each read as their tools do, whatever `--pairs` says.
+
+The summary file counts the first and the last reads of pairs that were counted as ends, in `reads.first_mates` and `reads.last_mates`, and the report shows them.
+
 ## Filters
 
 Seven options leave reads out, or single bases. They come after `--references`, `--regions` and `--subsample`: a read that one of those leaves out is not looked at. Every read a filter leaves out is counted in `reads.filtered` of the summary file under the first reason in this table that applies to it, and the counts are also on standard error and in the report.
@@ -36,7 +56,7 @@ Seven options leave reads out, or single bases. They come after `--references`, 
 | `--require-flags FLAGS` | Reads without all of the flags | `without_required_flags` |
 | `--min-mapq Q` | Reads whose mapping quality is below `Q`. A read whose mapping quality is not available, 255, is kept, as by `samtools view -q` | `mapping_quality` |
 | `--only-merged` | Reads that were not merged from a pair: those whose names begin with neither `M_` nor `MT_`, the prefixes that AdapterRemoval 2 gives merged reads and merged reads trimmed afterwards | `not_merged` |
-| `--min-length N`, `--max-length N` | Molecules shorter or longer than `N`, by the length of `lengths.tsv`: clipped bases included | `length` |
+| `--min-length N`, `--max-length N` | Molecules shorter or longer than `N`, by the length of `lengths.tsv`: clipped bases included; for both reads of a pair the length of their fragment, and a read of a pair whose fragment has none ([reads of pairs](#reads-of-pairs)) | `length` |
 | `--min-baseq Q` | Read bases below quality `Q` ([below](#base-qualities)), and reads without base qualities | `no_base_qualities` |
 
 **Flags** are given as samtools takes them: a number, decimal (`3844`) or hexadecimal (`0xf04`), or names separated by commas, those of the summary file or those of samtools, in any case (`secondary,DUP`).
@@ -224,7 +244,7 @@ One row for `all` and one for every group, also for those that `--min-reads-per-
 | `stratum` | The name of the stratum |
 | One column per key: `reference`, `sample`, `library`, `read_group` | The value of the group for that key, written as in the name. `all` in the row of `all` |
 | `reads` | Counted reads |
-| `reads_forward`, `reads_reverse` | Of these, on the forward and on the reverse strand |
+| `reads_forward`, `reads_reverse` | Of these, on the forward and on the reverse strand; a read of a pair on the strand of its fragment |
 | `mean_edit_distance` | The mean of the edit distances of [`edit_distance.tsv`](#edit_distancetsv); `NA` without reads |
 | `mean_identity` | The mean of the identities of [`identity.tsv`](#identitytsv), in percent, so of identities rounded down to tenths; `NA` without a read that has one |
 
@@ -259,7 +279,7 @@ One row per end and position, both strands together.
 
 ### `lengths.tsv`
 
-`strand`, `length`, `count`: the number of reads per strand and molecule length, clipped bases included.
+`strand`, `length`, `count`: the number of molecules per strand and length, clipped bases included: of each read, and of each fragment of a pair, by the template length of its first read ([reads of pairs](#reads-of-pairs)).
 
 ### `edit_distance.tsv`
 
@@ -317,7 +337,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | --- | --- |
 | `tool_name`, `tool_version`, `format_version` | `damageprofiler-rs`, its version, and the version of this layout |
 | `input`, `reference` | The files as they were named on the command line; `reference` is `null` without `-r` |
-| `settings` | `command`, `positions` (`native`), `window`, `around` (the reference bases counted next to each end; 0 without `-r`), `library` (`ds` or `ss`) and `treatment` (`none`, `half` or `full`) ([the kind of library](#the-kind-of-library)), `excluded_flags` and `required_flags` (lists of the names of the [flags](#filters), `unmapped` always among the excluded), `min_mapping_quality` and `min_base_quality` (0 unless given), `only_merged`, `min_length` and `max_length` (`null` unless given), `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
+| `settings` | `command`, `positions` (`native`), `window`, `around` (the reference bases counted next to each end; 0 without `-r`), `library` (`ds` or `ss`) and `treatment` (`none`, `half` or `full`) ([the kind of library](#the-kind-of-library)), `pairs` (`fragments` or `reads`, [reads of pairs](#reads-of-pairs)), `excluded_flags` and `required_flags` (lists of the names of the [flags](#filters), `unmapped` always among the excluded), `min_mapping_quality` and `min_base_quality` (0 unless given), `only_merged`, `min_length` and `max_length` (`null` unless given), `by` (the keys as a list, `read_group` with an underscore; empty without `--by`), `min_reads_per_stratum`, `subsample` (the fraction) and `seed` (both `null` without `--subsample`), `max_reads` (`null` without `--max-reads`), `references` (the names given with `--references` or `--references-file` that the input has, in the order of its header; `null` without them), `regions` (`file`, the number of `regions` after those that overlap or touch were joined, and the `positions` in them; `null` without `--regions`) |
 | `reads.records` | Records of the input: all of them, unless the run stopped at `--max-reads`. With `--references` or `--regions`, the records at the chosen places |
 | `reads.stopped_at_max_reads` | `true` if the run stopped because `--max-reads` reads were counted, `false` otherwise |
 | `reads.not_sampled` | Records outside the share of `--subsample`; 0 without it |
@@ -326,14 +346,15 @@ What was run, what happened to the reads, and for all reads and each group a sum
 | `reads.skipped` | Reads skipped, by reason: `md_unusable`, `past_reference_end`, `unplaced` |
 | `reads.md_replaced_by_reference` | Reads with an unusable `MD` tag whose bases came from the reference |
 | `reads.md_differs_from_reference` | Reads with a usable `MD` tag that gives other reference bases than the FASTA, whose bases came from the FASTA; 0 without `-r` |
+| `reads.first_mates`, `reads.last_mates` | Of the reads used, the first and the last reads of pairs, counted as the 5' and the 3' end of their fragment; 0 with `--pairs reads` |
 | `reference_composition` | `sequences`, the number of reference sequences with a counted read, and how many of their bases are `A`, `C`, `G` and `T`, in either case, and `N`, every other base. `null` without `-r` or with `--around 0` |
 | `strata_counted` | Number of groups that were counted, `all` not among them; 0 without `--by`. It can be larger than the number of entries in `strata`, which leaves out groups below `--min-reads-per-stratum` |
-| `strata[].name`, `reads`, `reads_forward`, `reads_reverse` | `all` first, then every group that is in the tables, with its reads |
+| `strata[].name`, `reads`, `reads_forward`, `reads_reverse` | `all` first, then every group that is in the tables, with its reads, a read of a pair on the strand of its fragment |
 | `strata[].keys` | For a group, its value for each key, written as in the name. `all` has no such entry |
-| `strata[].length` | `mean`, `median`, `std_dev` (with n − 1 in the denominator; 0 for one read), `min`, `max` of the molecule lengths; `null` without reads |
+| `strata[].length` | `mean`, `median`, `std_dev` (with n − 1 in the denominator; 0 for one read), `min`, `max` of the molecule lengths; `null` without a molecule of known length |
 | `strata[].damage` | For `5p` and `3p`, the curves `C>T` and `G>A` of `frequencies.tsv` as arrays, position 1 first; `null` where the table has `NA` |
 | `strata[].deamination` | The damage of the [kind of library](#the-kind-of-library) at each end: for `5p` and `3p`, the `substitution`, `C>T`, or `G>A` at the 3' end of a double-stranded library, and its `frequencies`, position 1 first; `null` where no reference base of it was counted. Without `--treatment` the same numbers as in `damage` |
-| `strata[].lengths` | `lengths.tsv`: for the strands `+` and `-`, `[length, count]` pairs, shortest first |
+| `strata[].lengths` | `lengths.tsv`: for the strands `+` and `-`, `[length, count]` pairs, shortest first. As many as the reads on the strand, unless reads of pairs were counted as ends: then fewer, without the last reads and the first reads whose fragment has no length |
 | `strata[].edit_distance` | `edit_distance.tsv`: `[edit distance, count]` pairs, smallest first |
 | `strata[].edit_distance_stats` | `mean`, `median`, `std_dev`, `min` and `max` of the edit distances, as for `length`; `null` without reads |
 | `strata[].identity` | `identity.tsv`: `[identity, count]` pairs, the identity in percent with one decimal, smallest first |
@@ -344,7 +365,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 
 The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
 
-**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.5.schema.json`](../schema/damageprofiler-rs-1.5.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.5.schema.json. The schema refuses every key that it does not describe.
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.6.schema.json`](../schema/damageprofiler-rs-1.6.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.6.schema.json. The schema refuses every key that it does not describe.
 
 **Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.4 does not fit the schema of 1.3, which refuses its new key.
 
@@ -356,6 +377,7 @@ The other frequencies of `frequencies.tsv` follow from `counts`: the count of a 
 | 1.3 | The kind of library: `settings.library`, `settings.treatment` and `strata[].deamination`. `report` reads 1.0 to 1.3, and draws a file before 1.3 as that of a double-stranded library without UDG, which it was counted as |
 | 1.4 | `reads.md_differs_from_reference`, with the reference bases of every read from the FASTA when `-r` is given. `report` reads 1.0 to 1.4 |
 | 1.5 | The identities of the reads: `strata[].identity`, and the statistics `strata[].edit_distance_stats` and `strata[].identity_stats`. `report` reads 1.0 to 1.5, and draws no identity plot for a file before 1.5 |
+| 1.6 | How the reads of pairs were counted: `settings.pairs`, `reads.first_mates` and `reads.last_mates`. A run with reads of pairs counts other lengths, strands and damage than before unless `--pairs reads` is given. `report` reads 1.0 to 1.6, and draws a file before 1.6 as that of a run that counted each read as a molecule of its own, which it was |
 
 **Layout.** One key on a line; arrays of numbers on one line, and an entry of `counts` on one line. The white space carries no meaning.
 
@@ -388,7 +410,7 @@ From top to bottom:
 
 - **All reads**: the number of reads used, of how many records; the damage of the [kind of library](#the-kind-of-library) at the first base of each end, with three decimals and named: unless told otherwise the `C>T` frequency at the first base of the 5' end and the `G>A` frequency at the last base of the 3' end, and after full UDG treatment `C>T in CpG`; the median read length, and the mean; the mean edit distance, with two decimals, and the mean identity. Then the four plots of `plots/`, drawn by the same code with the same options, and, folded away, a table of the `C>T` and `G>A` frequencies at the positions of the damage plot, from both ends, with four decimals, and with `--treatment` the damage of the library at those positions too.
 - **Groups**, with `--by` only: a table of the groups in `strata.tsv` that have at least `--min-reads-per-stratum` reads, in the order of the tables, with their reads, their share of the reads used, the two frequencies, the mean and median length, the mean edit distance and the mean identity. A click on a column heading sorts by it; a field above the table keeps the rows whose name contains the text, in any case. A click on a group shows its numbers and plots at the top of the page in place of those of all reads, titled with `--title` and the group's name, and puts `#view-N` into the address, so that a link can point to a group; `#view-0` and the row `all` go back to all reads.
-- **The records of the input**: how many were read, left out for each reason that the filters of the run check, skipped for each reason, and used, as in the summary file; then the settings of the run, the filters and the kind of library among them where they are not the default.
+- **The records of the input**: how many were read, left out for each reason that the filters of the run check, skipped for each reason, and used, as in the summary file, and of those the first and the last reads of pairs counted as ends of their fragments, if there were any; then the settings of the run, the filters and the kind of library among them where they are not the default.
 
 | Groups | In the report |
 | --- | --- |
@@ -409,7 +431,7 @@ damageprofiler-rs report -i results/damageprofiler-rs.json -o results/ \
 
 draws the plots and `report.html` again from the summary file, without the input. With the options of the run, the files are those that `profile` wrote, byte for byte; with others, those that `profile` would have written with them, for example with the same `--ymax` for several samples after the fact. `-i -` reads the summary file from standard input. The title is the file name of the run's input unless given, and `--plot-positions` can be at most the window of the run.
 
-The counters are rebuilt from `counts`, `lengths`, `edit_distance` and `identity` of each entry; the curves and the statistics, which follow from them, are not read. A file of format 1.x is read, and keys that the plots and the report do not need are passed over, those that 1.2 added among them. The kind of library comes from the settings of 1.3; a name there that this version does not know is an error. A file before 1.5 has no identities: its plots and report are drawn without the identity plot and the mean identity, and `report` writes three plots. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, a number of reads that the lengths or the edit distances do not add up to, more identities than reads, and an identity that is not a percent with at most one decimal. Nothing is written then.
+The counters are rebuilt from `counts`, `lengths`, `edit_distance` and `identity` of each entry; the curves and the statistics, which follow from them, are not read. A file of format 1.x is read, and keys that the plots and the report do not need are passed over, those that 1.2 added among them. The kind of library comes from the settings of 1.3; a name there that this version does not know is an error. A file before 1.5 has no identities: its plots and report are drawn without the identity plot and the mean identity, and `report` writes three plots. A file of 1.0 has no settings of the filters but `excluded_flags`, and is drawn as the run with the default filters that it was. Another format is exit code 3. A file that is not JSON, not a summary file of `profile`, or that has a value that does not fit is exit code 2, and the message names where the value is, such as `strata[0].counts[3].counts: 24 counts, for a window of 25`. Values that do not fit include a list of counts that is not as long as the window, two entries for the same kind of count, a context that does not go with its reference base, a number of reads that the reads of the two strands or the edit distances do not add up to, more lengths on a strand than reads, or fewer when no reads of pairs were counted as ends, more identities than reads, more reads of pairs than reads used, and an identity that is not a percent with at most one decimal. Nothing is written then.
 
 A summary file written by another version of this program is drawn; the footer of the page names both versions, and `report` says so on standard error. The groups stay text until they are drawn, so a file takes about its own size in memory: 43 MB for a file of 30 MB with 5,000 groups.
 

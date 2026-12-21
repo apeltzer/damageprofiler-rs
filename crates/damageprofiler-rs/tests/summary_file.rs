@@ -184,8 +184,8 @@ fn runs(test: &str) -> Vec<Run> {
         args.extend(more.iter().map(|&arg| arg.to_owned()));
         planned.push(args);
     }
-    // Other numbers of reference bases next to the reads, per group too, and
-    // other kinds of library.
+    // Other numbers of reference bases next to the reads, per group too,
+    // other kinds of library, and the reads of pairs.
     for (input, reference, more) in [
         (
             "two_refs.sam",
@@ -208,6 +208,13 @@ fn runs(test: &str) -> Vec<Run> {
             "library.sam",
             "library.fa",
             &["--treatment", "full", "--by", "reference", "--around", "0"][..],
+        ),
+        // The reads of pairs, each as a molecule, and as fragments by group.
+        ("library_pairs.sam", "library.fa", &["--pairs", "reads"][..]),
+        (
+            "library_pairs.sam",
+            "library.fa",
+            &["--by", "reference", "--window", "35"][..],
         ),
     ] {
         let mut args = vec![
@@ -294,7 +301,7 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]);
+    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]);
 }
 
 /// The schema of a version has that version in its name, its identifier and
@@ -533,13 +540,29 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
                     );
                 }
             }
-            // The reads of a stratum are the reads of its length histograms.
-            let total: u64 = ["+", "-"]
-                .iter()
-                .flat_map(|strand| stratum["lengths"][*strand].as_array().expect("lengths"))
-                .map(|pair| number(&pair[1]))
-                .sum();
-            assert_eq!(total, number(&stratum["reads"]), "{}: {name}", run.name);
+            // The reads of a stratum are those on its two strands, and the
+            // molecules of its length histograms are as many, unless reads of
+            // pairs were counted as the ends of their fragments: a last read
+            // gives no length, and a first read only that of a proper pair.
+            let mates = number(&document["reads"]["first_mates"])
+                + number(&document["reads"]["last_mates"]);
+            let mut reads = 0;
+            for (strand, key) in [("+", "reads_forward"), ("-", "reads_reverse")] {
+                let molecules: u64 = stratum["lengths"][strand]
+                    .as_array()
+                    .expect("lengths")
+                    .iter()
+                    .map(|pair| number(&pair[1]))
+                    .sum();
+                let on_strand = number(&stratum[key]);
+                if mates == 0 {
+                    assert_eq!(molecules, on_strand, "{}: {name} {strand}", run.name);
+                } else {
+                    assert!(molecules <= on_strand, "{}: {name} {strand}", run.name);
+                }
+                reads += on_strand;
+            }
+            assert_eq!(reads, number(&stratum["reads"]), "{}: {name}", run.name);
         }
         assert_eq!(counts, run.text("counts.tsv"), "{}", run.name);
         assert_eq!(lengths, run.text("lengths.tsv"), "{}", run.name);

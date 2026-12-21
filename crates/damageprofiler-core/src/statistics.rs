@@ -154,7 +154,9 @@ impl EventSink for FirstSeen {
     fn column(&mut self, _column: &Column) {}
 
     fn read(&mut self, summary: &ReadSummary) {
-        self.add(summary.strand, summary.length);
+        if let Some(length) = summary.length {
+            self.add(summary.strand, length);
+        }
     }
 
     /// No column is looked at.

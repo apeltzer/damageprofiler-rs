@@ -19,6 +19,7 @@ use crate::counts::{End, Symbol};
 use crate::filter::{FLAGS, REASONS, ReadFilter, Reason};
 use crate::grouping::{ALL, By, Key};
 use crate::library::{Library, Strandedness, Treatment};
+use crate::pairs::Pairs;
 use crate::record::Strand;
 use crate::sampling::Subsample;
 use crate::tally::{TENTHS_OF_ALL, Tally};
@@ -262,7 +263,7 @@ fn symbol(text: &str, path: &str) -> Result<Symbol> {
 }
 
 /// The counters of one entry of `strata`, which counted `window` positions.
-fn tally_of(entry: &Value, window: u32, path: &str) -> Result<Tally> {
+fn tally_of(entry: &Value, window: u32, every_length: bool, path: &str) -> Result<Tally> {
     let mut tally = Tally::native(window);
     tally.reads = number(entry, path, "reads")?;
     let (lengths, at) = field(entry, path, "lengths")?;
@@ -272,12 +273,35 @@ fn tally_of(entry: &Value, window: u32, path: &str) -> Result<Tally> {
     }
     let (distances, at) = field(entry, path, "edit_distance")?;
     tally.edit_distances = histogram(distances, &at)?;
-    let lengths = tally.lengths(Strand::Forward).total() + tally.lengths(Strand::Reverse).total();
-    if lengths != tally.reads {
+    // The reads on each strand, and of those the molecules whose length is
+    // known: every read if `every_length`, as before format 1.6 and in any
+    // run without reads of pairs counted as the ends of their fragments;
+    // otherwise not those of the last reads and of first reads without one.
+    tally.strands = [
+        number(entry, path, "reads_forward")?,
+        number(entry, path, "reads_reverse")?,
+    ];
+    let [forward, reverse] = tally.strands;
+    if forward.checked_add(reverse) != Some(tally.reads) {
         return Err(wrong(
             path,
-            &format!("{} reads, but lengths of {lengths}", tally.reads),
+            &format!(
+                "{} reads, but {forward} on the forward and {reverse} on the reverse strand",
+                tally.reads
+            ),
         ));
+    }
+    for (strand, name) in [(Strand::Forward, "forward"), (Strand::Reverse, "reverse")] {
+        let (reads, lengths) = (
+            tally.strands[strand as usize],
+            tally.lengths(strand).total(),
+        );
+        if lengths > reads || (every_length && lengths != reads) {
+            return Err(wrong(
+                path,
+                &format!("{reads} reads on the {name} strand, but lengths of {lengths}"),
+            ));
+        }
     }
     if tally.edit_distances.total() != tally.reads {
         return Err(wrong(
@@ -404,6 +428,12 @@ pub struct SummaryFile<'a> {
     references: Option<Vec<String>>,
     regions: Option<(Option<String>, u64, u64)>,
     library: Library,
+    /// How the reads of pairs were counted; [`Pairs::Reads`] before format
+    /// 1.6.
+    pairs: Pairs,
+    /// The first and the last reads of pairs counted as one end of their
+    /// fragment.
+    mates: [u64; 2],
     /// Whether the entries have the identities of the reads, from format
     /// 1.5 on.
     identities: bool,
@@ -542,6 +572,18 @@ impl<'a> SummaryFile<'a> {
         };
 
         let library = library(settings, settings_at)?;
+        // From format 1.6 on; before, each read was a molecule of its own.
+        let pairs = if settings.get("pairs").is_some() {
+            let name = string(settings, settings_at, "pairs")?;
+            Pairs::from_name(name).ok_or_else(|| {
+                wrong(
+                    &format!("{settings_at}.pairs"),
+                    &format!("{name:?} is not a way to count pairs"),
+                )
+            })?
+        } else {
+            Pairs::Reads
+        };
 
         let (reads, reads_at) = field(&document, root, "reads")?;
         let reads_at = reads_at.as_str();
@@ -573,6 +615,30 @@ impl<'a> SummaryFile<'a> {
         } else {
             0
         };
+        let mut mates = [0; 2];
+        for (count, name) in mates.iter_mut().zip(["first_mates", "last_mates"]) {
+            if reads.get(name).is_some() {
+                *count = number(reads, reads_at, name)?;
+            }
+        }
+        if pairs == Pairs::Reads && mates != [0, 0] {
+            return Err(wrong(
+                reads_at,
+                &format!(
+                    "{} reads of pairs counted as ends of fragments, but pairs counted as reads",
+                    mates[0] + mates[1]
+                ),
+            ));
+        }
+        if mates[0].saturating_add(mates[1]) > used {
+            return Err(wrong(
+                reads_at,
+                &format!(
+                    "{} first and {} last reads of pairs, but {used} used",
+                    mates[0], mates[1]
+                ),
+            ));
+        }
         let strata_counted = number(&document, root, "strata_counted")?;
 
         let strata_at = "strata";
@@ -589,7 +655,8 @@ impl<'a> SummaryFile<'a> {
         if string(&first, &first_at, "name")? != ALL || first.get("keys").is_some() {
             return Err(wrong(&first_at, "not all reads"));
         }
-        let all = tally_of(&first, window, &first_at)?;
+        let every_length = mates == [0, 0];
+        let all = tally_of(&first, window, every_length, &first_at)?;
         let identities = first.get("identity").is_some();
         if all.reads != used {
             return Err(wrong(
@@ -619,7 +686,7 @@ impl<'a> SummaryFile<'a> {
                 .map(|key| string(named, &keys_at, key.column()).map(str::to_owned))
                 .collect::<Result<Vec<_>>>()?;
             // Checked now, built again when it is drawn.
-            let reads = tally_of(entry, window, &at)?.reads;
+            let reads = tally_of(entry, window, every_length, &at)?.reads;
             groups.push(KeptGroup {
                 name,
                 values,
@@ -654,6 +721,8 @@ impl<'a> SummaryFile<'a> {
             references,
             regions,
             library,
+            pairs,
+            mates,
             identities,
             all,
             groups,
@@ -723,6 +792,8 @@ impl<'a> SummaryFile<'a> {
                 .as_ref()
                 .map(|(file, regions, positions)| (file.as_deref(), *regions, *positions)),
             library: self.library,
+            pairs: self.pairs,
+            mates: self.mates,
             identities: self.identities,
             all: &self.all,
             groups: self
@@ -738,7 +809,10 @@ impl<'a> SummaryFile<'a> {
         page.html(options, |index| {
             let entry =
                 parsed(self.groups[index].entry, "").expect("checked when the file was read");
-            Cow::Owned(tally_of(&entry, self.window, "").expect("checked when the file was read"))
+            Cow::Owned(
+                tally_of(&entry, self.window, self.mates == [0, 0], "")
+                    .expect("checked when the file was read"),
+            )
         })
     }
 }

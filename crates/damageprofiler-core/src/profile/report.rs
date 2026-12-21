@@ -20,6 +20,7 @@ use super::{
 use crate::counts::{End, Symbol};
 use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
 use crate::library::{Library, Strandedness, Treatment};
+use crate::pairs::Pairs;
 use crate::plot::{escape, grouped, percent};
 use crate::sampling::Subsample;
 use crate::statistics::Summary;
@@ -208,6 +209,11 @@ pub(crate) struct Page<'a> {
     pub(crate) regions: Option<(Option<&'a str>, u64, u64)>,
     /// The kind of library, which says which counts show its damage.
     pub(crate) library: Library,
+    /// How the reads of pairs were counted.
+    pub(crate) pairs: Pairs,
+    /// The first and the last reads of pairs counted as one end of their
+    /// fragment.
+    pub(crate) mates: [u64; 2],
     /// Whether the identities of the reads were counted; a summary file
     /// older than format 1.5 does not have them.
     pub(crate) identities: bool,
@@ -257,6 +263,8 @@ impl ProfileReport<'_> {
                 Some((chosen.regions, regions, positions))
             }),
             library: self.library,
+            pairs: profile.pairs,
+            mates: profile.mates,
             identities: true,
             all: &profile.tally,
             groups: written
@@ -629,6 +637,18 @@ impl Page<'_> {
                 &grouped(self.md_differs),
             );
         }
+        if self.mates != [0, 0] {
+            line(
+                out,
+                "Of those, first reads of pairs, counted as the 5′ end of their fragment",
+                &grouped(self.mates[0]),
+            );
+            line(
+                out,
+                "Of those, last reads of pairs, counted as the 3′ end of their fragment",
+                &grouped(self.mates[1]),
+            );
+        }
         out.push_str("</tbody>\n</table>\n<h3>Settings</h3>\n<table class=\"run\">\n<tbody>\n");
         line(
             out,
@@ -659,6 +679,13 @@ impl Page<'_> {
                 "Treated with UDG",
                 "full: damage counted in CpG context only",
             ),
+        }
+        if self.pairs == Pairs::Reads {
+            line(
+                out,
+                "Reads of pairs",
+                "each counted as a molecule of its own, with both ends and its own length",
+            );
         }
         line(out, "Reads grouped by", &by);
         if !self.by.is_empty() {

@@ -35,7 +35,7 @@ pub struct NativeView;
 
 /// Complement of an uppercase base or IUPAC code; anything else is left alone.
 #[inline]
-const fn complement(base: u8) -> u8 {
+pub(crate) const fn complement(base: u8) -> u8 {
     match base {
         b'A' => b'T',
         b'C' => b'G',
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(kinds[0], ColumnKind::SoftClip);
         assert_eq!(kinds[2], ColumnKind::Aligned);
         let summary = sink.reads[0];
-        assert_eq!((summary.length, summary.edit_distance), (9, 0));
+        assert_eq!((summary.length, summary.edit_distance), (Some(9), 0));
         assert_eq!((summary.soft_clipped, summary.hard_clipped), (3, 3));
     }
 

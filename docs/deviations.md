@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), and D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), and D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -36,6 +36,7 @@ These are corrected by `legacy --compat fixed` and do not exist in `profile`.
 | D-09 | `DNA_comp_genome.txt` is computed from the reference bases under the reads, not from the genome. | Not written. With `-r`, the summary file has the bases of the reference sequences that the reads are on, each counted once, as `reference_composition`, and `composition.tsv` the reference bases next to the reads (M4-03). | `basic` |
 | D-10 | `-sslib` changes the plots only; no number depends on it. | No such option yet. Library type will change the counting (M4). | `sslib`: every text file equals that of `basic` |
 | D-04 | `-l` is reset to 100 after the first read: counts are always kept for 100 positions, and `-l 50` and `-l 200` both end with exit code 1 and incomplete output. | `--window` sets the number of positions. `legacy` accepts `-l 100` only, and `-t` from 1 to 100. | `length-50`, `length-200`, `threshold-above-length` |
+| D-34 | Each read of a pair that was not merged is counted as a molecule of its own, with both ends and its own length. Where the fragment is longer than the read, the read's 3' end is inside the molecule, and the `G>A` of the fragment's 3' end is counted at the 5' end of the last read, as `C>T`. | The first read of a pair gives the 5' end of its fragment, and the last read, complemented, the 3' end, on the fragment's strand; the other end of each read is not counted. The length is the template length of a proper pair, counted once. `--pairs reads` counts as DamageProfiler. | `flags`: a proper pair with template length 0, two lengths in the Java tool's table and none in `lengths.tsv` |
 
 ## Reference bases
 

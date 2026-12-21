@@ -148,7 +148,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
     let few = grouped_reads(&directory, 6, "rg0000");
     let many = grouped_reads(&directory, 105, "rg0000");
     let named = grouped_reads(&directory, 3, "a<b>&\"c'd");
-    let cases: [(&str, Vec<String>, &[&str]); 17] = [
+    let cases: [(&str, Vec<String>, &[&str]); 19] = [
         ("basic", vec!["-i".into(), fixture("basic.sam")], &[]),
         ("flags", vec!["-i".into(), fixture("flags.sam")], &[]),
         (
@@ -318,6 +318,21 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
                 .to_vec(),
             &[],
         ),
+        // The reads of pairs, as ends of their fragments and as molecules.
+        (
+            "pairs",
+            ["-i", &fixture("library_pairs.sam")]
+                .map(String::from)
+                .to_vec(),
+            &[],
+        ),
+        (
+            "pairs-as-reads",
+            ["-i", &fixture("library_pairs.sam"), "--pairs", "reads"]
+                .map(String::from)
+                .to_vec(),
+            &[],
+        ),
     ];
     for (name, args, options) in &cases {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -476,7 +491,33 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
                 summary["strata"][0]["reads"] = (reads + 1).into();
             })),
             2,
-            "strata[0]: 61 reads, but lengths of 60".to_owned(),
+            "strata[0]: 61 reads, but 31 on the forward and 29 on the reverse strand".to_owned(),
+        ),
+        (
+            "lengths",
+            Some(changed(&|summary| {
+                let count = summary["strata"][0]["lengths"]["+"][0][1]
+                    .as_u64()
+                    .expect("a count");
+                summary["strata"][0]["lengths"]["+"][0][1] = (count + 1).into();
+            })),
+            2,
+            "strata[0]: 31 reads on the forward strand, but lengths of 32".to_owned(),
+        ),
+        (
+            "fewer-lengths",
+            Some(changed(&|summary| {
+                let lengths = summary["strata"][0]["lengths"]["+"]
+                    .as_array_mut()
+                    .expect("a list");
+                let pair = lengths
+                    .iter_mut()
+                    .find(|pair| pair[1].as_u64() > Some(1))
+                    .expect("a length of two reads");
+                pair[1] = (pair[1].as_u64().expect("a count") - 1).into();
+            })),
+            2,
+            "strata[0]: 31 reads on the forward strand, but lengths of 30".to_owned(),
         ),
         (
             "twice",
@@ -497,6 +538,33 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
             })),
             2,
             "settings.treatment: \"partial\" is not a treatment".to_owned(),
+        ),
+        (
+            "pairs",
+            Some(changed(&|summary| {
+                summary["settings"]["pairs"] = "mates".into()
+            })),
+            2,
+            "settings.pairs: \"mates\" is not a way to count pairs".to_owned(),
+        ),
+        (
+            "mates-as-reads",
+            Some(changed(&|summary| {
+                summary["settings"]["pairs"] = "reads".into();
+                summary["reads"]["first_mates"] = 2.into();
+            })),
+            2,
+            "reads: 2 reads of pairs counted as ends of fragments, but pairs counted as reads"
+                .to_owned(),
+        ),
+        (
+            "mates",
+            Some(changed(&|summary| {
+                summary["reads"]["first_mates"] = 30.into();
+                summary["reads"]["last_mates"] = 31.into();
+            })),
+            2,
+            "reads: 30 first and 31 last reads of pairs, but 60 used".to_owned(),
         ),
         (
             "context",
@@ -688,6 +756,46 @@ fn a_file_of_format_1_4_has_no_identities() {
     let page = String::from_utf8_lossy(&earlier[3].1).into_owned();
     assert!(!page.contains("identities-"), "an identity plot");
     assert!(!page.contains("mean identity"), "a mean identity");
+}
+
+/// A file older than format 1.6 does not say how the reads of pairs were
+/// counted: each was a molecule of its own, and the report says so.
+#[test]
+fn a_file_of_format_1_5_counted_each_read_of_a_pair_as_a_molecule() {
+    let directory = work("format-1-5");
+    let mut summary = summary_of_basic(&directory);
+    summary["format_version"] = "1.5".into();
+    summary["settings"]
+        .as_object_mut()
+        .expect("settings")
+        .remove("pairs")
+        .expect("a key of format 1.6");
+    let reads = summary["reads"].as_object_mut().expect("reads");
+    for key in ["first_mates", "last_mates"] {
+        reads.remove(key).expect("a key of format 1.6");
+    }
+    fs::write(
+        directory.join("earlier.json"),
+        serde_json::to_string_pretty(&summary).expect("JSON"),
+    )
+    .expect("file written");
+    let output = run(
+        &directory,
+        &["report", "-i", "earlier.json", "-o", "earlier"],
+        None,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let earlier = drawn(&directory.join("earlier"));
+    let later = drawn(&directory.join("basic"));
+    assert!(earlier[..4] == later[..4]);
+    let page = String::from_utf8_lossy(&earlier[4].1).into_owned();
+    let line = "<tr><th scope=\"row\">Reads of pairs</th><td>each counted as a molecule of its \
+                own, with both ends and its own length</td></tr>\n";
+    assert!(page.contains(line), "no line of the pairs");
+    assert_eq!(
+        page.replacen(line, "", 1),
+        String::from_utf8_lossy(&later[4].1)
+    );
 }
 
 /// A file of format 1.0, which has neither the settings of the filters nor

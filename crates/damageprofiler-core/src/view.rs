@@ -29,6 +29,7 @@ mod plain;
 
 pub use dp11::Dp11View;
 pub use mapdamage::MapDamageView;
+pub(crate) use native::complement;
 pub use native::{NativeView, flanks};
 
 /// Stands for "no base on this side" in a [`Column`]: the reference byte of an
@@ -95,8 +96,9 @@ pub struct Column {
 pub struct ReadSummary {
     /// Strand of the read.
     pub strand: Strand,
-    /// Length of the read or molecule as the view defines it.
-    pub length: u32,
+    /// Length of the read or molecule as the view defines it; `None` where
+    /// it is not known, for a read of a pair whose fragment has no length.
+    pub length: Option<u32>,
     /// Edit distance to the reference as the view defines it.
     pub edit_distance: u32,
     /// Read bases aligned to a reference base (`M`, `=`, `X`).
@@ -383,7 +385,7 @@ impl Shape {
     fn summary(&self, strand: Strand, length: u32, edit_distance: u32) -> ReadSummary {
         ReadSummary {
             strand,
-            length,
+            length: Some(length),
             edit_distance,
             aligned: self.aligned as u32,
             inserted: self.inserted as u32,

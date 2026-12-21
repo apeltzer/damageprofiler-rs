@@ -187,6 +187,11 @@ pub struct Tally<C = Counts> {
     pub flanks: Flanks,
     /// Number of reads.
     pub reads: u64,
+    /// Number of reads on the forward and on the reverse strand. A read of a
+    /// pair is counted on the strand of its fragment, and a read without a
+    /// length is not in `lengths`, so these are the reads, where the
+    /// histograms of the lengths are the molecules whose length is known.
+    pub strands: [u64; 2],
 }
 
 /// Tenths of a percent in the whole.
@@ -227,6 +232,7 @@ impl Tally {
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(0),
             reads: 0,
+            strands: [0, 0],
         }
     }
 
@@ -302,6 +308,9 @@ impl<C> Tally<C> {
         self.soft_clipped.merge(&other.soft_clipped);
         self.flanks.merge(&other.flanks);
         self.reads += other.reads;
+        for (mine, theirs) in self.strands.iter_mut().zip(other.strands) {
+            *mine += theirs;
+        }
     }
 }
 
@@ -321,6 +330,7 @@ impl Tally<SparseCounts> {
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(0),
             reads: 0,
+            strands: [0, 0],
         }
     }
 
@@ -385,6 +395,7 @@ impl Tally<SparseCounts> {
             soft_clipped: Histogram::new(),
             flanks: Flanks::new(self.flanks.around()),
             reads: 0,
+            strands: [0, 0],
         };
         mid.merge_histograms(self);
         Some(mid)
@@ -482,7 +493,10 @@ impl<C: Cells> EventSink for Tally<C> {
     }
 
     fn read(&mut self, summary: &ReadSummary) {
-        self.lengths[summary.strand as usize].add(summary.length);
+        if let Some(length) = summary.length {
+            self.lengths[summary.strand as usize].add(length);
+        }
+        self.strands[summary.strand as usize] += 1;
         self.edit_distances.add(summary.edit_distance);
         if let Some(divergence) = divergence(summary) {
             self.divergences.add(divergence);
@@ -788,7 +802,7 @@ mod tests {
     fn the_identity_is_rounded_down_and_kept_as_the_divergence() {
         let summary = |aligned: u32, inserted: u32, deleted: u32, edit_distance: u32| ReadSummary {
             strand: Strand::Forward,
-            length: aligned + inserted,
+            length: Some(aligned + inserted),
             edit_distance,
             aligned,
             inserted,
