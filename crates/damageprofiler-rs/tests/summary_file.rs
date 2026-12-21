@@ -184,8 +184,8 @@ fn runs(test: &str) -> Vec<Run> {
         args.extend(more.iter().map(|&arg| arg.to_owned()));
         planned.push(args);
     }
-    // Other numbers of reference bases next to the reads, per group too, and
-    // other kinds of library.
+    // Other numbers of reference bases next to the reads, per group too,
+    // other kinds of library, and the reads of pairs.
     for (input, reference, more) in [
         (
             "two_refs.sam",
@@ -208,6 +208,26 @@ fn runs(test: &str) -> Vec<Run> {
             "library.sam",
             "library.fa",
             &["--treatment", "full", "--by", "reference", "--around", "0"][..],
+        ),
+        // Groups whose damage shows another kind of library.
+        (
+            "kinds/mixed.bam",
+            "library.fa",
+            &[
+                "--by",
+                "read-group",
+                "--library",
+                "ss",
+                "--treatment",
+                "half",
+            ][..],
+        ),
+        // The reads of pairs, each as a molecule, and as fragments by group.
+        ("library_pairs.sam", "library.fa", &["--pairs", "reads"][..]),
+        (
+            "library_pairs.sam",
+            "library.fa",
+            &["--by", "reference", "--window", "35"][..],
         ),
     ] {
         let mut args = vec![
@@ -235,6 +255,24 @@ fn runs(test: &str) -> Vec<Run> {
             "reference".to_owned(),
         ]);
     }
+    // Reference positions taken as N, with the tags and with a reference.
+    let mask = path_text(&fixtures.join("mask/library_mask.bed"));
+    planned.push(vec![
+        "-i".to_owned(),
+        path_text(&fixtures.join("library_pairs.sam")),
+        "--mask-bed".to_owned(),
+        mask.clone(),
+    ]);
+    planned.push(vec![
+        "-i".to_owned(),
+        path_text(&fixtures.join("library.sam")),
+        "-r".to_owned(),
+        path_text(&fixtures.join("library.fa")),
+        "--mask-bed".to_owned(),
+        mask,
+        "--by".to_owned(),
+        "reference".to_owned(),
+    ]);
     planned.push(vec![
         "-i".to_owned(),
         reads,
@@ -294,7 +332,12 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4"]);
+    assert_eq!(
+        versions,
+        [
+            "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"
+        ]
+    );
 }
 
 /// The schema of a version has that version in its name, its identifier and
@@ -376,8 +419,110 @@ fn column(table: &str, stratum: &str, end: &str, name: &str) -> Vec<Option<f64>>
         .collect()
 }
 
+/// Mean, median, standard deviation with n − 1 in the denominator, smallest
+/// and largest value of `[value, count]` pairs; `None` without values.
+fn statistics(pairs: &Value) -> Option<[f64; 5]> {
+    let mut values = Vec::new();
+    for pair in pairs.as_array().expect("pairs") {
+        let value = pair[0].as_f64().expect("a value");
+        let count = usize::try_from(number(&pair[1])).expect("a count");
+        values.extend(std::iter::repeat_n(value, count));
+    }
+    values.sort_by(f64::total_cmp);
+    let (first, last) = (*values.first()?, *values.last()?);
+    let n = values.len();
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = if n == 1 {
+        0.0
+    } else {
+        values
+            .iter()
+            .map(|value| (value - mean) * (value - mean))
+            .sum::<f64>()
+            / (n - 1) as f64
+    };
+    let median = f64::midpoint(values[(n - 1) / 2], values[n / 2]);
+    Some([mean, median, variance.sqrt(), first, last])
+}
+
 fn number(value: &Value) -> u64 {
     value.as_u64().expect("a count")
+}
+
+/// The sites of `strata[].pattern` are sums of the entries of
+/// `strata[].counts`, on both strands: 5' `C>T` outside CpG context at the
+/// first, the second and the 21st to 25th base, in CpG context at the first;
+/// 3' `C>T` and `G>A` at the last base in any context; and at a CpG that
+/// ends the molecule, `C>T` at its C and `G>A` at its G.
+#[test]
+fn the_sites_of_the_pattern_are_sums_of_the_counts() {
+    let mut checked = 0;
+    for run in runs("pattern") {
+        let summary = run.json();
+        let window = summary["settings"]["window"].as_u64().expect("a window");
+        for stratum in summary["strata"].as_array().expect("strata") {
+            let counts = stratum["counts"].as_array().expect("counts");
+            let sum = |end: &str,
+                       positions: &[usize],
+                       reference: &str,
+                       changed: &str,
+                       context: Option<&str>| {
+                let (mut sites, mut to) = (0, 0);
+                for entry in counts {
+                    let read = entry["read"].as_str().expect("a symbol");
+                    if entry["end"] != end
+                        || entry["reference"] != reference
+                        || !["A", "C", "G", "T"].contains(&read)
+                        || context.is_some_and(|context| entry["context"] != context)
+                    {
+                        continue;
+                    }
+                    for &position in positions {
+                        let count = entry["counts"]
+                            .get(position)
+                            .map_or(0, |count| count.as_u64().expect("a count"));
+                        sites += count;
+                        if read == changed {
+                            to += count;
+                        }
+                    }
+                }
+                (sites, to)
+            };
+            let background: &[usize] = if window >= 25 {
+                &[20, 21, 22, 23, 24]
+            } else {
+                &[]
+            };
+            let cpg = Some("CpG");
+            let non_cpg = Some("nonCpG");
+            for (key, (sites, changed)) in [
+                ("5p_first_c_to_t", sum("5p", &[0], "C", "T", non_cpg)),
+                ("5p_second_c_to_t", sum("5p", &[1], "C", "T", non_cpg)),
+                (
+                    "5p_background_c_to_t",
+                    sum("5p", background, "C", "T", non_cpg),
+                ),
+                ("5p_first_cpg_c_to_t", sum("5p", &[0], "C", "T", cpg)),
+                ("3p_last_c_to_t", sum("3p", &[0], "C", "T", None)),
+                ("3p_last_g_to_a", sum("3p", &[0], "G", "A", None)),
+                ("3p_cpg_c_to_t", sum("3p", &[1], "C", "T", cpg)),
+                ("3p_cpg_g_to_a", sum("3p", &[0], "G", "A", cpg)),
+            ] {
+                let entry = &stratum["pattern"]["sites"][key];
+                let at = format!("{}: {}: {key}", run.name, stratum["name"]);
+                assert_eq!(entry["sites"], sites, "{at}");
+                assert_eq!(entry["changed"], changed, "{at}");
+                if sites == 0 {
+                    assert_eq!(entry["rate"], Value::Null, "{at}");
+                } else {
+                    assert_eq!(entry["rate"], changed as f64 / sites as f64, "{at}");
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked} strata");
 }
 
 /// The tables written again from the summary file are the tables, byte for
@@ -394,6 +539,7 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
             String::from("stratum\tend\tstrand\tposition\treference\tread\tcontext\tcount\n");
         let mut lengths = String::from("stratum\tstrand\tlength\tcount\n");
         let mut distances = String::from("stratum\tedit_distance\tcount\n");
+        let mut identities = String::from("stratum\tidentity\tcount\n");
         let mut composition = String::from("stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n");
         let frequencies = run.text("frequencies.tsv");
         for stratum in document["strata"].as_array().expect("strata") {
@@ -440,6 +586,32 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
             for pair in stratum["edit_distance"].as_array().expect("edit distance") {
                 let _ = writeln!(distances, "{name}\t{}\t{}", pair[0], pair[1]);
             }
+            for pair in stratum["identity"].as_array().expect("identity") {
+                let percent = pair[0].as_f64().expect("a percent");
+                let _ = writeln!(identities, "{name}\t{percent:.1}\t{}", pair[1]);
+            }
+            // Their statistics, from the same pairs.
+            for (key, pairs) in [
+                ("edit_distance_stats", "edit_distance"),
+                ("identity_stats", "identity"),
+            ] {
+                let what = format!("{}: {name} {key}", run.name);
+                match statistics(&stratum[pairs]) {
+                    None => assert!(stratum[key].is_null(), "{what}"),
+                    Some(expected) => {
+                        for (field, expected) in ["mean", "median", "std_dev", "min", "max"]
+                            .iter()
+                            .zip(expected)
+                        {
+                            let value = stratum[key][field].as_f64().expect("a number");
+                            assert!(
+                                (value - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+                                "{what} {field}: {value} is not {expected}"
+                            );
+                        }
+                    }
+                }
+            }
             for end in ["5p", "3p"] {
                 for strand in ["+", "-"] {
                     // The reference bases next to the end first, the
@@ -480,17 +652,34 @@ fn the_summary_file_holds_the_numbers_of_the_tables() {
                     );
                 }
             }
-            // The reads of a stratum are the reads of its length histograms.
-            let total: u64 = ["+", "-"]
-                .iter()
-                .flat_map(|strand| stratum["lengths"][*strand].as_array().expect("lengths"))
-                .map(|pair| number(&pair[1]))
-                .sum();
-            assert_eq!(total, number(&stratum["reads"]), "{}: {name}", run.name);
+            // The reads of a stratum are those on its two strands, and the
+            // molecules of its length histograms are as many, unless reads of
+            // pairs were counted as the ends of their fragments: a last read
+            // gives no length, and a first read only that of a proper pair.
+            let mates = number(&document["reads"]["first_mates"])
+                + number(&document["reads"]["last_mates"]);
+            let mut reads = 0;
+            for (strand, key) in [("+", "reads_forward"), ("-", "reads_reverse")] {
+                let molecules: u64 = stratum["lengths"][strand]
+                    .as_array()
+                    .expect("lengths")
+                    .iter()
+                    .map(|pair| number(&pair[1]))
+                    .sum();
+                let on_strand = number(&stratum[key]);
+                if mates == 0 {
+                    assert_eq!(molecules, on_strand, "{}: {name} {strand}", run.name);
+                } else {
+                    assert!(molecules <= on_strand, "{}: {name} {strand}", run.name);
+                }
+                reads += on_strand;
+            }
+            assert_eq!(reads, number(&stratum["reads"]), "{}: {name}", run.name);
         }
         assert_eq!(counts, run.text("counts.tsv"), "{}", run.name);
         assert_eq!(lengths, run.text("lengths.tsv"), "{}", run.name);
         assert_eq!(distances, run.text("edit_distance.tsv"), "{}", run.name);
+        assert_eq!(identities, run.text("identity.tsv"), "{}", run.name);
         assert_eq!(composition, run.text("composition.tsv"), "{}", run.name);
         checked += 1;
     }

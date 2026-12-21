@@ -1,10 +1,10 @@
-//! The plots of `profile`: `plots/damage.svg`, `plots/lengths.svg` and
-//! `plots/edit_distance.svg`.
+//! The plots of `profile`: `plots/damage.svg`, `plots/lengths.svg`,
+//! `plots/edit_distance.svg` and `plots/identity.svg`.
 //!
 //! The plots are read as XML and their marks are put against the tables of
 //! the same run: each point of a damage curve against `frequencies.tsv`, each
-//! column against `lengths.tsv` and `edit_distance.tsv`. How a plot looks is
-//! not tested here.
+//! column against `lengths.tsv`, `edit_distance.tsv` and `identity.tsv`. How
+//! a plot looks is not tested here.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,7 +13,12 @@ use std::process::Output;
 
 use assert_cmd::Command;
 
-const PLOTS: [&str; 3] = ["damage.svg", "lengths.svg", "edit_distance.svg"];
+const PLOTS: [&str; 4] = [
+    "damage.svg",
+    "lengths.svg",
+    "edit_distance.svg",
+    "identity.svg",
+];
 
 /// The plot area of the damage plot, in pixels from the top: the top of the
 /// axis and its 0.
@@ -267,11 +272,11 @@ fn assert_columns_are(text: &str, counts: &BTreeMap<u32, u64>) {
 }
 
 #[test]
-fn three_plots_are_written_below_the_tables() {
+fn four_plots_are_written_below_the_tables() {
     let run = profile("three", "basic.sam", &[], None);
     assert!(run.output.status.success(), "{}", run.stderr());
     assert!(
-        run.stderr().contains("11 files written"),
+        run.stderr().contains("13 files written"),
         "{}",
         run.stderr()
     );
@@ -386,7 +391,7 @@ fn ymax_fixes_the_axis_and_plot_positions_the_positions() {
 }
 
 #[test]
-fn columns_are_the_lengths_and_edit_distances() {
+fn columns_are_the_lengths_edit_distances_and_identities() {
     let run = profile("columns", "basic.sam", &[], None);
     assert!(run.output.status.success(), "{}", run.stderr());
 
@@ -412,6 +417,17 @@ fn columns_are_the_lengths_and_edit_distances() {
         .collect();
     assert!(!distances.is_empty());
     assert_columns_are(&run.plot("edit_distance.svg"), &distances);
+
+    // In whole percent, rounded down like the tenths of the table.
+    let mut percents = BTreeMap::new();
+    for row in run.table("identity.tsv") {
+        let (whole, _) = row["identity"].split_once('.').expect("one decimal");
+        *percents
+            .entry(whole.parse::<u32>().expect("a percent"))
+            .or_insert(0) += row["count"].parse::<u64>().expect("a count");
+    }
+    assert!(percents.len() > 1, "{percents:?}");
+    assert_columns_are(&run.plot("identity.svg"), &percents);
 }
 
 #[test]
@@ -457,7 +473,7 @@ fn no_reads_still_give_plots() {
     for clip in ["five-prime", "three-prime"] {
         assert!(curves(&document, clip).is_empty(), "{clip}");
     }
-    for name in ["lengths.svg", "edit_distance.svg"] {
+    for name in ["lengths.svg", "edit_distance.svg", "identity.svg"] {
         let text = run.plot(name);
         assert!(columns(&text).is_empty(), "{name}");
         let document = roxmltree::Document::parse(&text).expect("XML");
@@ -474,7 +490,7 @@ fn no_reads_still_give_plots() {
 fn no_plots_writes_none() {
     let run = profile("no-plots", "basic.sam", &["--no-plots"], None);
     assert!(run.output.status.success(), "{}", run.stderr());
-    assert!(run.stderr().contains("8 files written"), "{}", run.stderr());
+    assert!(run.stderr().contains("9 files written"), "{}", run.stderr());
     assert!(!run.directory.join("plots").exists());
     assert!(run.directory.join("frequencies.tsv").exists());
     assert!(run.directory.join("report.html").exists());
@@ -486,7 +502,7 @@ fn no_plots_writes_none() {
         None,
     );
     assert!(run.output.status.success(), "{}", run.stderr());
-    assert!(run.stderr().contains("7 files written"), "{}", run.stderr());
+    assert!(run.stderr().contains("8 files written"), "{}", run.stderr());
     assert!(!run.directory.join("plots").exists());
     assert!(!run.directory.join("report.html").exists());
 }

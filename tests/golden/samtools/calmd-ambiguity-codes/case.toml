@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/ambiguity_codes.sam with masked.fa: R, Y and A over the R of the reference, and N over its N. samtools takes two equal ambiguity codes other than N as a match, which profile counts as a mismatch."
+inputs = ["../../../fixtures/ambiguity_codes.sam", "../../../fixtures/masked.fa"]
+args = ["calmd", "--no-PG", "ambiguity_codes.sam", "masked.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

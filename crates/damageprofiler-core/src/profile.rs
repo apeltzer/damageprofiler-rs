@@ -69,9 +69,13 @@ use serde_json::{Map, Value, json};
 use crate::counts::{Counts, End, Symbol};
 use crate::filter::{self, Masked, REASONS, ReadFilter};
 use crate::grouping::{By, Stratifier};
+use crate::histogram::Histogram as Counted;
 use crate::json_layout;
-use crate::library::{Library, Treatment};
+use crate::library::{Library, Strandedness, Treatment};
 use crate::mapdamage::MapDamage;
+use crate::mask::{Mask, MaskedBases, Masking};
+use crate::pairs::{FragmentEnd, Mate, Pairs, fragment_flanks, fragment_length};
+use crate::pattern::{Pattern, PatternCheck, Sites};
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pmdtools::Pmdtools;
 use crate::pool::{self, Counter, Stop, Threads};
@@ -85,7 +89,7 @@ use crate::selection::{Place, Selection};
 use crate::source::{Header, RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
 use crate::strata::{Local, Shared, Stratum};
-use crate::tally::{Accumulator, Flanks, Tally};
+use crate::tally::{Accumulator, Flanks, TENTHS_OF_ALL, Tally};
 use crate::view::{
     AlignedReference, AlignmentView, Context, EventSink, NativeView, WalkError, flanks,
 };
@@ -94,13 +98,16 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.4.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.8.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
 /// next to the molecules and the bases of the reference sequences, 1.3 the
 /// kind of library and the damage that it shows, 1.4 the reads whose `MD`
-/// tag gives other bases than the reference.
-pub const FORMAT_VERSION: &str = "1.4";
+/// tag gives other bases than the reference, 1.5 the identities of the reads
+/// and the statistics of their edit distances and identities, 1.6 how the
+/// reads of pairs were counted, 1.7 the reference positions taken as `N`,
+/// 1.8 the kind of library that the damage shows.
+pub const FORMAT_VERSION: &str = "1.8";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -119,8 +126,13 @@ pub use summary::{SummaryError, SummaryFile};
 
 /// The plots of a profile, in the folder `plots` of the output and in the
 /// order they are written: the substitution frequencies at both ends, the
-/// read lengths and the edit distances of all counted reads.
-pub const PLOTS: [&str; 3] = ["damage.svg", "lengths.svg", "edit_distance.svg"];
+/// read lengths, the edit distances and the identities of all counted reads.
+pub const PLOTS: [&str; 4] = [
+    "damage.svg",
+    "lengths.svg",
+    "edit_distance.svg",
+    "identity.svg",
+];
 
 /// The positions from each end that the damage plot shows unless told
 /// otherwise, if the window has as many.
@@ -140,13 +152,14 @@ pub struct PlotOptions<'a> {
 }
 
 /// The files of a profile, in the order they are written.
-pub const FILES: [&str; 7] = [
+pub const FILES: [&str; 8] = [
     "damageprofiler-rs.json",
     "strata.tsv",
     "counts.tsv",
     "frequencies.tsv",
     "lengths.tsv",
     "edit_distance.tsv",
+    "identity.tsv",
     "composition.tsv",
 ];
 
@@ -270,6 +283,15 @@ pub struct Profile {
     /// The bases of the reference sequences that counted reads lie on, if
     /// reference bases next to the molecules were counted.
     pub genome: Option<Genome>,
+    /// How the reads of pairs were counted.
+    pub pairs: Pairs,
+    /// Counted reads that were the first and the last of a pair, and so
+    /// gave one end of their fragment; 0 with [`Pairs::Reads`].
+    pub mates: [u64; 2],
+    /// The number of masked stretches and positions, if a mask was given.
+    pub mask: Option<(u64, u64)>,
+    /// Counted reads with a masked reference base under their alignment.
+    pub masked: u64,
 }
 
 /// The bases of the reference sequences that counted reads lie on.
@@ -317,6 +339,10 @@ impl Profile {
             mapdamage: None,
             pmdtools: None,
             genome: None,
+            pairs: Pairs::Fragments,
+            mates: [0; 2],
+            mask: None,
+            masked: 0,
         }
     }
 
@@ -333,6 +359,10 @@ impl Profile {
         }
         self.md_replaced += other.md_replaced;
         self.md_differs += other.md_differs;
+        for (mine, theirs) in self.mates.iter_mut().zip(other.mates) {
+            *mine += theirs;
+        }
+        self.masked += other.masked;
         if let (Some(mine), Some(theirs)) = (&mut self.mapdamage, &other.mapdamage) {
             mine.add(theirs);
         }
@@ -369,6 +399,10 @@ struct ProfileCounter<'a> {
     subsample: Option<Subsample>,
     /// The places whose reads are looked at, if not all of them.
     selection: Option<&'a Selection>,
+    /// The reference positions taken as `N`, if any.
+    mask: Option<&'a Mask>,
+    /// The reference of the read at hand with its masked bases.
+    masked: MaskedBases,
     /// Which reads and bases are counted.
     filter: ReadFilter,
     /// Reads that this thread has counted.
@@ -387,6 +421,35 @@ struct ProfileCounter<'a> {
 fn add_flanks<C>(tally: &mut Tally<C>, strand: Strand, five: &[Symbol], three: &[Symbol]) {
     tally.flanks.add(End::Five, strand, five.iter().copied());
     tally.flanks.add(End::Three, strand, three.iter().copied());
+}
+
+/// Walks a read into a sink as the end of a fragment that `mate` says, with
+/// the fragment's `length` for the first read of a pair, and `matches` at
+/// masked positions taken off its edit distance.
+#[inline(always)]
+fn walk_end<S: EventSink>(
+    record: &Record,
+    aligned: &AlignedReference<'_>,
+    sink: &mut S,
+    min_base_quality: u8,
+    mate: Mate,
+    length: Option<u32>,
+    matches: u32,
+) -> Result<(), WalkError> {
+    match (mate, matches) {
+        (Mate::Single, 0) => walk(record, aligned, sink, min_base_quality),
+        _ => walk(
+            record,
+            aligned,
+            &mut FragmentEnd {
+                sink,
+                mate,
+                length,
+                matches,
+            },
+            min_base_quality,
+        ),
+    }
 }
 
 /// Walks a record into a sink, without the bases below `min_base_quality`.
@@ -464,7 +527,18 @@ impl Counter for ProfileCounter<'_> {
             return Ok(());
         }
         self.sums.records += 1;
-        if let Some(reason) = self.filter.reason(record) {
+        let mate = self.sums.pairs.mate(record);
+        let length = match mate {
+            Mate::Single => None,
+            Mate::First | Mate::Last => fragment_length(record),
+        };
+        let reason = match mate {
+            Mate::Single => self.filter.reason(record),
+            Mate::First | Mate::Last => self
+                .filter
+                .reason_measured(record, || length.map(u64::from)),
+        };
+        if let Some(reason) = reason {
             self.sums.filtered[reason.index()] += 1;
             return Ok(());
         }
@@ -472,14 +546,36 @@ impl Counter for ProfileCounter<'_> {
         let read = || record.to_string();
         match self.resolver.native(record) {
             Ok((aligned, origin)) => {
+                let (aligned, masking) = match (self.mask, record.reference_id, record.position) {
+                    (Some(mask), Some(id), Some(position)) => {
+                        // The bases beside the alignment and its flanks too.
+                        let from = position.saturating_sub(aligned.left.len() as u64 + 1);
+                        let to =
+                            position + record.reference_span() + aligned.right.len() as u64 + 1;
+                        match mask.within(id, from, to) {
+                            [] => (aligned, Masking::default()),
+                            stretches => self.masked.apply(record, position, &aligned, stretches),
+                        }
+                    }
+                    _ => (aligned, Masking::default()),
+                };
                 if self.flanked {
                     flanks(record, &aligned, &mut self.five, &mut self.three);
+                    fragment_flanks(mate, &mut self.five, &mut self.three);
                 }
                 let (five, three) = (&self.five[..], &self.three[..]);
-                let strand = record.strand();
+                let strand = mate.strand(record);
                 let walked = match &mut self.groups {
-                    None => walk(record, &aligned, &mut self.sums.tally, quality)
-                        .map(|()| add_flanks(&mut self.sums.tally, strand, five, three)),
+                    None => walk_end(
+                        record,
+                        &aligned,
+                        &mut self.sums.tally,
+                        quality,
+                        mate,
+                        length,
+                        masking.matches,
+                    )
+                    .map(|()| add_flanks(&mut self.sums.tally, strand, five, three)),
                     Some((stratifier, groups)) => {
                         let settings = &self.sums.tally;
                         groups.count(
@@ -490,21 +586,42 @@ impl Counter for ProfileCounter<'_> {
                             // without groups.
                             |stratum| {
                                 let walked = match stratum {
-                                    Stratum::Small(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
-                                            add_flanks(tally, strand, five, three);
-                                        })
-                                    }
-                                    Stratum::Mid(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
-                                            add_flanks(tally, strand, five, three);
-                                        })
-                                    }
-                                    Stratum::Full(tally) => {
-                                        walk(record, &aligned, &mut **tally, quality).map(|()| {
-                                            add_flanks(tally, strand, five, three);
-                                        })
-                                    }
+                                    Stratum::Small(tally) => walk_end(
+                                        record,
+                                        &aligned,
+                                        &mut **tally,
+                                        quality,
+                                        mate,
+                                        length,
+                                        masking.matches,
+                                    )
+                                    .map(|()| {
+                                        add_flanks(tally, strand, five, three);
+                                    }),
+                                    Stratum::Mid(tally) => walk_end(
+                                        record,
+                                        &aligned,
+                                        &mut **tally,
+                                        quality,
+                                        mate,
+                                        length,
+                                        masking.matches,
+                                    )
+                                    .map(|()| {
+                                        add_flanks(tally, strand, five, three);
+                                    }),
+                                    Stratum::Full(tally) => walk_end(
+                                        record,
+                                        &aligned,
+                                        &mut **tally,
+                                        quality,
+                                        mate,
+                                        length,
+                                        masking.matches,
+                                    )
+                                    .map(|()| {
+                                        add_flanks(tally, strand, five, three);
+                                    }),
                                 };
                                 stratum.settle();
                                 walked
@@ -524,6 +641,14 @@ impl Counter for ProfileCounter<'_> {
                     pmdtools.count(record, &aligned);
                 }
                 self.used += 1;
+                match mate {
+                    Mate::Single => {}
+                    Mate::First => self.sums.mates[0] += 1,
+                    Mate::Last => self.sums.mates[1] += 1,
+                }
+                if masking.bases > 0 {
+                    self.sums.masked += 1;
+                }
                 if let Some(counted) = record
                     .reference_id
                     .and_then(|id| self.sequences.get_mut(id as usize))
@@ -607,25 +732,39 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
         by,
         sampling,
         None,
+        None,
         &ReadFilter::DEFAULT,
         Emit::NONE,
         threads,
     )
 }
 
-/// How much of each end of a molecule is counted.
+/// How much of each end of a molecule is counted, and which ends the reads
+/// of pairs give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     /// Positions of the molecule from each end.
     pub positions: u32,
     /// Reference bases next to each end, if there is a reference.
     pub around: u32,
+    /// Whether the two reads of a pair are the two ends of a fragment.
+    pub pairs: Pairs,
 }
 
 impl Window {
-    /// `positions` of the molecule and `around` reference bases next to it.
+    /// `positions` of the molecule and `around` reference bases next to it,
+    /// with the reads of pairs as the ends of their fragments.
     pub const fn new(positions: u32, around: u32) -> Self {
-        Self { positions, around }
+        Self {
+            positions,
+            around,
+            pairs: Pairs::Fragments,
+        }
+    }
+
+    /// The same, with the reads of pairs counted as `pairs` says.
+    pub const fn with_pairs(self, pairs: Pairs) -> Self {
+        Self { pairs, ..self }
     }
 }
 
@@ -636,8 +775,9 @@ impl Window {
 /// `by`, the reads are also counted per group; the tally of all reads is then
 /// the sum of the groups. `selection` says which places the reads are taken
 /// from, if not from everywhere, and `sampling` which of those reads are
-/// looked at, if not all of them. `filter` leaves reads and bases out of
-/// those. `emit` says what else is counted of the reads that are left. The
+/// looked at, if not all of them. `mask` names reference positions whose
+/// bases are taken as `N` ([`crate::mask`]). `filter` leaves reads and bases
+/// out of those. `emit` says what else is counted of the reads that are left. The
 /// result does not depend on `threads` ([`pool`]), nor on whether
 /// `source` hands out every record or only those that may be in the
 /// selection.
@@ -649,6 +789,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     by: &By,
     sampling: &Sampling,
     selection: Option<&Selection>,
+    mask: Option<&Mask>,
     filter: &ReadFilter,
     emit: Emit,
     threads: Threads,
@@ -659,9 +800,12 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     } else {
         0
     };
+    let pairs = window.pairs;
     let window = window.positions;
     let mut profile = Profile::new(window, around);
     profile.filter = *filter;
+    profile.pairs = pairs;
+    profile.mask = mask.map(|mask| (mask.regions(), mask.positions()));
     // mapDamage's table of base composition counts flanks of its own width.
     let wanted = if emit.mapdamage {
         around.max(MAPDAMAGE_AROUND)
@@ -697,6 +841,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
             sums: Profile {
                 mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
                 pmdtools: profile.pmdtools.as_ref().map(Pmdtools::empty_like),
+                pairs,
                 ..Profile::new(window, around)
             },
             groups: stratifier
@@ -704,6 +849,8 @@ pub fn count_selected<S: RecordSource + ?Sized>(
                 .map(|stratifier| (stratifier, shared.local())),
             subsample: sampling.subsample,
             selection,
+            mask,
+            masked: MaskedBases::default(),
             filter: *filter,
             used: 0,
             flanked: around > 0,
@@ -818,6 +965,8 @@ pub struct ProfileReport<'a> {
     pub selection: Option<SelectionReport<'a>>,
     /// The kind of library, which says which counts show its damage.
     pub library: Library,
+    /// The BED file of `--mask-bed` as the user named it, if one was given.
+    pub mask: Option<&'a str>,
 }
 
 /// The places whose reads were looked at, for the summary file.
@@ -890,18 +1039,20 @@ pub fn default_title(input: &str) -> String {
 
 /// The [`PLOTS`] of the reads of one tally, with their names, as SVG
 /// documents.
-fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 3] {
-    let [damage, lengths, distances] = drawings(tally, options.title, options);
+fn plot_files(tally: &Tally, options: &PlotOptions) -> [(&'static str, String); 4] {
+    let [damage, lengths, distances, identities] = drawings(tally, options.title, options);
     [
         (PLOTS[0], damage.svg()),
         (PLOTS[1], lengths.svg()),
         (PLOTS[2], distances.svg()),
+        (PLOTS[3], identities.svg()),
     ]
 }
 
-/// The three plots of the reads of one tally, under `title`: the damage at
-/// both ends, the lengths and the edit distances, in the order of [`PLOTS`].
-fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
+/// The four plots of the reads of one tally, under `title`: the damage at
+/// both ends, the lengths, the edit distances and the identities, in the
+/// order of [`PLOTS`].
+fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 4] {
     let counts = &tally.counts;
     let positions = options.positions.min(counts.window());
     let curves = |end: End| -> Vec<Curve> {
@@ -958,7 +1109,28 @@ fn drawings(tally: &Tally, title: &str, options: &PlotOptions) -> [Drawing; 3] {
             bins: tally.edit_distances.iter().collect(),
         }],
     };
-    [damage.drawing(), lengths.drawing(), distances.drawing()]
+    // In whole percent, rounded down like the tenths.
+    let mut percents = std::collections::BTreeMap::new();
+    for (tenths, count) in identities(&tally.divergences) {
+        *percents.entry(tenths / 10).or_insert(0) += count;
+    }
+    let identities = Histogram {
+        title: title.to_owned(),
+        subtitle: None,
+        what: "Identities".to_owned(),
+        axis: "Identity in percent, rounded down: matching columns of aligned, inserted and deleted bases"
+            .to_owned(),
+        panels: vec![Panel {
+            name: None,
+            bins: percents.into_iter().collect(),
+        }],
+    };
+    [
+        damage.drawing(),
+        lengths.drawing(),
+        distances.drawing(),
+        identities.drawing(),
+    ]
 }
 
 /// The contexts that a reference symbol is counted in, with their names.
@@ -1038,6 +1210,65 @@ fn edit_distance_rows(out: &mut String, name: &str, tally: &Tally) {
     for (distance, count) in tally.edit_distances.iter() {
         let _ = writeln!(out, "{name}\t{distance}\t{count}");
     }
+}
+
+/// The rows of one stratum in `identity.tsv`.
+fn identity_rows(out: &mut String, name: &str, tally: &Tally) {
+    for (tenths, count) in identities(&tally.divergences) {
+        let _ = writeln!(out, "{name}\t{}.{}\t{count}", tenths / 10, tenths % 10);
+    }
+}
+
+/// The identities that a histogram of divergences holds, in tenths of a
+/// percent, with their counts, smallest first.
+fn identities(divergences: &Counted) -> Vec<(u32, u64)> {
+    let mut identities: Vec<(u32, u64)> = divergences
+        .iter()
+        .map(|(divergence, count)| (TENTHS_OF_ALL - divergence, count))
+        .collect();
+    identities.reverse();
+    identities
+}
+
+/// The mean of the values of a histogram, or `None` if it is empty.
+fn mean(histogram: &Counted) -> Option<f64> {
+    Summary::of(std::iter::once(histogram)).map(|summary| summary.mean)
+}
+
+/// The statistics of identities in percent, from their divergences.
+struct IdentityStats {
+    mean: f64,
+    median: f64,
+    std_dev: f64,
+    min: f64,
+    max: f64,
+}
+
+impl IdentityStats {
+    /// `None` if there are no divergences.
+    fn of(divergences: &Counted) -> Option<Self> {
+        let summary = Summary::of(std::iter::once(divergences))?;
+        let percent = |tenths: f64| 100.0 - tenths / 10.0;
+        Some(Self {
+            mean: percent(summary.mean),
+            median: percent(summary.median),
+            std_dev: summary.std_dev / 10.0,
+            min: percent(f64::from(divergences.max()?)),
+            max: percent(f64::from(divergences.min()?)),
+        })
+    }
+}
+
+/// The mean edit distance and the mean identity of a group, as `strata.tsv`
+/// writes them.
+fn means_text(distances: &Counted, divergences: &Counted) -> String {
+    let text =
+        |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |value| value.to_string());
+    format!(
+        "{}\t{}",
+        text(mean(distances)),
+        text(IdentityStats::of(divergences).map(|stats| stats.mean))
+    )
 }
 
 /// The rows of one stratum in `composition.tsv`: the reference bases next
@@ -1180,6 +1411,69 @@ fn deamination_json(counts: &Counts, library: Library) -> Value {
     Value::Object(ends)
 }
 
+/// The kind of library that the damage shows, whether it is that of
+/// `library`, and the sites it is called from.
+fn pattern_json(counts: &Counts, library: Library) -> Value {
+    let pattern = Pattern::of(counts);
+    let sites = |sites: Sites| {
+        json!({
+            "sites": sites.sites,
+            "changed": sites.changed,
+            "rate": sites.rate(),
+        })
+    };
+    let seen = &pattern.counts;
+    json!({
+        "library": {
+            "seen": pattern.strandedness.map(Strandedness::name),
+            "agrees": pattern.strandedness_agrees(library),
+            "by_cpg": pattern.by_cpg,
+        },
+        "treatment": {
+            "seen": pattern.treatment.map(Treatment::name),
+            "agrees": pattern.treatment_agrees(library),
+        },
+        "sites": {
+            "5p_first_c_to_t": sites(seen.five_first),
+            "5p_second_c_to_t": sites(seen.five_second),
+            "5p_background_c_to_t": sites(seen.five_background),
+            "5p_first_cpg_c_to_t": sites(seen.five_first_cpg),
+            "3p_last_c_to_t": sites(seen.three_c_to_t),
+            "3p_last_g_to_a": sites(seen.three_g_to_a),
+            "3p_cpg_c_to_t": sites(seen.three_cpg_c_to_t),
+            "3p_cpg_g_to_a": sites(seen.three_cpg_g_to_a),
+        },
+    })
+}
+
+/// The mean, median, standard deviation, smallest and largest edit
+/// distance; `null` without reads.
+fn edit_distance_stats_json(distances: &Counted) -> Value {
+    Summary::of(std::iter::once(distances)).map_or(Value::Null, |summary| {
+        json!({
+            "mean": summary.mean,
+            "median": summary.median,
+            "std_dev": summary.std_dev,
+            "min": distances.min(),
+            "max": distances.max(),
+        })
+    })
+}
+
+/// The mean, median, standard deviation, smallest and largest identity in
+/// percent; `null` without identities.
+fn identity_stats_json(divergences: &Counted) -> Value {
+    IdentityStats::of(divergences).map_or(Value::Null, |stats| {
+        json!({
+            "mean": stats.mean,
+            "median": stats.median,
+            "std_dev": stats.std_dev,
+            "min": stats.min,
+            "max": stats.max,
+        })
+    })
+}
+
 /// The entry of one stratum in the summary file.
 fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library) -> Value {
     let all_lengths = || tally.lengths.iter();
@@ -1210,11 +1504,11 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library
     entry.insert("reads".to_owned(), json!(tally.reads));
     entry.insert(
         "reads_forward".to_owned(),
-        json!(tally.lengths(Strand::Forward).total()),
+        json!(tally.strands[Strand::Forward as usize]),
     );
     entry.insert(
         "reads_reverse".to_owned(),
-        json!(tally.lengths(Strand::Reverse).total()),
+        json!(tally.strands[Strand::Reverse as usize]),
     );
     entry.insert("length".to_owned(), length);
     entry.insert("damage".to_owned(), Value::Object(damage));
@@ -1222,6 +1516,7 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library
         "deamination".to_owned(),
         deamination_json(&tally.counts, library),
     );
+    entry.insert("pattern".to_owned(), pattern_json(&tally.counts, library));
     let mut lengths = Map::new();
     for (strand, strand_name) in STRANDS {
         lengths.insert(strand_name.to_string(), pairs(tally.lengths(strand).iter()));
@@ -1230,6 +1525,21 @@ fn stratum_json(name: &str, keys: Option<Value>, tally: &Tally, library: Library
     entry.insert(
         "edit_distance".to_owned(),
         pairs(tally.edit_distances.iter()),
+    );
+    entry.insert(
+        "edit_distance_stats".to_owned(),
+        edit_distance_stats_json(&tally.edit_distances),
+    );
+    entry.insert(
+        "identity".to_owned(),
+        identities(&tally.divergences)
+            .into_iter()
+            .map(|(tenths, count)| json!([f64::from(tenths) / 10.0, count]))
+            .collect(),
+    );
+    entry.insert(
+        "identity_stats".to_owned(),
+        identity_stats_json(&tally.divergences),
     );
     entry.insert("counts".to_owned(), counts_json(&tally.counts));
     entry.insert("composition".to_owned(), composition_json(&tally.counts));
@@ -1262,6 +1572,28 @@ impl ProfileReport<'_> {
     /// Number of groups that have rows in the tables.
     pub fn strata_in_tables(&self) -> usize {
         self.written_strata().count()
+    }
+
+    /// What the damage of all reads shows, and the groups of the tables
+    /// whose own damage shows another kind of library than the one counted.
+    pub fn pattern_check(&self) -> PatternCheck {
+        let groups = self
+            .written_strata()
+            .filter_map(|stratum| {
+                let pattern = match &stratum.counts {
+                    Stratum::Full(tally) => Pattern::of(&tally.counts),
+                    Stratum::Small(tally) => Pattern::of(&tally.counts.to_dense()),
+                    Stratum::Mid(tally) => Pattern::of(&tally.counts.to_dense()),
+                };
+                pattern
+                    .disagrees(self.library)
+                    .then(|| (stratum.name.clone(), pattern))
+            })
+            .collect();
+        PatternCheck {
+            all: Pattern::of(&self.profile.tally.counts),
+            groups,
+        }
     }
 
     /// Calls `each` for `all` and then for every group that the tables hold,
@@ -1300,16 +1632,16 @@ impl ProfileReport<'_> {
         })
     }
 
-    /// `strata.tsv`: every group with its value for each key and its number of
-    /// reads, also the groups that are too small for the other tables. The
-    /// first row is `all`.
+    /// `strata.tsv`: every group with its value for each key, its number of
+    /// reads and their mean edit distance and identity, also the groups that
+    /// are too small for the other tables. The first row is `all`.
     fn write_strata(&self, out: &mut dyn io::Write) -> io::Result<()> {
         let keys = self.profile.by.keys();
         let mut text = String::from("stratum");
         for key in keys {
             let _ = write!(text, "\t{}", key.column());
         }
-        text.push_str("\treads\treads_forward\treads_reverse\n");
+        text.push_str("\treads\treads_forward\treads_reverse\tmean_edit_distance\tmean_identity\n");
         let all = &self.profile.tally;
         text.push_str(ALL);
         for _ in keys {
@@ -1317,10 +1649,11 @@ impl ProfileReport<'_> {
         }
         let _ = writeln!(
             text,
-            "\t{}\t{}\t{}",
+            "\t{}\t{}\t{}\t{}",
             all.reads,
-            all.lengths(Strand::Forward).total(),
-            all.lengths(Strand::Reverse).total()
+            all.strands[Strand::Forward as usize],
+            all.strands[Strand::Reverse as usize],
+            means_text(&all.edit_distances, &all.divergences),
         );
         out.write_all(text.as_bytes())?;
         for stratum in &self.profile.strata {
@@ -1331,7 +1664,15 @@ impl ProfileReport<'_> {
             }
             let forward = stratum.counts.reads_on(Strand::Forward);
             let reverse = stratum.counts.reads_on(Strand::Reverse);
-            let _ = writeln!(text, "\t{}\t{forward}\t{reverse}", stratum.counts.reads());
+            let _ = writeln!(
+                text,
+                "\t{}\t{forward}\t{reverse}\t{}",
+                stratum.counts.reads(),
+                means_text(
+                    stratum.counts.edit_distances(),
+                    stratum.counts.divergences()
+                ),
+            );
             out.write_all(text.as_bytes())?;
         }
         Ok(())
@@ -1371,6 +1712,7 @@ impl ProfileReport<'_> {
                 "around": profile.around(),
                 "library": self.library.strandedness.name(),
                 "treatment": self.library.treatment.name(),
+                "pairs": profile.pairs.name(),
                 "excluded_flags": filter::flag_names(filter.excluded_flags),
                 "required_flags": filter::flag_names(filter.required_flags),
                 "min_mapping_quality": filter.min_mapping_quality,
@@ -1395,6 +1737,11 @@ impl ProfileReport<'_> {
                         "positions": positions,
                     }))
                 }),
+                "mask": profile.mask.map(|(regions, positions)| json!({
+                    "file": self.mask,
+                    "regions": regions,
+                    "positions": positions,
+                })),
             },
             "reads": {
                 "records": profile.records,
@@ -1405,6 +1752,9 @@ impl ProfileReport<'_> {
                 "skipped": named(&skip_names, &profile.skipped),
                 "md_replaced_by_reference": profile.md_replaced,
                 "md_differs_from_reference": profile.md_differs,
+                "first_mates": profile.mates[0],
+                "last_mates": profile.mates[1],
+                "masked": profile.masked,
             },
             "reference_composition": profile.genome.map(|genome| {
                 let [a, c, g, t, other] = genome.bases;
@@ -1471,9 +1821,11 @@ impl ProfileReport<'_> {
     /// where the reference base was not covered.
     ///
     /// `lengths.tsv` has the number of reads per strand and molecule length,
-    /// `edit_distance.tsv` the number of reads per edit distance, and
-    /// `composition.tsv` the bases of the reads by end, strand and position,
-    /// without soft-clipped bases.
+    /// `edit_distance.tsv` the number of reads per edit distance,
+    /// `identity.tsv` the number of reads per identity in percent, rounded
+    /// down to tenths ([`crate::tally::divergence`]), and `composition.tsv` the
+    /// bases of the reads by end, strand and position, without soft-clipped
+    /// bases.
     pub fn write(&self, name: &str, out: &mut dyn io::Write) -> Option<io::Result<()>> {
         Some(match name {
             "damageprofiler-rs.json" => self.write_json(out),
@@ -1495,6 +1847,7 @@ impl ProfileReport<'_> {
             "edit_distance.tsv" => {
                 self.table(out, "stratum\tedit_distance\tcount\n", edit_distance_rows)
             }
+            "identity.tsv" => self.table(out, "stratum\tidentity\tcount\n", identity_rows),
             "composition.tsv" => self.table(
                 out,
                 "stratum\tend\tstrand\tposition\tA\tC\tG\tT\tN\n",
@@ -1515,7 +1868,7 @@ impl ProfileReport<'_> {
 
     /// The [`PLOTS`] of all counted reads, with their names, as SVG
     /// documents.
-    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 3] {
+    pub fn plots(&self, options: &PlotOptions) -> [(&'static str, String); 4] {
         plot_files(&self.profile.tally, options)
     }
 

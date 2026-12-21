@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/library.sam, the reads of the library fixture, on a reference rich in CpG, damaged at both ends and in and outside CpG context: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/library.sam"]
+args = ["damage", "library.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

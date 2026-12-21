@@ -1,0 +1,25 @@
+{
+  "description": "pmdshodh damage on tests/fixtures/indels.sam, reads with insertions and deletions: the sites and rates of its mode check (mode_check).",
+  "tool": "pmdshodh",
+  "tool_version": "0.4.2",
+  "image": "quay.io/biocontainers/pmdshodh@sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662 (0.4.2--hfa8f182_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pmdshodh",
+    "damage",
+    "indels.sam",
+    "-o",
+    "/dev/stdout",
+    "--quiet"
+  ],
+  "inputs_sha256": {
+    "indels.sam": "0dd44a95f469dd14380279e0bdbdd2d602103d11bccba528093a23a4e700fc96"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "damage.json"
+  ],
+  "generated_utc": "2026-12-21T04:07:40Z"
+}

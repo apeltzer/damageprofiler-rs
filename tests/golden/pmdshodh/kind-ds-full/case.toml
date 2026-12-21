@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/kinds/ds_full.bam, a double-stranded library treated with full UDG, with --library ds --treatment full: the mode check (mode_check) compares the damage pattern with the two options."
+inputs = ["../../../fixtures/kinds/ds_full.bam"]
+args = ["damage", "ds_full.bam", "--library", "ds", "--treatment", "full", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

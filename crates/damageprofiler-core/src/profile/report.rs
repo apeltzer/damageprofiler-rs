@@ -13,10 +13,15 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZero;
 
-use super::{PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency};
+use super::{
+    IdentityStats, PlotOptions, ProfileReport, ProfileStratum, SkipReason, drawings, frequency,
+    mean,
+};
 use crate::counts::{End, Symbol};
 use crate::filter::{self, DEFAULT_EXCLUDED, FLAGS, REASONS, ReadFilter, Reason};
 use crate::library::{Library, Strandedness, Treatment};
+use crate::pairs::Pairs;
+use crate::pattern::Pattern;
 use crate::plot::{escape, grouped, percent};
 use crate::sampling::Subsample;
 use crate::statistics::Summary;
@@ -71,6 +76,49 @@ fn decimals(value: Option<f64>, places: usize) -> String {
     value.map_or_else(|| "–".to_owned(), |value| format!("{value:.places$}"))
 }
 
+/// The kind of library that the damage of `tally` shows, and where it is
+/// not `library`, what shows it.
+fn pattern_html(out: &mut String, tally: &Tally, library: Library) {
+    let pattern = Pattern::of(&tally.counts);
+    let strandedness = match pattern.strandedness {
+        Some(Strandedness::Double) => "double-stranded",
+        Some(Strandedness::Single) => "single-stranded",
+        None => "strandedness not clear",
+    };
+    let treatment = match pattern.treatment {
+        Some(Treatment::None) => "untreated",
+        Some(Treatment::Half) => "UDG-half",
+        Some(Treatment::Full) => "full UDG",
+        None => "treatment not clear",
+    };
+    let disagreements = pattern.disagreements(library);
+    let verdict = if !disagreements.is_empty() {
+        " Not what the reads were counted as:"
+    } else if pattern.strandedness.is_some() || pattern.treatment.is_some() {
+        " It fits what the reads were counted as."
+    } else {
+        ""
+    };
+    let _ = writeln!(
+        out,
+        "<p class=\"pattern\">Kind of library that the damage shows: {strandedness}, \
+         {treatment}.{verdict}</p>"
+    );
+    if !disagreements.is_empty() {
+        out.push_str("<ul class=\"pattern-notes\">\n");
+        for sentence in disagreements {
+            let mut letters = sentence.chars();
+            let capital: String = letters
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect();
+            let _ = writeln!(out, "<li>{}.</li>", escape(&(capital + letters.as_str())));
+        }
+        out.push_str("</ul>\n");
+    }
+}
+
 /// A number as the script sorts by it, or nothing.
 fn sort_value(value: Option<f64>) -> String {
     value.map_or_else(String::new, |value| format!("{value}"))
@@ -96,10 +144,14 @@ struct Numbers {
     three: Option<f64>,
     mean: Option<f64>,
     median: Option<f64>,
+    /// The mean edit distance.
+    distance: Option<f64>,
+    /// The mean identity in percent, if identities were counted.
+    identity: Option<f64>,
 }
 
 impl Numbers {
-    fn of(tally: &Tally, library: Library) -> Self {
+    fn of(tally: &Tally, library: Library, identities: bool) -> Self {
         let lengths = Summary::of(tally.lengths.iter());
         Self {
             reads: tally.reads,
@@ -107,8 +159,17 @@ impl Numbers {
             three: library.frequency(&tally.counts, End::Three, 0),
             mean: lengths.map(|lengths| lengths.mean),
             median: lengths.map(|lengths| lengths.median),
+            distance: mean(&tally.edit_distances),
+            identity: identities
+                .then(|| IdentityStats::of(&tally.divergences).map(|stats| stats.mean))
+                .flatten(),
         }
     }
+}
+
+/// An identity in percent with one decimal, or a dash.
+fn identity_text(value: Option<f64>) -> String {
+    value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} %"))
 }
 
 /// The substitution that shows the damage of `library` at `end`, as HTML,
@@ -180,6 +241,7 @@ pub(crate) struct Page<'a> {
     pub(crate) skipped: [u64; 3],
     /// Reads whose bases came from the reference.
     pub(crate) md_replaced: u64,
+    /// Reads whose `MD` tag gave other bases than the reference.
     pub(crate) md_differs: u64,
     /// The random share of `--subsample`.
     pub(crate) subsample: Option<Subsample>,
@@ -191,6 +253,18 @@ pub(crate) struct Page<'a> {
     pub(crate) regions: Option<(Option<&'a str>, u64, u64)>,
     /// The kind of library, which says which counts show its damage.
     pub(crate) library: Library,
+    /// How the reads of pairs were counted.
+    pub(crate) pairs: Pairs,
+    /// The first and the last reads of pairs counted as one end of their
+    /// fragment.
+    pub(crate) mates: [u64; 2],
+    /// The file of `--mask-bed`, its stretches and their positions.
+    pub(crate) mask: Option<(Option<&'a str>, u64, u64)>,
+    /// Reads used with a masked reference base under them.
+    pub(crate) masked: u64,
+    /// Whether the identities of the reads were counted; a summary file
+    /// older than format 1.5 does not have them.
+    pub(crate) identities: bool,
     /// The counters of all reads.
     pub(crate) all: &'a Tally,
     /// The groups in the tables, in their order.
@@ -237,6 +311,13 @@ impl ProfileReport<'_> {
                 Some((chosen.regions, regions, positions))
             }),
             library: self.library,
+            pairs: profile.pairs,
+            mates: profile.mates,
+            mask: profile
+                .mask
+                .map(|(regions, positions)| (self.mask, regions, positions)),
+            masked: profile.masked,
+            identities: true,
             all: &profile.tally,
             groups: written
                 .iter()
@@ -314,7 +395,7 @@ impl Page<'_> {
                 &mut rows,
                 Some(0),
                 "all",
-                &Numbers::of(self.all, self.library),
+                &Numbers::of(self.all, self.library, self.identities),
                 used,
             );
             for (index, group) in self.groups.iter().enumerate() {
@@ -322,7 +403,7 @@ impl Page<'_> {
                     continue;
                 }
                 let tally = tally_of(index);
-                let numbers = Numbers::of(&tally, self.library);
+                let numbers = Numbers::of(&tally, self.library, self.identities);
                 let id = index + 1;
                 if drawn.contains(&index) {
                     // Not `view-{id}`, the address of the view: a browser that finds an
@@ -398,6 +479,8 @@ impl Page<'_> {
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">{three}, last 3′ base</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean length</button></th>\
                  <th scope=\"col\" data-type=\"number\"><button type=\"button\">Median length</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean edit distance</button></th>\
+                 <th scope=\"col\" data-type=\"number\"><button type=\"button\">Mean identity</button></th>\
                  </tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>\n",
                 five = damage_html(self.library, End::Five, true),
                 three = damage_html(self.library, End::Three, true),
@@ -439,7 +522,7 @@ impl Page<'_> {
         title: &str,
         options: &PlotOptions,
     ) {
-        let numbers = Numbers::of(tally, self.library);
+        let numbers = Numbers::of(tally, self.library, self.identities);
         let _ = writeln!(out, "<h2 tabindex=\"-1\">{heading}</h2>");
         if !keys.is_empty() {
             let _ = writeln!(out, "<p class=\"keys\">{keys}</p>");
@@ -482,17 +565,34 @@ impl Page<'_> {
                 format!("mean {}", length_text(Some(mean)))
             }),
         );
+        tile(
+            out,
+            "Mean edit distance",
+            &decimals(numbers.distance, 2),
+            &numbers.identity.map_or_else(String::new, |identity| {
+                format!("mean identity {}", identity_text(Some(identity)))
+            }),
+        );
         out.push_str("</div>\n");
+        pattern_html(out, tally, self.library);
 
-        let [damage, lengths, distances] = drawings(tally, title, options);
+        let [damage, lengths, distances, identities] = drawings(tally, title, options);
         let _ = write!(
             out,
             "<figure class=\"plot damage\">\n{}</figure>\n<div class=\"pair\">\n\
-             <figure class=\"plot\">\n{}</figure>\n<figure class=\"plot\">\n{}</figure>\n</div>\n",
+             <figure class=\"plot\">\n{}</figure>\n<figure class=\"plot\">\n{}</figure>\n",
             damage.svg_with_ids("damage-"),
             lengths.svg_with_ids("lengths-"),
             distances.svg_with_ids("distances-"),
         );
+        if self.identities {
+            let _ = write!(
+                out,
+                "<figure class=\"plot\">\n{}</figure>\n",
+                identities.svg_with_ids("identities-"),
+            );
+        }
+        out.push_str("</div>\n");
 
         // The numbers of the two damage curves, for those who cannot see the
         // plot and those who want the digits. After UDG treatment, the
@@ -590,6 +690,25 @@ impl Page<'_> {
                 &grouped(self.md_differs),
             );
         }
+        if self.mates != [0, 0] {
+            line(
+                out,
+                "Of those, first reads of pairs, counted as the 5′ end of their fragment",
+                &grouped(self.mates[0]),
+            );
+            line(
+                out,
+                "Of those, last reads of pairs, counted as the 3′ end of their fragment",
+                &grouped(self.mates[1]),
+            );
+        }
+        if self.mask.is_some() {
+            line(
+                out,
+                "Of those, reads with a masked reference base under them",
+                &grouped(self.masked),
+            );
+        }
         out.push_str("</tbody>\n</table>\n<h3>Settings</h3>\n<table class=\"run\">\n<tbody>\n");
         line(
             out,
@@ -620,6 +739,13 @@ impl Page<'_> {
                 "Treated with UDG",
                 "full: damage counted in CpG context only",
             ),
+        }
+        if self.pairs == Pairs::Reads {
+            line(
+                out,
+                "Reads of pairs",
+                "each counted as a molecule of its own, with both ends and its own length",
+            );
         }
         line(out, "Reads grouped by", &by);
         if !self.by.is_empty() {
@@ -696,6 +822,20 @@ impl Page<'_> {
                 ),
             );
         }
+        if let Some((file, regions, positions)) = self.mask {
+            let file = file
+                .map(|file| format!(" of <code>{}</code>", escape(file)))
+                .unwrap_or_default();
+            line(
+                out,
+                "Reference bases taken as N",
+                &format!(
+                    "{} regions{file}, {} positions",
+                    grouped(regions),
+                    grouped(positions)
+                ),
+            );
+        }
         out.push_str("</tbody>\n</table>\n</section>\n");
     }
 }
@@ -755,6 +895,11 @@ fn row(out: &mut String, view: Option<usize>, name: &str, numbers: &Numbers, use
         (sort_value(numbers.three), decimals(numbers.three, 3)),
         (sort_value(numbers.mean), length_text(numbers.mean)),
         (sort_value(numbers.median), length_text(numbers.median)),
+        (sort_value(numbers.distance), decimals(numbers.distance, 2)),
+        (
+            sort_value(numbers.identity),
+            identity_text(numbers.identity),
+        ),
     ];
     for (value, text) in cells {
         let _ = write!(out, "<td data-value=\"{value}\">{text}</td>");

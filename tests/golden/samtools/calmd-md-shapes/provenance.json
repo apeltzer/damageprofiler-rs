@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/md_shapes.sam, reads with insertions, deletions, clips, skipped regions and N, over a reference with N, with masked.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "md_shapes.sam",
+    "masked.fa"
+  ],
+  "inputs_sha256": {
+    "masked.fa": "fed2e90188e8911ab4fb17d06fd138f23ff1fdce0677598afdc86565e6791057",
+    "md_shapes.sam": "a61453ef0d9fe7e6cb2548138539870669fcecbb98b57363889f8c840529fbc0"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-20T23:27:42Z"
+}

@@ -1,0 +1,6 @@
+tool = "bedtools"
+description = "bedtools maskfasta on tests/fixtures/library.fa with tests/fixtures/mask/between.bed, two lines whose start and end are equal: bedtools masks the positions on both sides of each, where profile --mask-bed masks none (D-35)."
+inputs = ["../../../fixtures/library.fa", "../../../fixtures/mask/between.bed"]
+args = ["maskfasta", "-fi", "library.fa", "-bed", "between.bed", "-fo", "/dev/stdout"]
+stdout_file = "masked.fa"
+keep_streams = true

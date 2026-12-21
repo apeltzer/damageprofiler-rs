@@ -36,6 +36,18 @@ impl Symbol {
     /// The four bases.
     pub const BASES: [Self; 4] = [Self::A, Self::C, Self::G, Self::T];
 
+    /// The symbol of the complementary base: `A` and `T`, `C` and `G` swap,
+    /// and the others stay what they are.
+    pub const fn complement(self) -> Self {
+        match self {
+            Self::A => Self::T,
+            Self::C => Self::G,
+            Self::G => Self::C,
+            Self::T => Self::A,
+            other => other,
+        }
+    }
+
     /// Classifies a character exactly: only uppercase `A`, `C`, `G`, `T` are
     /// bases. DamageProfiler 1.1 counts this way; the native view folds case
     /// before it reports a column, so the same rule serves both.

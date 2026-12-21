@@ -162,6 +162,7 @@ fn counted(
         by,
         sampling,
         selection.as_ref(),
+        None,
         &ReadFilter::DEFAULT,
         // So that the counts of mapDamage and PMDtools are compared too.
         Emit {

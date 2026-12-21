@@ -146,6 +146,10 @@ fn the_tables_of_profile() {
         mapdamage: None,
         pmdtools: None,
         genome: None,
+        pairs: single.pairs,
+        mates: single.mates.map(|count| count * FACTOR),
+        mask: single.mask,
+        masked: single.masked * FACTOR,
     };
     assert_eq!(many.used(), single.used() * FACTOR);
     assert!(many.used() > 1 << 42);
@@ -159,6 +163,7 @@ fn the_tables_of_profile() {
         sampling: damageprofiler_core::sampling::Sampling::ALL,
         selection: None,
         library: damageprofiler_core::library::Library::default(),
+        mask: None,
     };
     let (single_report, many_report) = (report(&single), report(&many));
     for (name, counts) in [

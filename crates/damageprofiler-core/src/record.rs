@@ -76,6 +76,16 @@ pub enum Strand {
     Reverse,
 }
 
+impl Strand {
+    /// The other strand.
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Forward => Self::Reverse,
+            Self::Reverse => Self::Forward,
+        }
+    }
+}
+
 /// Kind of a CIGAR operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CigarKind {

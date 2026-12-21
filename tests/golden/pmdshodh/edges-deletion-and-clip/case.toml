@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/pmdtools_edges_deletion_and_clip.sam, reads with a deletion and a soft clip near their ends: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/pmdtools_edges_deletion_and_clip.sam"]
+args = ["damage", "pmdtools_edges_deletion_and_clip.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

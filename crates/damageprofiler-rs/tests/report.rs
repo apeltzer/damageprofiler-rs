@@ -119,10 +119,10 @@ fn has_class(node: roxmltree::Node<'_, '_>, class: &str) -> bool {
         .is_some_and(|classes| classes.split(' ').any(|name| name == class))
 }
 
-/// The three plots of a view as they are written in the page, with the
+/// The four plots of a view as they are written in the page, with the
 /// prefix of their ids taken out: what `plots/` would hold for its reads.
-fn plots_of(text: &str, view: roxmltree::Node<'_, '_>) -> [String; 3] {
-    ["damage-", "lengths-", "distances-"].map(|prefix| {
+fn plots_of(text: &str, view: roxmltree::Node<'_, '_>) -> [String; 4] {
+    ["damage-", "lengths-", "distances-", "identities-"].map(|prefix| {
         let svg = view
             .descendants()
             .find(|node| {
@@ -197,6 +197,27 @@ fn length_texts(run: &Run, stratum: &str) -> (String, String) {
     (text(mean), text(median))
 }
 
+/// The mean edit distance of a stratum in `edit_distance.tsv` and its mean
+/// identity in `identity.tsv`, as the report writes them.
+fn distance_texts(run: &Run, stratum: &str) -> (String, String) {
+    let mean = |file: &str, column: &str| {
+        let (mut sum, mut reads) = (0.0, 0.0);
+        for row in run.table(file) {
+            if row["stratum"] == stratum {
+                let count: f64 = row["count"].parse().expect("a count");
+                sum += row[column].parse::<f64>().expect("a value") * count;
+                reads += count;
+            }
+        }
+        (reads > 0.0).then(|| sum / reads)
+    };
+    (
+        decimals(mean("edit_distance.tsv", "edit_distance"), 2),
+        mean("identity.tsv", "identity")
+            .map_or_else(|| "–".to_owned(), |identity| format!("{identity:.1} %")),
+    )
+}
+
 /// A whole number with commas between thousands.
 fn grouped(value: u64) -> String {
     let digits = value.to_string();
@@ -220,7 +241,7 @@ fn percent(part: u64, whole: u64) -> String {
 fn one_file_that_loads_nothing() {
     let run = profile("alone", &["-i", &fixture("basic.sam")]);
     assert!(
-        run.stderr().contains("11 files written"),
+        run.stderr().contains("13 files written"),
         "{}",
         run.stderr()
     );
@@ -289,14 +310,20 @@ fn all_reads_are_shown_with_the_plot_files_and_the_numbers_of_the_tables() {
     let document = parse(&text);
     let view = by_id(&document, "view").expect("the view");
     let plots = plots_of(&text, view);
-    for (index, name) in ["damage.svg", "lengths.svg", "edit_distance.svg"]
-        .iter()
-        .enumerate()
+    for (index, name) in [
+        "damage.svg",
+        "lengths.svg",
+        "edit_distance.svg",
+        "identity.svg",
+    ]
+    .iter()
+    .enumerate()
     {
         assert_eq!(plots[index], run.text(&format!("plots/{name}")), "{name}");
     }
 
     let (mean, median) = length_texts(&run, "all");
+    let (distance, identity) = distance_texts(&run, "all");
     assert_eq!(
         tiles(view),
         [
@@ -316,6 +343,11 @@ fn all_reads_are_shown_with_the_plot_files_and_the_numbers_of_the_tables() {
                 "frequency".to_owned()
             ],
             ["Median length".to_owned(), median, format!("mean {mean}")],
+            [
+                "Mean edit distance".to_owned(),
+                distance,
+                format!("mean identity {identity}")
+            ],
         ]
     );
 
@@ -432,6 +464,7 @@ fn every_group_has_its_row_and_its_view() {
         assert_eq!(row.attribute("data-name"), Some(name.as_str()));
         assert_eq!(row.attribute("data-view"), Some(index.to_string().as_str()));
         let (mean, median) = length_texts(&run, name);
+        let (distance, identity) = distance_texts(&run, name);
         let cells: Vec<String> = row
             .children()
             .filter(|cell| cell.is_element())
@@ -447,6 +480,8 @@ fn every_group_has_its_row_and_its_view() {
                 decimals(frequency(&run, name, "3p", 1, "G>A"), 3),
                 mean,
                 median,
+                distance,
+                identity,
             ],
             "{name}"
         );
@@ -483,9 +518,14 @@ fn every_group_has_its_row_and_its_view() {
             ],
         );
         let plots = plots_of(&text, template);
-        for (index, file) in ["damage.svg", "lengths.svg", "edit_distance.svg"]
-            .iter()
-            .enumerate()
+        for (index, file) in [
+            "damage.svg",
+            "lengths.svg",
+            "edit_distance.svg",
+            "identity.svg",
+        ]
+        .iter()
+        .enumerate()
         {
             assert_eq!(
                 plots[index],
@@ -690,7 +730,7 @@ fn the_options_of_the_plots_draw_the_report_too() {
             "Ten",
         ],
     );
-    assert!(run.stderr().contains("8 files written"), "{}", run.stderr());
+    assert!(run.stderr().contains("9 files written"), "{}", run.stderr());
     assert!(!run.directory.join("plots").exists());
     let text = run.text("report.html");
     let document = parse(&text);
@@ -727,7 +767,7 @@ fn a_run_without_reads_has_a_report() {
     let document = parse(&text);
     let view = by_id(&document, "view").expect("the view");
     let values: Vec<String> = tiles(view).into_iter().map(|[_, value, _]| value).collect();
-    assert_eq!(values, ["0", "–", "–", "–"]);
+    assert_eq!(values, ["0", "–", "–", "–", "–"]);
     assert!(
         view.descendants()
             .filter(|node| node.has_tag_name("text"))
@@ -739,7 +779,7 @@ fn a_run_without_reads_has_a_report() {
 fn no_report_writes_none() {
     let run = profile("no-report", &["-i", &fixture("basic.sam"), "--no-report"]);
     assert!(
-        run.stderr().contains("10 files written"),
+        run.stderr().contains("12 files written"),
         "{}",
         run.stderr()
     );

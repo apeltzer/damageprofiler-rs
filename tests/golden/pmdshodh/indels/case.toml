@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/indels.sam, reads with insertions and deletions: the sites and rates of its mode check (mode_check)."
+inputs = ["../../../fixtures/indels.sam"]
+args = ["damage", "indels.sam", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

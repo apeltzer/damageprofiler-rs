@@ -1,0 +1,6 @@
+tool = "bedtools"
+description = "bedtools maskfasta on tests/fixtures/library.fa with tests/fixtures/mask/library_mask.bed, as nf-core/eager masks a reference for PMDtools: every position of the BED file becomes N. The reference of the golden cases of profile --mask-bed."
+inputs = ["../../../fixtures/library.fa", "../../../fixtures/mask/library_mask.bed"]
+args = ["maskfasta", "-fi", "library.fa", "-bed", "library_mask.bed", "-fo", "/dev/stdout"]
+stdout_file = "masked.fa"
+keep_streams = true

@@ -1,6 +1,6 @@
 # Differential runs on real data
 
-Written by `cargo xtask differential --record` on 2026-12-20. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
+Written by `cargo xtask differential --record` on 2026-12-21. Do not edit by hand: change [runs.toml](runs.toml) and run the command again.
 
 Each run gives an original tool and this tool the same input, in directories where the input has the same path, and compares the files the original writes, byte for byte. Against DamageProfiler 1.1, `damageprofiler-rs legacy` gets the same arguments, and every file DamageProfiler writes is compared except its log and its plots. Against mapDamage 2.2.3, `damageprofiler-rs profile` writes mapDamage's tables with `--emit mapdamage-2.2.3`, and mapDamage is told to write into the folder where `profile` puts them; the tables are compared without their first line, which names the program, and the rows of `lgdistribution.txt` in the order of strand and length, since mapDamage writes them in the order it first saw them. Its plots and its log are not compared. Against PMDtools 0.60, which reads SAM on standard input and writes one table to standard output, `profile` gets the same SAM file and writes PMDtools' files with `--emit pmdtools-0.60`, and the table is compared with the file of the same name; a run can state deviations of PMDtools by which that file differs, and the record says by how much. The datasets are those of [data/datasets.toml](../../data/datasets.toml).
 
@@ -18,6 +18,8 @@ Each run gives an original tool and this tool the same input, in directories whe
 - Every run was repeated with `--threads 8`: this tool wrote the same files and the same messages as with one thread.
 - MultiQC read the 31 output folders of the runs against DamageProfiler and mapDamage without a registered deviation from both tools and reported 26 samples of DamageProfiler and 33 of mapDamage for each: its mapDamage module also reads the frequency files that DamageProfiler writes. The 20 entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.
 
+- gargammel 1.3.1 read the `misincorporation.txt` of mapDamage and of this tool in the 7 runs against mapDamage without a registered deviation: `mapDamage2prof` with `-single`, `-double` and `-both`, and `deamSim -mapdamage` with the protocols `single` and `double`, seed 1, on the 500 fragments of [`tests/fixtures/downstream/fragments.fa`](../fixtures/downstream/fragments.fa). Each program ended the same way on both tables, with the same messages, and the 8 files it wrote from each table are the same for both. In `jk2782-min-baseq-mapdamage` it stopped on both tables with the same message: they have a fourth comment line, for the bases of low quality left out (mapDamage's `-Q`, `--min-baseq` of this tool), and gargammel takes the fourth line of a table for its column names.
+
 ## Tools
 
 | Tool | Version | Container | Runtime |
@@ -28,6 +30,7 @@ Each run gives an original tool and this tool the same input, in directories whe
 | PMDtools | 0.60 | `quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa` (0.60--hdfd78af_5) | Python 3.9.7 |
 | samtools, for the derived inputs | 1.25 | `quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1` (1.25--h9dcdb79_0) |  |
 | MultiQC | 1.35 | `quay.io/biocontainers/multiqc@sha256:ceace1ca5329886d92600c225d34a523020c163b1599403e44c8d895d2dfb2a2` (1.35--pyhdfd78af_2) | Python 3.14.7 |
+| gargammel: `mapDamage2prof` and `deamSim` | 1.3.1 | `quay.io/biocontainers/gargammel@sha256:c6b97e07d39e53cb6af6759aceeff69be5b25457f728821dbb3b073ebf968733` (1.3.1--hd7584cf_0-amd64) |  |
 
 ## Runs
 

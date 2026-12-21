@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/ambiguity_codes.sam with masked.fa: R, Y and A over the R of the reference, and N over its N. samtools takes two equal ambiguity codes other than N as a match, which profile counts as a mismatch.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "ambiguity_codes.sam",
+    "masked.fa"
+  ],
+  "inputs_sha256": {
+    "ambiguity_codes.sam": "9494a5c8ec2c7e50641683a4be3369b0a853673999b5e23ee3975e8def40e922",
+    "masked.fa": "fed2e90188e8911ab4fb17d06fd138f23ff1fdce0677598afdc86565e6791057"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-21T00:14:59Z"
+}

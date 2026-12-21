@@ -220,7 +220,7 @@ mod tests {
             ]
         );
         let summary = sink.reads[0];
-        assert_eq!(summary.length, 6, "the span on the reference");
+        assert_eq!(summary.length, Some(6), "the span on the reference");
         assert_eq!(summary.edit_distance, 3);
     }
 
@@ -283,7 +283,7 @@ mod tests {
     fn a_skipped_region_is_left_out() {
         let sink = walk(&MapDamageView, &record("2M5N2M", "ACGT", false), "ACGT");
         assert_eq!(from_end(&sink, true), ["0:A>A", "1:C>C", "2:G>G", "3:T>T"]);
-        assert_eq!(sink.reads[0].length, 9);
+        assert_eq!(sink.reads[0].length, Some(9));
     }
 
     #[test]

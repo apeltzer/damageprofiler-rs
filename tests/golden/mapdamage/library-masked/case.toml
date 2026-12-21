@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on tests/fixtures/library.sam against library.fa as bedtools maskfasta masked it at the positions of tests/fixtures/mask/library_mask.bed (bedtools/maskfasta-library): what profile --mask-bed with --emit mapdamage-2.2.3 has to write."
+inputs = ["../../../fixtures/library.sam", "../../bedtools/maskfasta-library/expected/masked.fa"]
+args = ["-i", "library.sam", "-r", "masked.fa", "-d", "out", "--no-stats"]
+output_dir = "out"

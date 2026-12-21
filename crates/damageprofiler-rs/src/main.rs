@@ -41,7 +41,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Count damage patterns, fragment lengths, edit distances and base composition
+    /// Count damage patterns, fragment lengths, edit distances, identities and base composition
     Profile(Box<profile::Options>),
     /// Run with the command line of the Java DamageProfiler 1.1
     #[command(disable_help_flag = true)]

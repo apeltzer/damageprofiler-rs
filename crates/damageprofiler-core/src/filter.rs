@@ -293,6 +293,17 @@ impl ReadFilter {
     /// Why `record` is left out, if it is: the first reason of
     /// [`Reason::ALL`] that applies.
     pub fn reason(&self, record: &Record) -> Option<Reason> {
+        self.reason_measured(record, || Some(molecule_length(record)))
+    }
+
+    /// Why `record` is left out, if it is, with the length of its molecule
+    /// from `length`, which the length filters ask for; `None` is a length
+    /// that is not known, which they do not let through.
+    pub fn reason_measured(
+        &self,
+        record: &Record,
+        length: impl FnOnce() -> Option<u64>,
+    ) -> Option<Reason> {
         if record.flags.0 & self.excluded_flags != 0 {
             let index = FLAGS
                 .iter()
@@ -312,7 +323,9 @@ impl ReadFilter {
             return Some(Reason::NotMerged);
         }
         if self.min_length.is_some() || self.max_length.is_some() {
-            let length = molecule_length(record);
+            let Some(length) = length() else {
+                return Some(Reason::Length);
+            };
             if self.min_length.is_some_and(|min| length < u64::from(min))
                 || self.max_length.is_some_and(|max| length > u64::from(max))
             {

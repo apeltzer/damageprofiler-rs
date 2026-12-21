@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use damageprofiler_core::profile::{
-    DEFAULT_PLOT_POSITIONS, PLOTS, PlotOptions, REPORT, SummaryError, SummaryFile, default_title,
+    DEFAULT_PLOT_POSITIONS, PlotOptions, REPORT, SummaryError, SummaryFile, default_title,
 };
 
 use crate::input::Failure;
@@ -119,8 +119,8 @@ fn run(options: &Options) -> Result<(usize, String), Failure> {
                 fs::create_dir_all(&directory)?;
                 for (name, svg) in summary.plots(&drawing) {
                     fs::write(directory.join(name), svg)?;
+                    written += 1;
                 }
-                written += PLOTS.len();
             }
             if !options.no_report {
                 fs::write(

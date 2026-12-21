@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/skipped_regions.sam, reads with skipped regions, with ref1.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "skipped_regions.sam",
+    "ref1.fa"
+  ],
+  "inputs_sha256": {
+    "ref1.fa": "37d07355e63974b4e1d54f3c12c2e78eb8527bb5fae6f0e8da73d3cca9a4da22",
+    "skipped_regions.sam": "c01d446ce103c40a52c2da5f977a275e7e2545a28b5bb190bdc4ff0438a4b56c"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-20T23:27:43Z"
+}

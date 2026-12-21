@@ -156,7 +156,10 @@ mod tests {
         let sink = walk(&Dp11View, &record("4M", "ACGT", false), "ACTT");
         assert_eq!(from_five_prime(&sink), ["0:A>A", "1:C>C", "2:T>G", "3:T>T"]);
         assert!(sink.columns.iter().all(|c| c.pos5 + c.pos3 == 3));
-        assert_eq!((sink.reads[0].length, sink.reads[0].edit_distance), (4, 1));
+        assert_eq!(
+            (sink.reads[0].length, sink.reads[0].edit_distance),
+            (Some(4), 1)
+        );
     }
 
     #[test]
@@ -174,7 +177,10 @@ mod tests {
             from_five_prime(&sink),
             ["0:0>T", "1:0>T", "2:A>A", "3:C>C", "4:G>G", "5:0>A"]
         );
-        assert_eq!((sink.reads[0].length, sink.reads[0].edit_distance), (6, 3));
+        assert_eq!(
+            (sink.reads[0].length, sink.reads[0].edit_distance),
+            (Some(6), 3)
+        );
     }
 
     #[test]
@@ -185,7 +191,7 @@ mod tests {
             ["0:A>A", "1:C>C", "2:->T", "3:G>G", "4:A>A", "5:C>C"]
         );
         let summary = sink.reads[0];
-        assert_eq!((summary.length, summary.edit_distance), (6, 1));
+        assert_eq!((summary.length, summary.edit_distance), (Some(6), 1));
         assert_eq!(
             (summary.inserted, summary.deleted, summary.reference_span),
             (1, 2, 7)
@@ -196,7 +202,7 @@ mod tests {
     fn hard_clips_skips_and_padding_do_not_shift_positions() {
         let sink = walk(&Dp11View, &record("5H2M1P10N2M3H", "ACGT", false), "ACGT");
         assert_eq!(from_five_prime(&sink), ["0:A>A", "1:C>C", "2:G>G", "3:T>T"]);
-        assert_eq!(sink.reads[0].length, 4);
+        assert_eq!(sink.reads[0].length, Some(4));
         assert_eq!(sink.reads[0].hard_clipped, 8);
     }
 

@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/pmdtools_edges_plain.sam, 40 reads with deletions on both strands, with pmdtools_edges.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "pmdtools_edges_plain.sam",
+    "pmdtools_edges.fa"
+  ],
+  "inputs_sha256": {
+    "pmdtools_edges.fa": "674cc113ab2ba9cd6d1dd016ab8fbf0e26a73fe567407ebf9f8f950ff2b3a05d",
+    "pmdtools_edges_plain.sam": "2f497958838a13f29b3de2b4d22ff995dee155f0ba03b6a5144a7b81ae098a98"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-20T23:27:42Z"
+}

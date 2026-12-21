@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/softclip.sam, reads with soft clips, with ref1.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked."
+inputs = ["../../../fixtures/softclip.sam", "../../../fixtures/ref1.fa"]
+args = ["calmd", "--no-PG", "softclip.sam", "ref1.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

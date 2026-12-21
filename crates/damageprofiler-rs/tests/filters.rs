@@ -331,7 +331,11 @@ impl Run {
     }
 }
 
-/// Writes `lines` as SAM and runs `profile` on it.
+/// Writes `lines` as SAM and runs `profile` on it. The reads get random
+/// flags, those of pairs among them, without the template lengths of pairs:
+/// they are counted each as a molecule of its own, with `--pairs reads`, so
+/// that every read has the length the filters are checked against. The
+/// length filter on fragments is checked in `tests/pairs.rs`.
 fn profile(directory: &Path, name: &str, lines: &[String], options: &[&str]) -> Run {
     profile_of(directory, name, name, lines, options)
 }
@@ -355,6 +359,7 @@ fn profile_of(
         .arg(&input)
         .arg("-o")
         .arg(&output_directory)
+        .args(["--pairs", "reads"])
         .args(options)
         .output()
         .expect("the command runs");

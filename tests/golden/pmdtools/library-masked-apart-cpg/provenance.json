@@ -1,0 +1,22 @@
+{
+  "description": "PMDtools --deamination --CpG on tests/fixtures/library.sam with the MD tags of a reference masked at the positions of tests/fixtures/mask/library_mask_apart.bed (samtools/calmd-library-masked-apart). No masked position follows a C or comes before a G of the reference, so the CpG context that PMDtools takes from the read (D-27) is that of the reference next to the mask.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--deamination",
+    "--CpG"
+  ],
+  "inputs_sha256": {
+    "calmd.sam": "f3e81906a7fa20adc65e377d82485e819d6dda3138fcd485c966069df3f98c3d"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "deamination.txt"
+  ],
+  "generated_utc": "2026-12-21T02:48:15Z"
+}

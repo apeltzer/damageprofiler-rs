@@ -19,7 +19,9 @@
 //! The runs are named in `tests/differential/runs.toml`. The original runs in the
 //! container pinned in `reference-tools/manifest.toml`; this tool is built from
 //! the working tree. Afterwards MultiQC, pinned the same way, reads both sets of
-//! output folders, and what it parsed has to be the same.
+//! output folders, and what it parsed has to be the same. gargammel, pinned
+//! too, reads the `misincorporation.txt` of mapDamage and of this tool in every
+//! run against mapDamage, and what it writes from them has to be the same.
 //!
 //! Nothing is stored as expected output here: the data is too large to commit
 //! (see `data/datasets.toml`), so the original is run every time.
@@ -568,6 +570,8 @@ struct Work {
     logs: PathBuf,
     /// Output of MultiQC, one folder per side.
     multiqc: PathBuf,
+    /// Output of gargammel, one folder per run and side.
+    gargammel: PathBuf,
 }
 
 impl Work {
@@ -581,6 +585,7 @@ impl Work {
             threaded: base.join("ours-threads"),
             logs: base.join("logs"),
             multiqc: base.join("multiqc"),
+            gargammel: base.join("gargammel"),
         };
         for stale in [
             &work.original,
@@ -588,6 +593,7 @@ impl Work {
             &work.threaded,
             &work.logs,
             &work.multiqc,
+            &work.gargammel,
         ] {
             if stale.exists() {
                 fs::remove_dir_all(stale)?;
@@ -1084,6 +1090,153 @@ fn multiqc(runs: &[&Run], tool: &Tool, work: &Work) -> Result<Downstream> {
     })
 }
 
+/// What gargammel made of the tables of mapDamage and of this tool.
+struct Gargammel {
+    /// Runs whose two tables it read.
+    tables: usize,
+    /// Runs on whose two tables it stopped alike.
+    stopped: Vec<String>,
+    problem: Option<String>,
+}
+
+/// The modes of gargammel's `mapDamage2prof`: the profiles of a
+/// single-stranded library, of a double-stranded one, and of both
+/// substitutions at both ends.
+const PROFILE_MODES: [&str; 3] = ["single", "double", "both"];
+/// The protocols of `deamSim -mapdamage`.
+const PROTOCOLS: [&str; 2] = ["single", "double"];
+/// The fragments `deamSim` puts damage on.
+const FRAGMENTS: &str = "tests/fixtures/downstream/fragments.fa";
+/// The files gargammel writes from one table.
+const GARGAMMEL_FILES: usize = 2 * PROFILE_MODES.len() + PROTOCOLS.len();
+
+/// gargammel's `mapDamage2prof` and `deamSim -mapdamage` on the
+/// `misincorporation.txt` of each side of the runs against mapDamage. Each has
+/// to end in the same way on both, with the same messages and the same files.
+/// gargammel 1.3.1 takes the fourth line of a table for its column names, and
+/// stops on a table of mapDamage's `-Q`, whose fourth line is a comment; it
+/// has to stop alike on the table of `--min-baseq`.
+fn gargammel(
+    runs: &[&Run],
+    profiles: &Tool,
+    deamsim: &Tool,
+    work: &Work,
+    root: &Path,
+) -> Result<Gargammel> {
+    let mut problems = Vec::new();
+    let mut stopped = Vec::new();
+    let mut tables = 0;
+    for run in runs.iter().filter(|run| run.original == MAPDAMAGE) {
+        let folder = run.mapdamage_folder().context("a run against mapDamage")?;
+        // What gargammel did on each side: its files, its messages and how it
+        // ended, and how many of its programs failed.
+        let mut sides = Vec::new();
+        for (side, tree) in [
+            ("original", work.original.join(&run.name)),
+            ("ours", work.ours.join(output_folder(run))),
+        ] {
+            let target = work.gargammel.join(&run.name).join(side);
+            fs::create_dir_all(&target)?;
+            fs::copy(
+                tree.join(&folder).join("misincorporation.txt"),
+                target.join("misincorporation.txt"),
+            )
+            .with_context(|| format!("{}: the {side} table", run.name))?;
+            fs::copy(root.join(FRAGMENTS), target.join("fragments.fa"))?;
+            let mut failures = 0;
+            // Runs one program of gargammel in `target`, and keeps how it
+            // ended and its messages there.
+            let mut run_in_target = |tool: &Tool, name: &str, args: &[&str]| -> Result<()> {
+                let mut docker = golden::docker(tool);
+                docker
+                    .arg("--volume")
+                    .arg(format!("{}:/work", target.display()))
+                    .args(["--workdir", "/work"])
+                    .stdin(Stdio::null())
+                    .arg(golden::image(tool))
+                    .args(&tool.command)
+                    .args(args);
+                let label = format!("{}.{name}.{side}", run.name);
+                let code = run_logged(docker, &work.logs, &label)?;
+                failures += usize::from(code != Some(0));
+                fs::write(target.join(format!("{name}.exit")), format!("{code:?}"))?;
+                fs::copy(
+                    work.logs.join(format!("{label}.stderr")),
+                    target.join(format!("{name}.stderr")),
+                )?;
+                fs::copy(
+                    work.logs.join(format!("{label}.stdout")),
+                    target.join(format!("{name}.stdout")),
+                )?;
+                Ok(())
+            };
+            for mode in PROFILE_MODES {
+                let (five, three) = (format!("{mode}.5p.prof"), format!("{mode}.3p.prof"));
+                run_in_target(
+                    profiles,
+                    &format!("mapdamage2prof-{mode}"),
+                    &[
+                        &format!("-{mode}"),
+                        "-5p",
+                        &five,
+                        "-3p",
+                        &three,
+                        "misincorporation.txt",
+                    ],
+                )?;
+            }
+            for protocol in PROTOCOLS {
+                run_in_target(
+                    deamsim,
+                    &format!("deamsim-{protocol}"),
+                    &[
+                        "-mapdamage",
+                        "misincorporation.txt",
+                        protocol,
+                        "--seed",
+                        "1",
+                        "fragments.fa",
+                    ],
+                )?;
+            }
+            let mut files = golden::read_tree(&target)?;
+            files.retain(|name, _| name != "misincorporation.txt" && name != "fragments.fa");
+            // The profiles, and the damaged fragments on standard output.
+            let outputs = files
+                .iter()
+                .filter(|(name, bytes)| {
+                    (name.ends_with(".prof")
+                        || (name.starts_with("deamsim-") && name.ends_with(".stdout")))
+                        && !bytes.is_empty()
+                })
+                .count();
+            if failures == 0 && outputs != GARGAMMEL_FILES {
+                problems.push(format!(
+                    "{}: gargammel wrote {outputs} of {GARGAMMEL_FILES} files from the {side} table",
+                    run.name
+                ));
+            }
+            sides.push((files, failures));
+        }
+        tables += 1;
+        let (original, ours) = (&sides[0], &sides[1]);
+        if original.0 != ours.0 {
+            problems.push(format!(
+                "{}: on the table of this tool gargammel did otherwise: {}",
+                run.name,
+                unequal(&original.0, &ours.0).join(", ")
+            ));
+        } else if original.1 > 0 {
+            stopped.push(run.name.clone());
+        }
+    }
+    Ok(Gargammel {
+        tables,
+        stopped,
+        problem: (!problems.is_empty()).then(|| problems.join("; ")),
+    })
+}
+
 /// A number with commas between groups of three digits.
 fn grouped(number: u64) -> String {
     let digits = number.to_string();
@@ -1124,6 +1277,7 @@ fn record(
     plan: &Plan,
     runs: &[(&Run, Outcome)],
     downstream: &Downstream,
+    gargammel: &Gargammel,
     tools: &BTreeMap<String, Tool>,
     data: &BTreeMap<String, Option<String>>,
     work: &Work,
@@ -1221,6 +1375,27 @@ fn record(
         "- MultiQC read the {} output folders of the runs against DamageProfiler and mapDamage without a registered deviation from both tools and reported {} samples of DamageProfiler and {} of mapDamage for each: its mapDamage module also reads the frequency files that DamageProfiler writes. The {} entries of `multiqc_data.json` other than the time of the run are equal: general statistics, the data of every plot, the saved raw data and the list of sources.\n",
         downstream.folders, downstream.samples.0, downstream.samples.1, downstream.entries
     )?;
+    if gargammel.tables > 0 {
+        writeln!(
+            text,
+            "- gargammel {} read the `misincorporation.txt` of mapDamage and of this tool in the {} runs against mapDamage without a registered deviation: `mapDamage2prof` with `-single`, `-double` and `-both`, and `deamSim -mapdamage` with the protocols `single` and `double`, seed 1, on the 500 fragments of [`tests/fixtures/downstream/fragments.fa`](../fixtures/downstream/fragments.fa). Each program ended the same way on both tables, with the same messages, and the {GARGAMMEL_FILES} files it wrote from each table are the same for both.{}\n",
+            tools["mapdamage2prof"].version,
+            gargammel.tables,
+            if gargammel.stopped.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " In {} it stopped on both tables with the same message: they have a fourth comment line, for the bases of low quality left out (mapDamage's `-Q`, `--min-baseq` of this tool), and gargammel takes the fourth line of a table for its column names.",
+                    gargammel
+                        .stopped
+                        .iter()
+                        .map(|name| format!("`{name}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        )?;
+    }
 
     writeln!(text, "## Tools\n")?;
     writeln!(
@@ -1243,6 +1418,12 @@ fn record(
         &tools["samtools"],
     ));
     text.push_str(&pinned("MultiQC", &tools["multiqc"]));
+    if gargammel.tables > 0 {
+        text.push_str(&pinned(
+            "gargammel: `mapDamage2prof` and `deamSim`",
+            &tools["mapdamage2prof"],
+        ));
+    }
 
     writeln!(text, "\n## Runs\n")?;
     writeln!(
@@ -1367,6 +1548,12 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     let multiqc_tool = tools
         .get("multiqc")
         .context("no tool `multiqc` in the manifest")?;
+    let profiles_tool = tools
+        .get("mapdamage2prof")
+        .context("no tool `mapdamage2prof` in the manifest")?;
+    let deamsim_tool = tools
+        .get("deamsim")
+        .context("no tool `deamsim` in the manifest")?;
 
     let runs: Vec<&Run> = plan
         .run
@@ -1411,7 +1598,7 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     for tool in originals
         .iter()
         .map(|name| &tools[*name])
-        .chain([multiqc_tool])
+        .chain([multiqc_tool, profiles_tool, deamsim_tool])
         .chain(derived.iter().filter_map(|derived| {
             let key = derived
                 .tool
@@ -1484,11 +1671,30 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
         Some(problem) => println!("FAILED    MultiQC: {problem}"),
     }
 
+    // gargammel reads the tables of mapDamage and of this tool.
+    let gargammel = gargammel(&plain, profiles_tool, deamsim_tool, &work, &root)?;
+    match &gargammel.problem {
+        None if gargammel.tables == 0 => {
+            println!("skipped   gargammel: no chosen run against mapDamage without a deviation");
+        }
+        None => println!(
+            "identical gargammel: {GARGAMMEL_FILES} files from each of {} pairs of tables{}",
+            gargammel.tables,
+            if gargammel.stopped.is_empty() {
+                String::new()
+            } else {
+                format!("; stopped alike on {}", gargammel.stopped.join(", "))
+            }
+        ),
+        Some(problem) => println!("FAILED    gargammel: {problem}"),
+    }
+
     let failed: Vec<&str> = outcomes
         .iter()
         .filter(|(_, outcome)| outcome.problem.is_some())
         .map(|(run, _)| run.name.as_str())
         .chain(downstream.problem.as_ref().map(|_| "MultiQC"))
+        .chain(gargammel.problem.as_ref().map(|_| "gargammel"))
         .collect();
     println!(
         "\noutput folders and logs are in {}",
@@ -1501,6 +1707,7 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
             &plan,
             &outcomes,
             &downstream,
+            &gargammel,
             &tools,
             &data,
             &work,

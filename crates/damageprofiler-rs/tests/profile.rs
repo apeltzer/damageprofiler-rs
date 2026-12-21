@@ -462,13 +462,23 @@ fn filtered_flags() {
     ] {
         assert_eq!(reads["filtered"][flag], 1, "{flag}");
     }
-    // The three that are left are 40, 46 and 47 bases long.
-    let lengths: Vec<String> = run
-        .table("lengths.tsv")
-        .iter()
-        .map(|row| row["length"].clone())
-        .collect();
-    assert_eq!(lengths, ["40", "46", "47"]);
+    // The three that are left are 40, 46 and 47 bases long. The last two are
+    // the two reads of a proper pair with a template length of 0, so as the
+    // ends of a fragment they give no length.
+    let lengths = |run: &Run| -> Vec<String> {
+        run.table("lengths.tsv")
+            .iter()
+            .map(|row| row["length"].clone())
+            .collect()
+    };
+    assert_eq!(lengths(&run), ["40"]);
+    assert_eq!(
+        (reads["first_mates"].as_u64(), reads["last_mates"].as_u64()),
+        (Some(1), Some(1))
+    );
+    let as_reads = profile("flags-as-reads", "flags.sam", &["--pairs", "reads"]);
+    assert_eq!(lengths(&as_reads), ["40", "46", "47"]);
+    assert_eq!(as_reads.json()["reads"]["first_mates"], 0);
     assert_eq!(java("flags", "lgdistribution.txt").len(), 7);
     assert!(run.stderr().contains("1 left out: duplicate"));
 }
@@ -891,7 +901,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.4");
+    assert_eq!(json["format_version"], "1.8");
     assert!(
         json["input"]
             .as_str()
@@ -1208,12 +1218,15 @@ fn groups_and_the_fewest_reads_a_group_needs() {
         assert_eq!(of_all(&some), of_all(&every), "{name}");
     }
 
-    // Without `--by` there is the one row.
+    // Without `--by` there is the one row. Every read has one mismatch: six
+    // of 40 bases, 97.5 % identity, and four of 45 bases, 97.7 % rounded
+    // down, so (6 * 97.5 + 4 * 97.7) / 10 = 97.58 on average.
     let none = profile("groups-none", "prefix_refs.sam", &[]);
     assert!(none.output.status.success(), "{}", none.stderr());
     assert_eq!(
         none.text("strata.tsv"),
-        "stratum\treads\treads_forward\treads_reverse\nall\t10\t6\t4\n"
+        "stratum\treads\treads_forward\treads_reverse\tmean_edit_distance\tmean_identity\n\
+         all\t10\t6\t4\t1\t97.58\n"
     );
     assert!(!none.stderr().contains(" by "), "{}", none.stderr());
     assert_eq!(none.json()["settings"]["by"], serde_json::json!([]));

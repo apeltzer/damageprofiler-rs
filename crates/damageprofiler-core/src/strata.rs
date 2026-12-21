@@ -27,6 +27,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Mutex, PoisonError};
 
 use crate::counts::{Counts16, SparseCounts};
+use crate::histogram::Histogram;
 use crate::pool::Threads;
 use crate::record::Strand;
 use crate::tally::{Accumulator, Tally};
@@ -76,9 +77,27 @@ impl Stratum {
     /// Number of reads counted on one strand.
     pub fn reads_on(&self, strand: Strand) -> u64 {
         match self {
-            Self::Small(tally) => tally.lengths(strand).total(),
-            Self::Mid(tally) => tally.lengths(strand).total(),
-            Self::Full(tally) => tally.lengths(strand).total(),
+            Self::Small(tally) => tally.strands[strand as usize],
+            Self::Mid(tally) => tally.strands[strand as usize],
+            Self::Full(tally) => tally.strands[strand as usize],
+        }
+    }
+
+    /// The edit distances of its reads.
+    pub fn edit_distances(&self) -> &Histogram {
+        match self {
+            Self::Small(tally) => &tally.edit_distances,
+            Self::Mid(tally) => &tally.edit_distances,
+            Self::Full(tally) => &tally.edit_distances,
+        }
+    }
+
+    /// The divergences of its reads, in tenths of a percent.
+    pub fn divergences(&self) -> &Histogram {
+        match self {
+            Self::Small(tally) => &tally.divergences,
+            Self::Mid(tally) => &tally.divergences,
+            Self::Full(tally) => &tally.divergences,
         }
     }
 
@@ -411,7 +430,7 @@ mod tests {
         }
         sink.read(&ReadSummary {
             strand,
-            length,
+            length: Some(length),
             edit_distance: below(4) as u32,
             aligned: length,
             inserted: 0,

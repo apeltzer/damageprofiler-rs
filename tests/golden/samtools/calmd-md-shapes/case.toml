@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/md_shapes.sam, reads with insertions, deletions, clips, skipped regions and N, over a reference with N, with masked.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked."
+inputs = ["../../../fixtures/md_shapes.sam", "../../../fixtures/masked.fa"]
+args = ["calmd", "--no-PG", "md_shapes.sam", "masked.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

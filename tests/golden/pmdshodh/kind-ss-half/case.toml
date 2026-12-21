@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/kinds/ss_half.bam, a single-stranded library treated with UDG-half, with --library ss --treatment half: the mode check (mode_check) compares the damage pattern with the two options."
+inputs = ["../../../fixtures/kinds/ss_half.bam"]
+args = ["damage", "ss_half.bam", "--library", "ss", "--treatment", "half", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

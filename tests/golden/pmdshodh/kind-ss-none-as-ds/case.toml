@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "pmdshodh damage on tests/fixtures/kinds/ss_none.bam, an untreated single-stranded library counted as double-stranded, with --library ds --treatment none: the mode check (mode_check) compares the damage pattern with the two options."
+inputs = ["../../../fixtures/kinds/ss_none.bam"]
+args = ["damage", "ss_none.bam", "--library", "ds", "--treatment", "none", "-o", "/dev/stdout", "--quiet"]
+stdout_file = "damage.json"

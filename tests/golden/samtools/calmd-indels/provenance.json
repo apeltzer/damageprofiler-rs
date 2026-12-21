@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/indels.sam, reads with insertions and deletions, with ref1.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "indels.sam",
+    "ref1.fa"
+  ],
+  "inputs_sha256": {
+    "indels.sam": "0dd44a95f469dd14380279e0bdbdd2d602103d11bccba528093a23a4e700fc96",
+    "ref1.fa": "37d07355e63974b4e1d54f3c12c2e78eb8527bb5fae6f0e8da73d3cca9a4da22"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-20T23:27:42Z"
+}

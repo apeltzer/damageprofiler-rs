@@ -1,0 +1,29 @@
+{
+  "description": "pmdshodh damage on tests/fixtures/kinds/ss_none_short.bam, an untreated single-stranded library of reads of 26 to 34 bases, most of them too short for the background positions of pmdshodh, with --library ss --treatment none: the mode check (mode_check) compares the damage pattern with the two options.",
+  "tool": "pmdshodh",
+  "tool_version": "0.4.2",
+  "image": "quay.io/biocontainers/pmdshodh@sha256:47c84eebb809b21ea75f078d6061931261eef8b10d86ea81f309548e6000d662 (0.4.2--hfa8f182_0-amd64)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pmdshodh",
+    "damage",
+    "ss_none_short.bam",
+    "--library",
+    "ss",
+    "--treatment",
+    "none",
+    "-o",
+    "/dev/stdout",
+    "--quiet"
+  ],
+  "inputs_sha256": {
+    "ss_none_short.bam": "43b967b8adcfcd670fa4456b3e9acd670b9380adf25b5157d1a9771530d565ed"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "damage.json"
+  ],
+  "generated_utc": "2026-12-21T04:07:42Z"
+}

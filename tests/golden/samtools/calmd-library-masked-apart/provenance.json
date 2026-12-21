@@ -1,0 +1,27 @@
+{
+  "description": "samtools calmd on tests/fixtures/library.sam with library.fa as bedtools maskfasta masked it at the positions of tests/fixtures/mask/library_mask_apart.bed (bedtools/maskfasta-library-apart): the MD and NM tags that pmdtools/library-masked-apart-cpg reads.",
+  "tool": "samtools",
+  "tool_version": "1.25",
+  "image": "quay.io/biocontainers/samtools@sha256:d9652375d1cccafca56738b2c7c4fe6c5234dd798af3c3874f96f5f49f92c8a1 (1.25--h9dcdb79_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "samtools",
+    "calmd",
+    "--no-PG",
+    "library.sam",
+    "masked.fa"
+  ],
+  "inputs_sha256": {
+    "library.sam": "8ba3a820f381261c6230d0e5d288a17efc7b167ca568db911461cb2722b81150",
+    "masked.fa": "7292ab363a11d51e30b57fd277c582452d634fe1a2fe52261cff6cdbfab02c40"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "calmd.sam"
+  ],
+  "generated_utc": "2026-12-21T02:48:15Z"
+}

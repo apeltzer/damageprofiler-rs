@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/skipped_regions.sam, reads with skipped regions, with ref1.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked."
+inputs = ["../../../fixtures/skipped_regions.sam", "../../../fixtures/ref1.fa"]
+args = ["calmd", "--no-PG", "skipped_regions.sam", "ref1.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/pmdtools_edges_deletion_and_clip.sam, reads with a deletion and an insertion or a soft clip, with pmdtools_edges.fa: each read with the NM tag that samtools computes from the reference, its edit distance, from which the edit distances and identities of profile -r are checked."
+inputs = ["../../../fixtures/pmdtools_edges_deletion_and_clip.sam", "../../../fixtures/pmdtools_edges.fa"]
+args = ["calmd", "--no-PG", "pmdtools_edges_deletion_and_clip.sam", "pmdtools_edges.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true
