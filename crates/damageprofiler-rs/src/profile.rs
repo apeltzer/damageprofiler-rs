@@ -30,6 +30,7 @@ use damageprofiler_core::filter::{
 use damageprofiler_core::grouping::By;
 use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
+use damageprofiler_core::mask::Mask;
 use damageprofiler_core::pairs::Pairs;
 use damageprofiler_core::pmdtools;
 use damageprofiler_core::pool::Threads;
@@ -110,6 +111,13 @@ pub struct Options {
     /// Count only the reads that overlap a region of this BED file
     #[arg(long, value_name = "BED")]
     regions: Option<PathBuf>,
+
+    /// Take the reference bases at the positions of this BED file as N, as if
+    /// the reference were masked there: they count as no substitution, and
+    /// a C or G beside them has no known context. The edit distances are
+    /// those against the reference as it is
+    #[arg(long, value_name = "BED")]
+    mask_bed: Option<PathBuf>,
 
     /// Read the whole input also when --references or --regions is given and
     /// the input has an index. The counts are the same; a run takes longer
@@ -432,15 +440,16 @@ fn open_listed(path: &Path, option: &str) -> Result<BufReader<fs::File>, Failure
 }
 
 /// Says which names of a list the input does not have. `where_from` is how
-/// the names were given, as it follows "name" or "names".
-fn warn_of_unknown(unknown: &NotInHeader, where_from: &str) {
+/// the names were given, as it follows "name" or "names", and `effect` what
+/// one name and several names do then.
+fn warn_of_unknown(unknown: &NotInHeader, where_from: &str, effect: [&str; 2]) {
     if unknown.names == 0 {
         return;
     }
     let more = unknown.names - unknown.examples.len();
     let one = unknown.names == 1;
     eprintln!(
-        "warning: {} {} {where_from} {} of the input and {} no reads: {}{}",
+        "warning: {} {} {where_from} {} of the input and {}: {}{}",
         unknown.names,
         if one { "name" } else { "names" },
         if one {
@@ -448,7 +457,7 @@ fn warn_of_unknown(unknown: &NotInHeader, where_from: &str) {
         } else {
             "are not reference sequences"
         },
-        if one { "chooses" } else { "choose" },
+        if one { effect[0] } else { effect[1] },
         unknown.examples.join(", "),
         if more > 0 {
             format!(", and {more} more")
@@ -506,9 +515,29 @@ impl Options {
         } else {
             "of --references-file"
         };
-        warn_of_unknown(&chosen.unknown_references, given);
-        warn_of_unknown(&chosen.unknown_in_regions, "in the regions");
+        let choose = ["chooses no reads", "choose no reads"];
+        warn_of_unknown(&chosen.unknown_references, given, choose);
+        warn_of_unknown(&chosen.unknown_in_regions, "in the regions", choose);
         Ok(Some(chosen))
+    }
+
+    /// The reference positions of `--mask-bed`, if it is given.
+    fn mask(&self, header: &Header) -> Result<Option<Mask>, Failure> {
+        let Some(path) = &self.mask_bed else {
+            return Ok(None);
+        };
+        let failed = |error: &SelectionError| {
+            Failure::input(format!("{} (--mask-bed): {error}", path.display()))
+        };
+        let regions =
+            selection::read_bed(open_listed(path, "mask-bed")?).map_err(|error| failed(&error))?;
+        let mask = Mask::new(header, &regions).map_err(|error| failed(&error))?;
+        warn_of_unknown(
+            &mask.unknown,
+            "in the mask",
+            ["masks nothing", "mask nothing"],
+        );
+        Ok(Some(mask))
     }
 }
 
@@ -594,6 +623,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         .map(|(fasta, _)| &**fasta as &dyn ReferenceProvider);
     let sampling = options.sampling();
     let chosen = options.selection(input.header())?;
+    let mask = options.mask(input.header())?;
     let by_index = match &chosen {
         Some(selection) if !options.no_index => warn_of_index(input.read_only(selection)),
         _ => None,
@@ -614,6 +644,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         &options.by,
         &sampling,
         chosen.as_ref(),
+        mask.as_ref(),
         &filter,
         options.emit(),
         threads,
@@ -652,6 +683,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
         .as_ref()
         .map(|path| path.to_string_lossy());
     let regions_name = options.regions.as_ref().map(|path| path.to_string_lossy());
+    let mask_name = options.mask_bed.as_ref().map(|path| path.to_string_lossy());
     let report = ProfileReport {
         profile: &counted,
         input: &input_name,
@@ -665,6 +697,7 @@ fn run(options: &Options) -> Result<Done, Failure> {
             regions: regions_name.as_deref(),
         }),
         library: options.library(),
+        mask: mask_name.as_deref(),
     };
     let in_tables = report.strata_in_tables();
     fs::create_dir_all(&options.outdir)

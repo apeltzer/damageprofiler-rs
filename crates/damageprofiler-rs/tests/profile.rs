@@ -901,7 +901,7 @@ fn summary_file() {
     let json = run.json();
     assert_eq!(json["tool_name"], "damageprofiler-rs");
     assert_eq!(json["tool_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(json["format_version"], "1.6");
+    assert_eq!(json["format_version"], "1.7");
     assert!(
         json["input"]
             .as_str()

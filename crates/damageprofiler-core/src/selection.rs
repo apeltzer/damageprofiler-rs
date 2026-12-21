@@ -243,7 +243,7 @@ pub struct Selection {
 
 /// The names that `header` does not have among `names`, and the numbers of
 /// those it has.
-fn look_up<'a>(
+pub(crate) fn look_up<'a>(
     header: &Header,
     names: impl Iterator<Item = &'a [u8]>,
     regions: bool,

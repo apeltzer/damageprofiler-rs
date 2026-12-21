@@ -1,0 +1,6 @@
+tool = "samtools"
+description = "samtools calmd on tests/fixtures/library.sam with library.fa as bedtools maskfasta masked it at the positions of tests/fixtures/mask/library_mask_apart.bed (bedtools/maskfasta-library-apart): the MD and NM tags that pmdtools/library-masked-apart-cpg reads."
+inputs = ["../../../fixtures/library.sam", "../../bedtools/maskfasta-library-apart/expected/masked.fa"]
+args = ["calmd", "--no-PG", "library.sam", "masked.fa"]
+stdout_file = "calmd.sam"
+keep_streams = true

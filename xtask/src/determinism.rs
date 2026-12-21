@@ -150,6 +150,54 @@ fn fixture_runs(root: &Path) -> Result<Vec<Run>> {
             });
         }
     }
+    // Reference positions taken as N: from the tags and from the FASTA, with
+    // the files of both other tools, and on many sequences with threads.
+    let mask = "tests/fixtures/mask/library_mask.bed";
+    for input in [
+        "tests/fixtures/library.sam",
+        "tests/fixtures/library_pairs.sam",
+    ] {
+        for reference in [
+            &[][..],
+            &["-r", "tests/fixtures/library.fa", "--around", "10"],
+        ] {
+            let mut args = strings(&[
+                "profile",
+                "-i",
+                input,
+                "--mask-bed",
+                mask,
+                "--emit",
+                "mapdamage-2.2.3,pmdtools-0.60",
+                "--treatment",
+                "full",
+            ]);
+            args.extend(strings(reference));
+            runs.push(Run {
+                name: args.join(" "),
+                args,
+                directory: root.to_path_buf(),
+            });
+        }
+    }
+    for input in ["reads.bam", "reads.cram", "reads.sam.gz"] {
+        let args = strings(&[
+            "profile",
+            "-i",
+            &format!("{regions}/{input}"),
+            "--mask-bed",
+            &format!("{regions}/scattered.bed"),
+            "--by",
+            "reference",
+            "--threads",
+            "4",
+        ]);
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    }
     Ok(runs)
 }
 

@@ -214,6 +214,10 @@ pub(crate) struct Page<'a> {
     /// The first and the last reads of pairs counted as one end of their
     /// fragment.
     pub(crate) mates: [u64; 2],
+    /// The file of `--mask-bed`, its stretches and their positions.
+    pub(crate) mask: Option<(Option<&'a str>, u64, u64)>,
+    /// Reads used with a masked reference base under them.
+    pub(crate) masked: u64,
     /// Whether the identities of the reads were counted; a summary file
     /// older than format 1.5 does not have them.
     pub(crate) identities: bool,
@@ -265,6 +269,10 @@ impl ProfileReport<'_> {
             library: self.library,
             pairs: profile.pairs,
             mates: profile.mates,
+            mask: profile
+                .mask
+                .map(|(regions, positions)| (self.mask, regions, positions)),
+            masked: profile.masked,
             identities: true,
             all: &profile.tally,
             groups: written
@@ -649,6 +657,13 @@ impl Page<'_> {
                 &grouped(self.mates[1]),
             );
         }
+        if self.mask.is_some() {
+            line(
+                out,
+                "Of those, reads with a masked reference base under them",
+                &grouped(self.masked),
+            );
+        }
         out.push_str("</tbody>\n</table>\n<h3>Settings</h3>\n<table class=\"run\">\n<tbody>\n");
         line(
             out,
@@ -755,6 +770,20 @@ impl Page<'_> {
             line(
                 out,
                 "Reads overlapping the regions",
+                &format!(
+                    "{} regions{file}, {} positions",
+                    grouped(regions),
+                    grouped(positions)
+                ),
+            );
+        }
+        if let Some((file, regions, positions)) = self.mask {
+            let file = file
+                .map(|file| format!(" of <code>{}</code>", escape(file)))
+                .unwrap_or_default();
+            line(
+                out,
+                "Reference bases taken as N",
                 &format!(
                     "{} regions{file}, {} positions",
                     grouped(regions),

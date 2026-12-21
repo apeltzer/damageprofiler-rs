@@ -242,6 +242,24 @@ fn runs(test: &str) -> Vec<Run> {
             "reference".to_owned(),
         ]);
     }
+    // Reference positions taken as N, with the tags and with a reference.
+    let mask = path_text(&fixtures.join("mask/library_mask.bed"));
+    planned.push(vec![
+        "-i".to_owned(),
+        path_text(&fixtures.join("library_pairs.sam")),
+        "--mask-bed".to_owned(),
+        mask.clone(),
+    ]);
+    planned.push(vec![
+        "-i".to_owned(),
+        path_text(&fixtures.join("library.sam")),
+        "-r".to_owned(),
+        path_text(&fixtures.join("library.fa")),
+        "--mask-bed".to_owned(),
+        mask,
+        "--by".to_owned(),
+        "reference".to_owned(),
+    ]);
     planned.push(vec![
         "-i".to_owned(),
         reads,
@@ -301,7 +319,10 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
         versions.push(version.to_owned());
     }
     versions.sort();
-    assert_eq!(versions, ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]);
+    assert_eq!(
+        versions,
+        ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"]
+    );
 }
 
 /// The schema of a version has that version in its name, its identifier and

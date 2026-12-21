@@ -454,6 +454,7 @@ fn the_files_have_the_groups_and_their_rows_add_up_to_all() {
         sampling: Sampling::ALL,
         selection: None,
         library: damageprofiler_core::library::Library::default(),
+        mask: None,
     };
     let names: Vec<&str> = with.strata.iter().map(|s| s.name.as_str()).collect();
     let reads: Vec<u64> = with.strata.iter().map(|s| s.counts.reads()).collect();
@@ -736,6 +737,7 @@ fn the_summary_file_gives_back_what_the_report_is_drawn_from() {
                 sampling: Sampling::ALL,
                 selection: None,
                 library: damageprofiler_core::library::Library::default(),
+                mask: None,
             };
             let json = report.json();
             let summary = profile::SummaryFile::read(&json).expect("a summary file");

@@ -80,6 +80,17 @@ platform = "linux/amd64"
 command = ["samtools"]
 ignore = []
 
+# Masks a FASTA file at the positions of a BED file, as nf-core/eager does before
+# PMDtools; the golden cases of `--mask-bed` start from its output.
+[tools.bedtools]
+version = "2.31.1"
+image = "quay.io/biocontainers/bedtools"
+tag = "2.31.1--h13024bc_3"
+digest = "sha256:ffcd7aa5cd028e8156b8412cc4c88e4f7c4bfa44c4da24ac2737f82116940559"
+platform = "linux/amd64"
+command = ["bedtools"]
+ignore = []
+
 # Downstream of DamageProfiler: `cargo xtask differential` runs it on the output of
 # the Java tool and of this tool and compares what it parsed.
 [tools.multiqc]

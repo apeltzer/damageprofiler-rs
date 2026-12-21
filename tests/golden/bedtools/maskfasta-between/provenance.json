@@ -1,0 +1,30 @@
+{
+  "description": "bedtools maskfasta on tests/fixtures/library.fa with tests/fixtures/mask/between.bed, two lines whose start and end are equal: bedtools masks the positions on both sides of each, where profile --mask-bed masks none (D-35).",
+  "tool": "bedtools",
+  "tool_version": "2.31.1",
+  "image": "quay.io/biocontainers/bedtools@sha256:ffcd7aa5cd028e8156b8412cc4c88e4f7c4bfa44c4da24ac2737f82116940559 (2.31.1--h13024bc_3)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "bedtools",
+    "maskfasta",
+    "-fi",
+    "library.fa",
+    "-bed",
+    "between.bed",
+    "-fo",
+    "/dev/stdout"
+  ],
+  "inputs_sha256": {
+    "between.bed": "5756e50b5e7cef56ce2d14da6646457f8a1993009e11686e0f52647df680f93d",
+    "library.fa": "5086fe2f5052b23ddc023b2f176bebd504c3064ffcf7d2275df71feb18412f6a"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "_stderr.txt",
+    "_stdout.txt",
+    "masked.fa"
+  ],
+  "generated_utc": "2026-12-21T02:54:16Z"
+}

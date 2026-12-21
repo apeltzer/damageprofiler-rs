@@ -112,14 +112,21 @@ const NOWHERE: u32 = u32::MAX;
 
 /// A sink that hands on the columns of one read of a pair as one end of its
 /// fragment, and its summary with the length of the fragment, if it is the
-/// first read and the length is known, and no length otherwise.
+/// first read and the length is known, and no length otherwise. A read that
+/// is a molecule, [`Mate::Single`], is handed on as it is.
+///
+/// It also takes `matches` off the edit distance: the matches at masked
+/// positions, which a walk over a masked reference counts as mismatches
+/// ([`crate::mask`]).
 pub struct FragmentEnd<S> {
     /// Where the columns go.
     pub sink: S,
-    /// Which read of the pair it is: [`Mate::First`] or [`Mate::Last`].
+    /// Which read of the pair it is, or [`Mate::Single`].
     pub mate: Mate,
     /// The length of the fragment, for the first read.
     pub length: Option<u32>,
+    /// Matches at masked positions, which are not part of the edit distance.
+    pub matches: u32,
 }
 
 impl<S: EventSink> EventSink for FragmentEnd<S> {
@@ -155,6 +162,7 @@ impl<S: EventSink> EventSink for FragmentEnd<S> {
         self.sink.read(&ReadSummary {
             strand,
             length,
+            edit_distance: summary.edit_distance.saturating_sub(self.matches),
             ..*summary
         });
     }
@@ -276,6 +284,7 @@ mod tests {
             sink: Seen::default(),
             mate: Mate::First,
             length: Some(85),
+            matches: 0,
         };
         first.column(&column(2, 37));
         first.read(&summary());
@@ -293,6 +302,7 @@ mod tests {
             sink: Seen::default(),
             mate: Mate::Last,
             length: Some(85),
+            matches: 0,
         };
         last.column(&column(2, 37));
         last.read(&summary());

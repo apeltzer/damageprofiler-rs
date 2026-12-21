@@ -1,0 +1,6 @@
+tool = "bedtools"
+description = "bedtools maskfasta on tests/fixtures/library.fa with tests/fixtures/mask/library_mask_apart.bed, the regions of library_mask.bed that follow no C and come before no G: the reference of the golden case pmdtools/library-masked-apart-cpg."
+inputs = ["../../../fixtures/library.fa", "../../../fixtures/mask/library_mask_apart.bed"]
+args = ["maskfasta", "-fi", "library.fa", "-bed", "library_mask_apart.bed", "-fo", "/dev/stdout"]
+stdout_file = "masked.fa"
+keep_streams = true

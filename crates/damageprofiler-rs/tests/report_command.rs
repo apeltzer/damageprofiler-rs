@@ -148,7 +148,7 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
     let few = grouped_reads(&directory, 6, "rg0000");
     let many = grouped_reads(&directory, 105, "rg0000");
     let named = grouped_reads(&directory, 3, "a<b>&\"c'd");
-    let cases: [(&str, Vec<String>, &[&str]); 19] = [
+    let cases: [(&str, Vec<String>, &[&str]); 20] = [
         ("basic", vec!["-i".into(), fixture("basic.sam")], &[]),
         ("flags", vec!["-i".into(), fixture("flags.sam")], &[]),
         (
@@ -331,6 +331,19 @@ fn the_plots_and_the_report_of_profile_are_drawn_again() {
             ["-i", &fixture("library_pairs.sam"), "--pairs", "reads"]
                 .map(String::from)
                 .to_vec(),
+            &[],
+        ),
+        // Reference positions taken as N.
+        (
+            "mask",
+            [
+                "-i",
+                &fixture("library.sam"),
+                "--mask-bed",
+                &fixture("mask/library_mask.bed"),
+            ]
+            .map(String::from)
+            .to_vec(),
             &[],
         ),
     ];
@@ -567,6 +580,30 @@ fn a_file_that_does_not_fit_ends_the_command_before_anything_is_written() {
             "reads: 30 first and 31 last reads of pairs, but 60 used".to_owned(),
         ),
         (
+            "masked-without-a-mask",
+            Some(changed(&|summary| summary["reads"]["masked"] = 2.into())),
+            2,
+            "reads: 2 reads with masked bases, of 60 used, without a mask".to_owned(),
+        ),
+        (
+            "masked",
+            Some(changed(&|summary| {
+                summary["settings"]["mask"] =
+                    serde_json::json!({"file": "a.bed", "regions": 1, "positions": 5});
+                summary["reads"]["masked"] = 61.into();
+            })),
+            2,
+            "reads: 61 reads with masked bases, of 60 used".to_owned(),
+        ),
+        (
+            "mask",
+            Some(changed(&|summary| {
+                summary["settings"]["mask"] = serde_json::json!({"file": 3});
+            })),
+            2,
+            "settings.mask.file: not a string or null".to_owned(),
+        ),
+        (
             "context",
             Some(changed(&|summary| {
                 summary["strata"][0]["counts"][a_entry]["context"] = "CpG".into();
@@ -756,6 +793,37 @@ fn a_file_of_format_1_4_has_no_identities() {
     let page = String::from_utf8_lossy(&earlier[3].1).into_owned();
     assert!(!page.contains("identities-"), "an identity plot");
     assert!(!page.contains("mean identity"), "a mean identity");
+}
+
+/// A file of format 1.6 has no mask: its report is that of a later file
+/// without one.
+#[test]
+fn a_file_of_format_1_6_has_no_mask() {
+    let directory = work("format-1-6");
+    let mut summary = summary_of_basic(&directory);
+    summary["format_version"] = "1.6".into();
+    summary["settings"]
+        .as_object_mut()
+        .expect("settings")
+        .remove("mask")
+        .expect("a key of format 1.7");
+    summary["reads"]
+        .as_object_mut()
+        .expect("reads")
+        .remove("masked")
+        .expect("a key of format 1.7");
+    fs::write(
+        directory.join("earlier.json"),
+        serde_json::to_string_pretty(&summary).expect("JSON"),
+    )
+    .expect("file written");
+    let output = run(
+        &directory,
+        &["report", "-i", "earlier.json", "-o", "earlier"],
+        None,
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(drawn(&directory.join("earlier")) == drawn(&directory.join("basic")));
 }
 
 /// A file older than format 1.6 does not say how the reads of pairs were

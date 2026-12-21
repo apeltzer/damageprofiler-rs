@@ -73,6 +73,7 @@ use crate::histogram::Histogram as Counted;
 use crate::json_layout;
 use crate::library::{Library, Treatment};
 use crate::mapdamage::MapDamage;
+use crate::mask::{Mask, MaskedBases, Masking};
 use crate::pairs::{FragmentEnd, Mate, Pairs, fragment_flanks, fragment_length};
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pmdtools::Pmdtools;
@@ -96,15 +97,15 @@ use crate::view::{
 pub const DEFAULT_WINDOW: u32 = 25;
 
 /// Version of the layout of `damageprofiler-rs.json`, described by the schema
-/// `schema/damageprofiler-rs-1.6.schema.json` of the repository. A key added
+/// `schema/damageprofiler-rs-1.7.schema.json` of the repository. A key added
 /// raises the second number, anything else that changes the first. 1.1 added
 /// the settings and reasons of the read filters, 1.2 the reference bases
 /// next to the molecules and the bases of the reference sequences, 1.3 the
 /// kind of library and the damage that it shows, 1.4 the reads whose `MD`
 /// tag gives other bases than the reference, 1.5 the identities of the reads
 /// and the statistics of their edit distances and identities, 1.6 how the
-/// reads of pairs were counted.
-pub const FORMAT_VERSION: &str = "1.6";
+/// reads of pairs were counted, 1.7 the reference positions taken as `N`.
+pub const FORMAT_VERSION: &str = "1.7";
 
 /// Reference bases counted next to each end of a molecule unless the caller
 /// says otherwise, when there is a reference: as many as mapDamage counts.
@@ -285,6 +286,10 @@ pub struct Profile {
     /// Counted reads that were the first and the last of a pair, and so
     /// gave one end of their fragment; 0 with [`Pairs::Reads`].
     pub mates: [u64; 2],
+    /// The number of masked stretches and positions, if a mask was given.
+    pub mask: Option<(u64, u64)>,
+    /// Counted reads with a masked reference base under their alignment.
+    pub masked: u64,
 }
 
 /// The bases of the reference sequences that counted reads lie on.
@@ -334,6 +339,8 @@ impl Profile {
             genome: None,
             pairs: Pairs::Fragments,
             mates: [0; 2],
+            mask: None,
+            masked: 0,
         }
     }
 
@@ -353,6 +360,7 @@ impl Profile {
         for (mine, theirs) in self.mates.iter_mut().zip(other.mates) {
             *mine += theirs;
         }
+        self.masked += other.masked;
         if let (Some(mine), Some(theirs)) = (&mut self.mapdamage, &other.mapdamage) {
             mine.add(theirs);
         }
@@ -389,6 +397,10 @@ struct ProfileCounter<'a> {
     subsample: Option<Subsample>,
     /// The places whose reads are looked at, if not all of them.
     selection: Option<&'a Selection>,
+    /// The reference positions taken as `N`, if any.
+    mask: Option<&'a Mask>,
+    /// The reference of the read at hand with its masked bases.
+    masked: MaskedBases,
     /// Which reads and bases are counted.
     filter: ReadFilter,
     /// Reads that this thread has counted.
@@ -410,7 +422,8 @@ fn add_flanks<C>(tally: &mut Tally<C>, strand: Strand, five: &[Symbol], three: &
 }
 
 /// Walks a read into a sink as the end of a fragment that `mate` says, with
-/// the fragment's `length` for the first read of a pair.
+/// the fragment's `length` for the first read of a pair, and `matches` at
+/// masked positions taken off its edit distance.
 #[inline(always)]
 fn walk_end<S: EventSink>(
     record: &Record,
@@ -419,13 +432,19 @@ fn walk_end<S: EventSink>(
     min_base_quality: u8,
     mate: Mate,
     length: Option<u32>,
+    matches: u32,
 ) -> Result<(), WalkError> {
-    match mate {
-        Mate::Single => walk(record, aligned, sink, min_base_quality),
-        Mate::First | Mate::Last => walk(
+    match (mate, matches) {
+        (Mate::Single, 0) => walk(record, aligned, sink, min_base_quality),
+        _ => walk(
             record,
             aligned,
-            &mut FragmentEnd { sink, mate, length },
+            &mut FragmentEnd {
+                sink,
+                mate,
+                length,
+                matches,
+            },
             min_base_quality,
         ),
     }
@@ -525,6 +544,19 @@ impl Counter for ProfileCounter<'_> {
         let read = || record.to_string();
         match self.resolver.native(record) {
             Ok((aligned, origin)) => {
+                let (aligned, masking) = match (self.mask, record.reference_id, record.position) {
+                    (Some(mask), Some(id), Some(position)) => {
+                        // The bases beside the alignment and its flanks too.
+                        let from = position.saturating_sub(aligned.left.len() as u64 + 1);
+                        let to =
+                            position + record.reference_span() + aligned.right.len() as u64 + 1;
+                        match mask.within(id, from, to) {
+                            [] => (aligned, Masking::default()),
+                            stretches => self.masked.apply(record, position, &aligned, stretches),
+                        }
+                    }
+                    _ => (aligned, Masking::default()),
+                };
                 if self.flanked {
                     flanks(record, &aligned, &mut self.five, &mut self.three);
                     fragment_flanks(mate, &mut self.five, &mut self.three);
@@ -539,6 +571,7 @@ impl Counter for ProfileCounter<'_> {
                         quality,
                         mate,
                         length,
+                        masking.matches,
                     )
                     .map(|()| add_flanks(&mut self.sums.tally, strand, five, three)),
                     Some((stratifier, groups)) => {
@@ -558,6 +591,7 @@ impl Counter for ProfileCounter<'_> {
                                         quality,
                                         mate,
                                         length,
+                                        masking.matches,
                                     )
                                     .map(|()| {
                                         add_flanks(tally, strand, five, three);
@@ -569,6 +603,7 @@ impl Counter for ProfileCounter<'_> {
                                         quality,
                                         mate,
                                         length,
+                                        masking.matches,
                                     )
                                     .map(|()| {
                                         add_flanks(tally, strand, five, three);
@@ -580,6 +615,7 @@ impl Counter for ProfileCounter<'_> {
                                         quality,
                                         mate,
                                         length,
+                                        masking.matches,
                                     )
                                     .map(|()| {
                                         add_flanks(tally, strand, five, three);
@@ -607,6 +643,9 @@ impl Counter for ProfileCounter<'_> {
                     Mate::Single => {}
                     Mate::First => self.sums.mates[0] += 1,
                     Mate::Last => self.sums.mates[1] += 1,
+                }
+                if masking.bases > 0 {
+                    self.sums.masked += 1;
                 }
                 if let Some(counted) = record
                     .reference_id
@@ -691,6 +730,7 @@ pub fn count_sampled<S: RecordSource + ?Sized>(
         by,
         sampling,
         None,
+        None,
         &ReadFilter::DEFAULT,
         Emit::NONE,
         threads,
@@ -733,8 +773,9 @@ impl Window {
 /// `by`, the reads are also counted per group; the tally of all reads is then
 /// the sum of the groups. `selection` says which places the reads are taken
 /// from, if not from everywhere, and `sampling` which of those reads are
-/// looked at, if not all of them. `filter` leaves reads and bases out of
-/// those. `emit` says what else is counted of the reads that are left. The
+/// looked at, if not all of them. `mask` names reference positions whose
+/// bases are taken as `N` ([`crate::mask`]). `filter` leaves reads and bases
+/// out of those. `emit` says what else is counted of the reads that are left. The
 /// result does not depend on `threads` ([`pool`]), nor on whether
 /// `source` hands out every record or only those that may be in the
 /// selection.
@@ -746,6 +787,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     by: &By,
     sampling: &Sampling,
     selection: Option<&Selection>,
+    mask: Option<&Mask>,
     filter: &ReadFilter,
     emit: Emit,
     threads: Threads,
@@ -761,6 +803,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     let mut profile = Profile::new(window, around);
     profile.filter = *filter;
     profile.pairs = pairs;
+    profile.mask = mask.map(|mask| (mask.regions(), mask.positions()));
     // mapDamage's table of base composition counts flanks of its own width.
     let wanted = if emit.mapdamage {
         around.max(MAPDAMAGE_AROUND)
@@ -804,6 +847,8 @@ pub fn count_selected<S: RecordSource + ?Sized>(
                 .map(|stratifier| (stratifier, shared.local())),
             subsample: sampling.subsample,
             selection,
+            mask,
+            masked: MaskedBases::default(),
             filter: *filter,
             used: 0,
             flanked: around > 0,
@@ -918,6 +963,8 @@ pub struct ProfileReport<'a> {
     pub selection: Option<SelectionReport<'a>>,
     /// The kind of library, which says which counts show its damage.
     pub library: Library,
+    /// The BED file of `--mask-bed` as the user named it, if one was given.
+    pub mask: Option<&'a str>,
 }
 
 /// The places whose reads were looked at, for the summary file.
@@ -1630,6 +1677,11 @@ impl ProfileReport<'_> {
                         "positions": positions,
                     }))
                 }),
+                "mask": profile.mask.map(|(regions, positions)| json!({
+                    "file": self.mask,
+                    "regions": regions,
+                    "positions": positions,
+                })),
             },
             "reads": {
                 "records": profile.records,
@@ -1642,6 +1694,7 @@ impl ProfileReport<'_> {
                 "md_differs_from_reference": profile.md_differs,
                 "first_mates": profile.mates[0],
                 "last_mates": profile.mates[1],
+                "masked": profile.masked,
             },
             "reference_composition": profile.genome.map(|genome| {
                 let [a, c, g, t, other] = genome.bases;

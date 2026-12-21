@@ -34,6 +34,7 @@ mod json_layout;
 pub mod legacy;
 pub mod library;
 pub mod mapdamage;
+pub mod mask;
 pub mod md;
 pub mod pairs;
 pub mod plot;

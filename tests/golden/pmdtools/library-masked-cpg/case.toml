@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination --CpG on tests/fixtures/library.sam with the MD tags of a reference masked at the positions of tests/fixtures/mask/library_mask.bed (samtools/calmd-library-masked): the C>T of Cs in CpG context, next to masked positions too."
+inputs = []
+args = ["--deamination", "--CpG"]
+stdin = "../../samtools/calmd-library-masked/expected/calmd.sam"
+stdout_file = "deamination.txt"

@@ -434,6 +434,11 @@ pub struct SummaryFile<'a> {
     /// The first and the last reads of pairs counted as one end of their
     /// fragment.
     mates: [u64; 2],
+    /// The file of `--mask-bed`, its stretches and positions; from format
+    /// 1.7 on.
+    mask: Option<(Option<String>, u64, u64)>,
+    /// Reads used with a masked reference base under them.
+    masked: u64,
     /// Whether the entries have the identities of the reads, from format
     /// 1.5 on.
     identities: bool,
@@ -571,6 +576,25 @@ impl<'a> SummaryFile<'a> {
             ))
         };
 
+        // From format 1.7 on.
+        let mask = match settings.get("mask") {
+            None | Some(Value::Null) => None,
+            Some(mask) => {
+                let mask_at = format!("{settings_at}.mask");
+                let (file, file_at) = field(mask, &mask_at, "file")?;
+                let file = match file {
+                    Value::Null => None,
+                    Value::String(file) => Some(file.clone()),
+                    _ => return Err(wrong(&file_at, "not a string or null")),
+                };
+                Some((
+                    file,
+                    number(mask, &mask_at, "regions")?,
+                    number(mask, &mask_at, "positions")?,
+                ))
+            }
+        };
+
         let library = library(settings, settings_at)?;
         // From format 1.6 on; before, each read was a molecule of its own.
         let pairs = if settings.get("pairs").is_some() {
@@ -636,6 +660,24 @@ impl<'a> SummaryFile<'a> {
                 &format!(
                     "{} first and {} last reads of pairs, but {used} used",
                     mates[0], mates[1]
+                ),
+            ));
+        }
+        let masked = if reads.get("masked").is_some() {
+            number(reads, reads_at, "masked")?
+        } else {
+            0
+        };
+        if masked > used || (mask.is_none() && masked > 0) {
+            return Err(wrong(
+                reads_at,
+                &format!(
+                    "{masked} reads with masked bases, of {used} used{}",
+                    if mask.is_none() {
+                        ", without a mask"
+                    } else {
+                        ""
+                    }
                 ),
             ));
         }
@@ -723,6 +765,8 @@ impl<'a> SummaryFile<'a> {
             library,
             pairs,
             mates,
+            mask,
+            masked,
             identities,
             all,
             groups,
@@ -794,6 +838,11 @@ impl<'a> SummaryFile<'a> {
             library: self.library,
             pairs: self.pairs,
             mates: self.mates,
+            mask: self
+                .mask
+                .as_ref()
+                .map(|(file, regions, positions)| (file.as_deref(), *regions, *positions)),
+            masked: self.masked,
             identities: self.identities,
             all: &self.all,
             groups: self

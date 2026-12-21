@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "PMDtools --deamination on tests/fixtures/library.sam with the MD tags of a reference masked at the positions of tests/fixtures/mask/library_mask.bed (samtools/calmd-library-masked), as nf-core/eager runs it with a reference mask."
+inputs = []
+args = ["--deamination"]
+stdin = "../../samtools/calmd-library-masked/expected/calmd.sam"
+stdout_file = "deamination.txt"
