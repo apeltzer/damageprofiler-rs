@@ -184,7 +184,8 @@ impl Parameters {
 /// that small probabilities keep their digits.
 ///
 /// mapDamage 2.2.3 uses the transpose of this matrix, whose rows do not add up
-/// to 1 unless the four shares are equal (D-38 in `docs/deviations.md`).
+/// to 1 unless the four shares are equal. This tool uses the correct matrix
+/// everywhere, by decision (D-38 in `docs/deviations.md`).
 pub fn substitution_matrix(theta: f64, rho: f64, composition: &Composition) -> [[f64; 4]; 4] {
     let shares = &composition.0;
     // 0 for purines, 1 for pyrimidines, which alternate in A, C, G, T.
@@ -329,7 +330,7 @@ fn share_of_c_to_t(pairs: &Pairs) -> Option<f64> {
     };
     let (c_to_t, g_to_a) = (frequency(C, T)?, frequency(G, A)?);
     let both = g_to_a + c_to_t;
-    (both > 0.0).then(|| c_to_t / both)
+    (both > 0.0).then_some(c_to_t / both)
 }
 
 /// The probability of each read base (column) under a reference base (row):

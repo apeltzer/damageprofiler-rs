@@ -141,7 +141,7 @@ impl Library {
     pub fn frequency(self, counts: &Counts, end: End, position: u32) -> Option<f64> {
         let (covered, changed) = self.counted(counts, end, position);
         // Counts stay far below 2^53, so both conversions are exact.
-        (covered > 0).then(|| changed as f64 / covered as f64)
+        (covered > 0).then_some(changed as f64 / covered as f64)
     }
 }
 
