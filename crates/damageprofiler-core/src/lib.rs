@@ -18,12 +18,15 @@
 //!    library.
 //! 7. [`pool`] runs the pass on one thread or on many, with the same result.
 //! 8. [`sampling`] says which reads are counted when not all of them are.
+//! 9. [`briggs`] gives the likelihood of a model of the damage, as mapDamage
+//!    has it.
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
 //! Java hash map hands out its keys, and [`legacy`] writes the files of the
 //! Java tool.
 
+pub mod briggs;
 pub mod counts;
 pub mod filter;
 pub mod grouping;

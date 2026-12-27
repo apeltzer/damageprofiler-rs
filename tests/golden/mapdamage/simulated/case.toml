@@ -1,0 +1,5 @@
+tool = "mapdamage"
+description = "mapDamage 2.2.3 without the Bayesian step on 2,000 reads with damage drawn after the Briggs model (tests/fixtures/make_simulated.py), whose share of C>T among C>T and G>A changes along the read. Its misincorporation.txt is what r/briggs-simulated reads."
+inputs = ["../../../fixtures/simulated.sam", "../../../fixtures/simulated.fa"]
+args = ["-i", "simulated.sam", "-r", "simulated.fa", "-d", "out", "--no-stats"]
+output_dir = "out"

@@ -209,7 +209,7 @@ fn distance_texts(run: &Run, stratum: &str) -> (String, String) {
                 reads += count;
             }
         }
-        (reads > 0.0).then(|| sum / reads)
+        (reads > 0.0).then_some(sum / reads)
     };
     (
         decimals(mean("edit_distance.tsv", "edit_distance"), 2),
