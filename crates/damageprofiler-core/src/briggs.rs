@@ -24,6 +24,7 @@
 //! mapDamage, which then stops. See `docs/decisions/0026-briggs-likelihood.md`.
 
 mod fit;
+pub mod mcmc;
 mod smoother;
 
 pub use fit::{Estimate, Fit, FitOptions, Parameter, fit};

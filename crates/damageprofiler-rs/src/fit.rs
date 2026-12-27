@@ -1,18 +1,26 @@
 //! `fit`: the parameters of the damage model of Briggs et al., in the
 //! formulation of mapDamage, that make the counts of a run of `profile` most
-//! likely, with 95% confidence intervals, for all reads and for each group.
+//! likely, with 95% confidence intervals, for all reads and for each group;
+//! with `--mcmc` also draws from their posterior distribution.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use clap::{Args, ValueEnum};
+use damageprofiler_core::briggs::mcmc::{
+    Chain, ChainOptions, iterations_csv, quantile, sample, summarise, summary_csv,
+};
 use damageprofiler_core::briggs::{
     Composition, Data, Estimate, Fit, FitOptions, Model, NickModel, Smoother, fit, pairs_from,
 };
 use damageprofiler_core::counts::{Counts, End};
 use damageprofiler_core::library::{Strandedness, Treatment};
+use damageprofiler_core::mapdamage;
+use damageprofiler_core::plot::{self, chain::Trace};
 use serde_json::{Value, json};
 
 use crate::input::Failure;
@@ -31,6 +39,39 @@ enum Nicks {
     Raw,
     /// All at the 5' end, none at the 3' end
     Fixed,
+}
+
+/// Which ends are fitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Ends {
+    /// The 5' and the 3' end
+    Both,
+    /// The 5' end alone
+    #[value(name = "5p")]
+    Five,
+    /// The 3' end alone
+    #[value(name = "3p")]
+    Three,
+}
+
+impl Ends {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Both => "both",
+            Self::Five => "5p",
+            Self::Three => "3p",
+        }
+    }
+}
+
+/// A layout of another tool that `--emit` writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Format {
+    /// Stats_out_MCMC_iter.csv, Stats_out_MCMC_iter_summ_stat.csv,
+    /// Stats_out_MCMC_trace.pdf and Stats_out_MCMC_hist.pdf of mapDamage
+    /// 2.2.3, of all reads, in compat/mapdamage/results_<input name>/
+    #[value(name = "mapdamage-2.2.3")]
+    MapDamage,
 }
 
 /// Options of `fit`.
@@ -63,6 +104,68 @@ pub struct Options {
     /// Fit the overhangs of the 3' end on their own
     #[arg(long)]
     different_overhangs: bool,
+
+    /// Which ends to fit
+    #[arg(long, value_enum, default_value = "both")]
+    ends: Ends,
+
+    /// Threads for the groups. The files are the same for any number
+    #[arg(short = '@', long, value_name = "N", default_value_t = 1,
+          value_parser = clap::value_parser!(u32).range(1..=crate::input::MOST_THREADS as i64))]
+    threads: u32,
+
+    /// Also draw from the posterior distribution of the parameters, with the
+    /// Markov chain and the priors of mapDamage, and write posterior.tsv
+    #[arg(long, help_heading = "Posterior distribution")]
+    mcmc: bool,
+
+    /// Seed of the random numbers. The same seed gives the same draws
+    #[arg(
+        long,
+        value_name = "SEED",
+        default_value = "0",
+        requires = "mcmc",
+        help_heading = "Posterior distribution"
+    )]
+    seed: u64,
+
+    /// Iterations that are kept
+    #[arg(long = "iter", value_name = "N", default_value = "50000", requires = "mcmc",
+          value_parser = clap::value_parser!(u32).range(2..=10_000_000),
+          help_heading = "Posterior distribution")]
+    iterations: u32,
+
+    /// Iterations of each round of burn-in
+    #[arg(long = "burn", value_name = "N", default_value = "10000", requires = "mcmc",
+          value_parser = clap::value_parser!(u32).range(0..=10_000_000),
+          help_heading = "Posterior distribution")]
+    burn_in: u32,
+
+    /// Rounds of burn-in, after each of which the sizes of the steps are
+    /// adjusted; 0 is one round without
+    #[arg(long, value_name = "N", default_value = "10", requires = "mcmc",
+          value_parser = clap::value_parser!(u32).range(0..=1_000),
+          help_heading = "Posterior distribution")]
+    adjust: u32,
+
+    /// Draw the dispersion of the lengths of overhangs too, which are
+    /// negative binomial then and not geometric
+    #[arg(
+        long = "var-disp",
+        requires = "mcmc",
+        help_heading = "Posterior distribution"
+    )]
+    varying_dispersion: bool,
+
+    /// Also write the files of another tool
+    #[arg(
+        long,
+        value_enum,
+        value_name = "FORMAT",
+        requires = "mcmc",
+        help_heading = "Posterior distribution"
+    )]
+    emit: Option<Format>,
 }
 
 fn usage(message: String) -> Failure {
@@ -86,9 +189,14 @@ fn json_number(value: f64) -> Value {
 }
 
 /// The bases A, C, G and T under the reads at the fitted positions.
-fn bases_under_reads(counts: &Counts, positions: u32) -> [u64; 4] {
+fn bases_under_reads(counts: &Counts, ends: Ends, positions: u32) -> [u64; 4] {
     let mut bases = [0; 4];
-    for end in [End::Five, End::Three] {
+    let ends = match ends {
+        Ends::Both => &[End::Five, End::Three][..],
+        Ends::Five => &[End::Five],
+        Ends::Three => &[End::Three],
+    };
+    for &end in ends {
         for pairs in pairs_from(counts, end, positions) {
             for (sum, row) in bases.iter_mut().zip(pairs) {
                 *sum += row.iter().sum::<u64>();
@@ -104,6 +212,111 @@ struct Fitted {
     reads: u64,
     fell_back: bool,
     fit: Option<Fit>,
+    posterior: Option<Posterior>,
+}
+
+/// The posterior distribution of a parameter as it is reported.
+struct Row {
+    name: &'static str,
+    /// Mean, standard deviation, median, and the ends of the central 95%.
+    numbers: [f64; 5],
+    effective_draws: f64,
+    acceptance: f64,
+}
+
+struct Posterior {
+    rows: Vec<Row>,
+    /// The draws, kept for the files of mapDamage alone.
+    chain: Option<Chain>,
+}
+
+impl Posterior {
+    fn new(chain: Chain, keep: bool) -> Self {
+        let rows = chain
+            .parameters
+            .iter()
+            .map(|&parameter| {
+                let mut draws = chain.values(parameter);
+                let summary = summarise(&draws);
+                draws.sort_by(f64::total_cmp);
+                Row {
+                    name: parameter.name(),
+                    numbers: [
+                        summary.mean,
+                        summary.standard_deviation,
+                        quantile(&draws, 0.5),
+                        quantile(&draws, 0.025),
+                        quantile(&draws, 0.975),
+                    ],
+                    effective_draws: summary.effective_draws,
+                    acceptance: summary.acceptance,
+                }
+            })
+            .collect();
+        Self {
+            rows,
+            chain: keep.then_some(chain),
+        }
+    }
+}
+
+/// Effective draws below which a posterior distribution is called unsure.
+const FEW_DRAWS: f64 = 100.0;
+
+/// Runs `work` for the numbers below `n` on some threads; the results are in
+/// the order of the numbers.
+fn on_threads<T: Send>(n: usize, threads: u32, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::with_capacity(n));
+    std::thread::scope(|scope| {
+        for _ in 0..(threads as usize).min(n) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= n {
+                        break;
+                    }
+                    let result = work(index);
+                    results
+                        .lock()
+                        .expect("no thread panicked")
+                        .push((index, result));
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().expect("no thread panicked");
+    results.sort_by_key(|&(index, _)| index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// The files of mapDamage, by name.
+fn mapdamage_files(chain: &Chain, input: &str) -> Vec<(&'static str, Vec<u8>)> {
+    let columns = chain.columns();
+    let traces: Vec<Trace<'_>> = columns
+        .iter()
+        .map(|(name, draws)| Trace { name, draws })
+        .collect();
+    let trace = plot::chain::traces("Draws from the posterior distribution", input, &traces);
+    let histogram = plot::chain::histograms("Posterior distribution", input, &traces);
+    vec![
+        (
+            "Stats_out_MCMC_iter.csv",
+            iterations_csv(&columns).into_bytes(),
+        ),
+        (
+            "Stats_out_MCMC_iter_summ_stat.csv",
+            summary_csv(&columns).into_bytes(),
+        ),
+        (
+            "Stats_out_MCMC_trace.pdf",
+            plot::pdf("Draws from the posterior distribution", &[&trace]),
+        ),
+        (
+            "Stats_out_MCMC_hist.pdf",
+            plot::pdf("Posterior distribution", &[&histogram]),
+        ),
+    ]
 }
 
 fn run(options: &Options) -> Result<(), Failure> {
@@ -120,6 +333,11 @@ fn run(options: &Options) -> Result<(), Failure> {
         Some(positions) => positions,
         None => POSITIONS.min(window),
     };
+    if options.different_overhangs && options.ends != Ends::Both {
+        return Err(usage(
+            "--different-overhangs needs both ends, not --ends 5p or 3p".to_owned(),
+        ));
+    }
     let library = summary.library();
     let single_stranded = library.strandedness == Strandedness::Single;
     if single_stranded && options.nicks != Nicks::Smoothed {
@@ -155,7 +373,10 @@ fn run(options: &Options) -> Result<(), Failure> {
     } else if let Some(bases) = summary.reference_composition() {
         ("reference", bases)
     } else {
-        ("reads", bases_under_reads(&summary.all().counts, positions))
+        (
+            "reads",
+            bases_under_reads(&summary.all().counts, options.ends, positions),
+        )
     };
     let all: u64 = bases.iter().sum();
     let shares = bases.map(|base| base as f64 / all as f64);
@@ -188,38 +409,68 @@ fn run(options: &Options) -> Result<(), Failure> {
         rho_is_one: options.jukes_cantor,
         different_overhangs: options.different_overhangs,
     };
+    let chain_options = options.mcmc.then_some(ChainOptions {
+        seed: options.seed,
+        adjust: options.adjust,
+        burn_in: options.burn_in,
+        iterations: options.iterations,
+        varying_dispersion: options.varying_dispersion,
+    });
     let fit_one = |stratum: &str, reads: u64, counts: &Counts| -> Result<Fitted, Failure> {
         let mut fell_back = false;
         let mut result = None;
+        let mut posterior = None;
         if let Some(composition) = composition {
-            let model = Data::both(
-                &pairs_from(counts, End::Five, positions),
-                &pairs_from(counts, End::Three, positions),
-            )
+            let five = || pairs_from(counts, End::Five, positions);
+            let three = || pairs_from(counts, End::Three, positions);
+            let model = match options.ends {
+                Ends::Both => Data::both(&five(), &three()),
+                Ends::Five => Data::five_prime(&five()),
+                Ends::Three => Data::three_prime(&three()),
+            }
             .and_then(|data| Model::new(data, composition, nick_model))
             .map_err(|error| Failure::input(error.to_string()))?;
             result = fit(&model, fit_options);
             fell_back = model.nicks().fell_back();
+            if let (Some(chain_options), Some(fit)) = (&chain_options, &result) {
+                let chain = sample(&model, fit, fit_options, chain_options);
+                let keep = options.emit.is_some() && stratum == "all";
+                posterior = Some(Posterior::new(chain, keep));
+            }
         }
         Ok(Fitted {
             stratum: stratum.to_owned(),
             reads,
             fell_back,
             fit: result,
+            posterior,
         })
     };
-    let mut fitted = vec![fit_one("all", summary.all().reads, &summary.all().counts)?];
-    for (name, tally) in summary.groups() {
-        fitted.push(fit_one(name, tally.reads, &tally.counts)?);
-    }
+    let groups: Vec<_> = summary.groups().collect();
+    let fitted = on_threads(groups.len() + 1, options.threads, |index| {
+        match index.checked_sub(1) {
+            None => fit_one("all", summary.all().reads, &summary.all().counts),
+            Some(index) => {
+                let (name, tally) = &groups[index];
+                fit_one(name, tally.reads, &tally.counts)
+            }
+        }
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
 
     let mut table = String::from("stratum\treads\tparameter\testimate\tlower\tupper\n");
+    let mut draws = String::from(
+        "stratum\treads\tparameter\tmean\tsd\tmedian\tlower\tupper\teffective_draws\tacceptance\n",
+    );
+    let mut few = 0;
     let mut strata = Vec::new();
     for Fitted {
         stratum,
         reads,
         fell_back,
         fit,
+        posterior,
     } in &fitted
     {
         let estimates = fit.as_ref().map_or(&[][..], |fit| &fit.estimates);
@@ -253,15 +504,48 @@ fn run(options: &Options) -> Result<(), Failure> {
                 )
             })
             .collect();
-        strata.push(json!({
+        let mut stratum_json = json!({
             "name": stratum,
             "reads": reads,
             "nicks": if *fell_back { "fixed" } else { nicks },
             "log_likelihood": fit.as_ref().map(|fit| fit.log_likelihood),
             "parameters": parameters,
-        }));
+        });
+        if let Some(posterior) = posterior {
+            let mut object = serde_json::Map::new();
+            for row in &posterior.rows {
+                write!(draws, "{stratum}\t{reads}\t{}", row.name).expect("writing to a string");
+                for value in row.numbers {
+                    write!(draws, "\t{}", number(value)).expect("writing to a string");
+                }
+                writeln!(
+                    draws,
+                    "\t{:.0}\t{}",
+                    row.effective_draws,
+                    number(row.acceptance)
+                )
+                .expect("writing to a string");
+                let [mean, sd, median, lower, upper] = row.numbers.map(json_number);
+                object.insert(
+                    row.name.to_owned(),
+                    json!({
+                        "mean": mean, "sd": sd, "median": median, "lower": lower, "upper": upper,
+                        "effective_draws": json_number(row.effective_draws.round()),
+                        "acceptance": json_number(row.acceptance),
+                    }),
+                );
+            }
+            few += usize::from(
+                posterior
+                    .rows
+                    .iter()
+                    .any(|row| row.effective_draws < FEW_DRAWS),
+            );
+            stratum_json["posterior"] = Value::Object(object);
+        }
+        strata.push(stratum_json);
     }
-    let document = json!({
+    let mut document = json!({
         "tool_name": "damageprofiler-rs",
         "tool_version": damageprofiler_core::VERSION,
         "format_version": "0.1",
@@ -276,20 +560,44 @@ fn run(options: &Options) -> Result<(), Failure> {
             },
             "nicks": nicks,
             "different_overhangs": options.different_overhangs,
+            "ends": options.ends.name(),
             "confidence": 0.95,
         },
         "strata": strata,
     });
+    if options.mcmc {
+        document["settings"]["mcmc"] = json!({
+            "seed": options.seed,
+            "iterations": options.iterations,
+            "burn_in": options.burn_in,
+            "adjust": options.adjust,
+            "varying_dispersion": options.varying_dispersion,
+        });
+    }
     let json = serde_json::to_string_pretty(&document).expect("written to a string") + "\n";
-    fs::create_dir_all(&options.outdir)
-        .and_then(|()| fs::write(options.outdir.join("fit.tsv"), table))
-        .and_then(|()| fs::write(options.outdir.join("fit.json"), json))
-        .map_err(|error| {
-            Failure::input(format!(
-                "cannot write to {}: {error}",
-                options.outdir.display()
-            ))
-        })?;
+    let mut files = vec![
+        (options.outdir.join("fit.tsv"), table.into_bytes()),
+        (options.outdir.join("fit.json"), json.into_bytes()),
+    ];
+    if options.mcmc {
+        files.push((options.outdir.join("posterior.tsv"), draws.into_bytes()));
+    }
+    if let Some(chain) = fitted[0].posterior.as_ref().and_then(|p| p.chain.as_ref()) {
+        let folder = options
+            .outdir
+            .join("compat")
+            .join("mapdamage")
+            .join(mapdamage::folder(summary.input()));
+        for (name, content) in mapdamage_files(chain, summary.input()) {
+            files.push((folder.join(name), content));
+        }
+    }
+    for (path, content) in &files {
+        let folder = path.parent().expect("a file in a folder");
+        fs::create_dir_all(folder)
+            .and_then(|()| fs::write(path, content))
+            .map_err(|error| Failure::input(format!("cannot write {}: {error}", path.display())))?;
+    }
 
     let empty = fitted.iter().filter(|group| group.fit.is_none()).count();
     if empty > 0 {
@@ -303,7 +611,19 @@ fn run(options: &Options) -> Result<(), Failure> {
             of(fitted.len())
         );
     }
-    eprintln!("2 files written to {}", options.outdir.display());
+    if few > 0 {
+        eprintln!(
+            "warning: the draws of a parameter are worth fewer than {FEW_DRAWS} independent ones \
+             in {few} of {}; see effective_draws in posterior.tsv. More of them (--iter) or \
+             more reads help",
+            of(fitted.len())
+        );
+    }
+    eprintln!(
+        "{} files written to {}",
+        files.len(),
+        options.outdir.display()
+    );
     Ok(())
 }
 

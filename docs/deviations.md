@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-40 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-42 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -84,13 +84,15 @@ Beyond what mapDamage can do, `profile` needs no FASTA file when the reads have 
 
 ### The damage model
 
-`fit` uses the likelihood of mapDamage's damage model ([decision 0026](decisions/0026-briggs-likelihood.md)) and finds its maximum ([decision 0027](decisions/0027-maximum-likelihood.md)), where mapDamage samples from the posterior. The recorded numbers are in `tests/golden/r/briggs-*`.
+`fit` uses the likelihood of mapDamage's damage model ([decision 0026](decisions/0026-briggs-likelihood.md)) and finds its maximum ([decision 0027](decisions/0027-maximum-likelihood.md)), and with `--mcmc` draws from the posterior distribution as mapDamage does ([decision 0028](decisions/0028-mcmc.md)). The recorded numbers are in `tests/golden/r/briggs-*`.
 
 | ID | mapDamage 2.2.3 | `damageprofiler_core::briggs` | Shown by |
 | --- | --- | --- | --- |
 | D-38 | The matrix of HKY85 is transposed: under a reference `A`, the likelihood takes the probability of `A` given `C` for that of `C` given `A`. Unless the four bases are equally frequent, the probabilities under a reference base do not add up to 1. `--jukes-cantor` is not affected. | The matrix the right way round, by decision of the maintainer (2026-12-27), and no option for the transpose. On real data this moves `theta` and `rho` by 5 to 27%, and `delta_s` and `lambda` by up to 49% where little damage is left ([measurement](decisions/0027-maximum-likelihood.md#the-effect-of-mapdamages-transposed-matrix)). | the lines `pmat` of `briggs-simulated`: the first row adds up to 1.00126, the first column to 1 |
 | D-39 | A substitution that has probability 0 and was not seen gives NaN, and the run stops; so does `Lambda` = 0. | What was not seen adds nothing, and with `lambda` = 0 every position is in an overhang with probability 1/2, the limit. | the lines `lambda` with 0 in `briggs-simulated`; unit tests in `briggs.rs` |
 | D-40 | A base deleted from the read counts as read unchanged. | It is left out, as in the frequencies of `profile`. | `pairs_from` in `briggs.rs` |
+| D-41 | With `--diff-hangs`, a new `LambdaRight` is accepted but not put into the vector of overhangs that the other parameters use (`cp$laVecRight`, not `cp$laVec`). Until `Lambda` moves, they are judged against the old one, and the `LogLik` of a draw is not that of its parameters (open issue #65 of mapDamage). | Every step uses the current values of all parameters. | `updateLambdaRight` in `postConditonal.R`; the test `steps_are_adjusted_and_both_ends_follow_lambda_unless_they_are_different` in `briggs/mcmc.rs` |
+| D-42 | The Markov chain has no seed, so no two runs agree. It begins at the best of 30 optimisations from random starts. | A seed, 0 unless given, and a start at the maximum of the likelihood. | `runGeneral.R`, `start.R` |
 
 ## PMDtools 0.60
 

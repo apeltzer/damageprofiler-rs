@@ -57,6 +57,9 @@ pub enum Parameter {
     Lambda,
     /// [`Parameters::lambda_right`]
     LambdaRight,
+    /// [`Parameters::dispersion`], which [`super::mcmc`] can draw and
+    /// [`fit`] leaves as it is.
+    Dispersion,
 }
 
 impl Parameter {
@@ -69,6 +72,7 @@ impl Parameter {
             Self::DeltaS => "delta_s",
             Self::Lambda => "lambda",
             Self::LambdaRight => "lambda_right",
+            Self::Dispersion => "dispersion",
         }
     }
 
@@ -78,11 +82,13 @@ impl Parameter {
         match self {
             Self::Theta => (0.0, 10.0),
             Self::Rho => (1e-6, 1e6),
+            Self::Dispersion => (0.0, f64::INFINITY),
             _ => (0.0, 1.0),
         }
     }
 
-    fn get(self, at: &Parameters) -> f64 {
+    /// Its value among all parameters.
+    pub fn get(self, at: &Parameters) -> f64 {
         match self {
             Self::Theta => at.theta,
             Self::Rho => at.rho,
@@ -90,12 +96,13 @@ impl Parameter {
             Self::DeltaS => at.delta_s,
             Self::Lambda => at.lambda,
             Self::LambdaRight => at.lambda_right,
+            Self::Dispersion => at.dispersion,
         }
     }
 
     /// Sets the value, cut to the bounds. Without a `lambda_right` of its own
     /// (`shared`), the 3' end follows `lambda`.
-    fn set(self, at: &mut Parameters, value: f64, shared: bool) {
+    pub(super) fn set(self, at: &mut Parameters, value: f64, shared: bool) {
         let (least, most) = self.bounds();
         let value = value.clamp(least, most);
         match self {
@@ -110,6 +117,7 @@ impl Parameter {
                 }
             }
             Self::LambdaRight => at.lambda_right = value,
+            Self::Dispersion => at.dispersion = value,
         }
     }
 
@@ -280,10 +288,10 @@ struct Point {
     height: f64,
 }
 
-struct Climb<'a> {
-    model: &'a Model,
+pub(super) struct Climb<'a> {
+    pub(super) model: &'a Model,
     /// Whether both ends have the same overhangs.
-    shared: bool,
+    pub(super) shared: bool,
 }
 
 impl Climb<'_> {
@@ -411,7 +419,7 @@ impl Climb<'_> {
 
     /// The standard error of each free parameter by the information at a
     /// point, to begin the search for the ends of the intervals with.
-    fn standard_errors(&self, at: &Parameters, free: &[Parameter]) -> Vec<f64> {
+    pub(super) fn standard_errors(&self, at: &Parameters, free: &[Parameter]) -> Vec<f64> {
         let (_, information) = self.slope_and_information(at, free);
         information
             .iter()

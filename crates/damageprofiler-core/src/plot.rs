@@ -15,6 +15,7 @@
 //! divisions only, so that a plot is the same file on every platform
 //! (`docs/decisions/0008-determinism.md`).
 
+pub mod chain;
 mod colour;
 mod drawing;
 mod pdf;
