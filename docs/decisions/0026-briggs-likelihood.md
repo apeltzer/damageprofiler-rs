@@ -46,6 +46,7 @@ From `Rscripts/stats/` (`main.R`, `function.R`, `data.R`), and confirmed by the 
   | Log-likelihood with mapDamage's matrix | 192 | 1e-7 |
 
   The 96 with Jukes-Cantor are also compared without a matrix from outside.
+- **Recorded on one processor, checked on another.** The cases were recorded under emulation on a Mac. On the x86_64 machines of CI, R's `eigen()` gives the HKY85 matrix with other last digits, about 1e-16 apart. So these four cases have a tolerance of 1e-11 in `cargo xtask golden --check`, relative for numbers above 1; every other case is still compared byte for byte.
 - **The smoother at other lengths.** Compared once with gam 1.22-8 on R 4.6.2 for all 45 lengths from 5 to 49: the largest difference is 1.3e-9. For 12 positions that gam gives what the one in mapDamage's container gave. The ignored test `the_smoother_is_that_of_gam_at_other_lengths` repeats it.
 - **Properties.** The rows of the matrix add up to 1 and keep the composition; two steps of time are one of their sum; the likelihoods of all outcomes of a small draw add up to 1.
 - **Platforms.** The tests, with the comparison to the last bit, pass as an arm64 build and as an x86_64 build under Rosetta 2.
