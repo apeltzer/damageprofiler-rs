@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-27 |
+| Status | Accepted on 2026-12-27. The matrix of substitutions was put to the maintainer, who chose the correct one the same day |
 | Issue | M5-01 |
 | Question | [PLAN.md](../../PLAN.md), milestone M5: "Briggs-model likelihood in mapDamage's formulation, HKY85 and Jukes-Cantor" |
 | Code | [`briggs.rs`](../../crates/damageprofiler-core/src/briggs.rs) and [`briggs/smoother.rs`](../../crates/damageprofiler-core/src/briggs/smoother.rs). No command uses them yet: `fit` comes with M5-02 |
@@ -21,7 +21,10 @@ From `Rscripts/stats/` (`main.R`, `function.R`, `data.R`), and confirmed by the 
 
 ## Decision
 
-- **The same model, with the matrix the right way round** (D-38 in [docs/deviations.md](../deviations.md#the-damage-model)). This follows decision [0017](0017-mapdamage-tables.md): the function, not the defect. *Alternative:* mapDamage's transpose, for numbers closer to its estimates. How far the estimates differ is for M5-02 and M5-06 to measure. `Model::log_likelihood_with` takes any matrix, so the tests compare every other part with mapDamage, and a mode with the transpose would be a small change.
+- **The same model, with the matrix the right way round** (D-38 in [docs/deviations.md](../deviations.md#the-damage-model)). This follows decision [0017](0017-mapdamage-tables.md): the function, not the defect. *Alternative, turned down by the maintainer on 2026-12-27:* mapDamage's transpose, for numbers closer to its estimates.
+  - It holds for all that is built on this likelihood: the fit (M5-02), the MCMC (M5-03) and the correction probabilities (M5-04), also where they write files in mapDamage's layout. There is no option for the transpose.
+  - Estimates with HKY85 can therefore differ from mapDamage's for a reason that is not an error of this tool. How far is not measured yet; M5-02 and M5-06 have to measure and report it. With `--jukes-cantor` both tools have the same matrix, so that is where their estimates can be compared directly.
+  - The transpose stays in the tests alone. `Model::log_likelihood_with` takes any matrix, so they can compare every other part with mapDamage.
 - **0 where nothing happened.** A count of 0 with probability 0 adds nothing. mapDamage has NaN there, and stops. `lambda` = 0 gives an overhang probability of 1/2 at every position, the limit, where R has NaN (D-39).
 - **A closed form for HKY85**, written with `expm1`, so no eigenvectors and no linear-algebra crate. Jukes-Cantor is HKY85 with equal shares and `rho` = 1, not code of its own.
 - **gam's smoother in own code**, for 5 to 49 positions. It is linear in the data, so it is a matrix that depends on the number of positions alone. gam's search for its smoothing parameter stops at a trace of 4.99974 where 5 is meant, and R's code integrates with 0.333 for a third; both are taken over, since a smoother with a trace of exactly 5 differs in the fifth decimal. Below 5 positions the trace cannot be 5, and from 50 on gam places fewer knots than positions; both are an error that names the range. *Alternative:* a trace of exactly 5, which is simpler and as good a smoother, but could not be tested against mapDamage closely.

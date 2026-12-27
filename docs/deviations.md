@@ -88,7 +88,7 @@ The likelihood of mapDamage's damage model is in the library; no command uses it
 
 | ID | mapDamage 2.2.3 | `damageprofiler_core::briggs` | Shown by |
 | --- | --- | --- | --- |
-| D-38 | The matrix of HKY85 is transposed: under a reference `A`, the likelihood takes the probability of `A` given `C` for that of `C` given `A`. Unless the four bases are equally frequent, the probabilities under a reference base do not add up to 1. `--jukes-cantor` is not affected. | The matrix the right way round. | the lines `pmat` of `briggs-simulated`: the first row adds up to 1.00126, the first column to 1 |
+| D-38 | The matrix of HKY85 is transposed: under a reference `A`, the likelihood takes the probability of `A` given `C` for that of `C` given `A`. Unless the four bases are equally frequent, the probabilities under a reference base do not add up to 1. `--jukes-cantor` is not affected. | The matrix the right way round, by decision of the maintainer (2026-12-27), and no option for the transpose. Estimates with HKY85 can differ from mapDamage's for this reason; by how much is not measured yet. | the lines `pmat` of `briggs-simulated`: the first row adds up to 1.00126, the first column to 1 |
 | D-39 | A substitution that has probability 0 and was not seen gives NaN, and the run stops; so does `Lambda` = 0. | What was not seen adds nothing, and with `lambda` = 0 every position is in an overhang with probability 1/2, the limit. | the lines `lambda` with 0 in `briggs-simulated`; unit tests in `briggs.rs` |
 
 ## PMDtools 0.60
