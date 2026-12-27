@@ -68,6 +68,10 @@ struct Case {
     /// Store standard output and standard error as `_stdout.txt` and `_stderr.txt`.
     #[serde(default)]
     keep_streams: bool,
+    /// How far a number may be from the stored one with `--check`, relative
+    /// to the stored number and at least to 1. For numbers whose last digits
+    /// depend on the processor; without it the bytes have to be the same.
+    tolerance: Option<f64>,
 }
 
 /// An input file and the path it gets in the working directory.
@@ -132,11 +136,12 @@ pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
 
         if check {
             let stored = read_tree(&dir.join("expected"))?;
-            if stored == result.outputs {
+            let different = differences(&stored, &result.outputs, case.tolerance);
+            if different.is_empty() {
                 println!("ok       {name}");
             } else {
                 println!("DRIFT    {name}");
-                for line in differences(&stored, &result.outputs) {
+                for line in different {
                     println!("           {line}");
                 }
                 drifted.push(name);
@@ -221,8 +226,35 @@ pub(crate) fn image(tool: &Tool) -> String {
     format!("{}@{}", tool.image, tool.digest)
 }
 
+/// Whether two lines are the same, but for numbers within the tolerance in the
+/// fields between their tabs.
+fn same_line(stored: &[u8], now: &[u8], tolerance: Option<f64>) -> bool {
+    if stored == now {
+        return true;
+    }
+    let (Some(tolerance), Ok(stored), Ok(now)) = (
+        tolerance,
+        std::str::from_utf8(stored),
+        std::str::from_utf8(now),
+    ) else {
+        return false;
+    };
+    stored.split('\t').count() == now.split('\t').count()
+        && stored.split('\t').zip(now.split('\t')).all(|(a, b)| {
+            a == b
+                || match (a.parse::<f64>(), b.parse::<f64>()) {
+                    (Ok(a), Ok(b)) => {
+                        a.is_finite()
+                            && b.is_finite()
+                            && (a - b).abs() <= tolerance * a.abs().max(1.0)
+                    }
+                    _ => false,
+                }
+        })
+}
+
 /// How the files a tool wrote now differ from the stored ones, one line per file.
-fn differences(stored: &Outputs, now: &Outputs) -> Vec<String> {
+fn differences(stored: &Outputs, now: &Outputs, tolerance: Option<f64>) -> Vec<String> {
     let clip = |line: &[u8]| -> String {
         let text = String::from_utf8_lossy(line);
         let mut shown: String = text.chars().take(160).collect();
@@ -242,7 +274,8 @@ fn differences(stored: &Outputs, now: &Outputs) -> Vec<String> {
                 loop {
                     number += 1;
                     match (old_lines.next(), new_lines.next()) {
-                        (Some(a), Some(b)) if a == b => {}
+                        (Some(a), Some(b)) if same_line(a, b, tolerance) => {}
+                        (None, None) => break,
                         (a, b) => {
                             let show = |line: Option<&[u8]>| {
                                 line.map_or("(the file ends)".to_string(), |l| {
@@ -496,14 +529,14 @@ mod tests {
             ("b.txt", "1\n"),
             ("c.txt", "same\n"),
         ]);
-        assert!(differences(&stored, &stored).is_empty());
+        assert!(differences(&stored, &stored, None).is_empty());
         let now = tree(&[
             ("a.txt", "x\nY\nz\n"),
             ("c.txt", "same\n"),
             ("d.txt", "new\n"),
         ]);
         assert_eq!(
-            differences(&stored, &now),
+            differences(&stored, &now, None),
             [
                 "a.txt: line 2 was `y` and is `Y`",
                 "b.txt: stored, but not written now",
@@ -517,13 +550,51 @@ mod tests {
             ("c.txt", "same\n"),
         ]);
         assert_eq!(
-            differences(&stored, &longer),
+            differences(&stored, &longer, None),
             ["a.txt: line 4 was `` and is `more`"]
         );
         let shorter = tree(&[("a.txt", "x\ny"), ("b.txt", "1\n"), ("c.txt", "same\n")]);
         assert_eq!(
-            differences(&stored, &shorter),
+            differences(&stored, &shorter, None),
             ["a.txt: line 3 was `z` and is (the file ends)"]
+        );
+    }
+
+    #[test]
+    fn numbers_may_differ_by_the_tolerance_of_a_case_and_nothing_else_may() {
+        let stored = b"pmat\thky85\t0.0016339487999999128\t-1120.095197823754";
+        let near = b"pmat\thky85\t0.001633948799999916\t-1120.0951978237552";
+        assert!(!same_line(stored, near, None));
+        assert!(same_line(stored, near, Some(1e-11)));
+        for other in [
+            "pmat\thky85\t0.0016339488999999128\t-1120.095197823754",
+            "pmat\thky85\t0.0016339487999999128\t-1120.0951979",
+            "pmat\tjukes\t0.0016339487999999128\t-1120.095197823754",
+            "pmat\thky85\t0.0016339487999999128",
+            "pmat\thky85\t0.0016339487999999128\tNaN",
+            "pmat\thky85\t0.0016339487999999128\t-Inf",
+        ] {
+            assert!(!same_line(stored, other.as_bytes(), Some(1e-11)), "{other}");
+        }
+        assert!(!same_line(b"-Inf", b"-1120", Some(1e-11)));
+        assert!(!same_line(b"496", b"497", Some(1e-11)));
+
+        let file = |text: &str| Outputs::from([("a.txt".to_string(), text.as_bytes().to_vec())]);
+        assert!(
+            differences(
+                &file("1\n0.5\n"),
+                &file("1\n0.5000000000000001\n"),
+                Some(1e-11)
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            differences(
+                &file("1\n0.5\n"),
+                &file("1\n0.5000000000000001\n2\n"),
+                Some(1e-11)
+            ),
+            ["a.txt: line 3 was `` and is `2`"]
         );
     }
 }
