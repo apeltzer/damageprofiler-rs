@@ -10,6 +10,7 @@
 //!
 //! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
+mod fit;
 mod input;
 mod legacy;
 mod profile;
@@ -52,8 +53,8 @@ enum Command {
     },
     /// Draw the plots and report.html again from the summary file of profile
     Report(Box<report::Options>),
-    /// Estimate damage model parameters
-    Fit,
+    /// Estimate the parameters of the damage model from the summary file of profile
+    Fit(Box<fit::Options>),
     /// Compute post-mortem damage (PMD) scores per read
     Score,
     /// Rescale base qualities of bases that are likely damaged
@@ -101,7 +102,7 @@ fn main() -> ExitCode {
         Command::Legacy { arguments } => return legacy::main(arguments),
         Command::Profile(options) => return profile::main(options),
         Command::Report(options) => return report::main(options),
-        Command::Fit => ("fit", "mapDamage 2.2.3"),
+        Command::Fit(options) => return fit::main(options),
         Command::Score => ("score", "PMDtools 0.60"),
         Command::Rescale => ("rescale", "mapDamage 2.2.3 (--rescale)"),
         Command::Trim => ("trim", "bamUtil trimBam"),

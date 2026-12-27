@@ -351,6 +351,58 @@ fn generated_runs(root: &Path, work: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
+/// `fit` on summary files that `profile` writes first, with every option, and
+/// on groups, a single-stranded library and reads without damage.
+fn fit_runs(root: &Path, binary: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    for (name, options) in [
+        (
+            "simulated",
+            &[
+                "-i",
+                "tests/fixtures/simulated.sam",
+                "-r",
+                "tests/fixtures/simulated.fa",
+            ][..],
+        ),
+        (
+            "mixed",
+            &["-i", "tests/fixtures/kinds/mixed.bam", "--by", "read-group"],
+        ),
+        (
+            "ss_none",
+            &["-i", "tests/fixtures/kinds/ss_none.bam", "--library", "ss"],
+        ),
+        ("modern", &["-i", "tests/fixtures/kinds/modern.bam"]),
+        ("two_refs", &["-i", "tests/fixtures/two_refs.sam"]),
+    ] {
+        let folder = format!("target/determinism/fit/{name}");
+        let status = Command::new(binary)
+            .current_dir(root)
+            .args(["profile", "--no-plots", "--no-report", "-o", &folder])
+            .args(options)
+            .stderr(Stdio::null())
+            .status()
+            .with_context(|| format!("starting {}", binary.display()))?;
+        ensure!(status.success(), "profile failed on {name}");
+        for more in [
+            &[][..],
+            &["--jukes-cantor", "--nicks", "raw"],
+            &["--nicks", "fixed", "--positions", "20"],
+            &["--different-overhangs"],
+        ] {
+            let mut args = strings(&["fit", "-i", &format!("{folder}/damageprofiler-rs.json")]);
+            args.extend(strings(more));
+            runs.push(Run {
+                name: args.join(" "),
+                args,
+                directory: root.to_path_buf(),
+            });
+        }
+    }
+    Ok(runs)
+}
+
 /// The runs on real data of the differential suite whose inputs are there:
 /// `legacy` with the arguments of the run, and `profile` with its input and
 /// reference. They are started where `cargo xtask differential` left its
@@ -494,6 +546,7 @@ pub fn run(options: &Options) -> Result<()> {
 
     let mut runs = fixture_runs(&root)?;
     runs.extend(generated_runs(&root, &work)?);
+    runs.extend(fit_runs(&root, &binary)?);
     ensure!(
         runs.len() >= LEAST_RUNS,
         "only {} runs: are the fixtures there?",

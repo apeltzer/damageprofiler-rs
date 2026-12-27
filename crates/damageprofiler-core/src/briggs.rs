@@ -23,11 +23,16 @@
 //! Where a count is 0 and its probability is 0, the term is 0 here and NaN in
 //! mapDamage, which then stops. See `docs/decisions/0026-briggs-likelihood.md`.
 
+mod fit;
 mod smoother;
 
+pub use fit::{Estimate, Fit, FitOptions, Parameter, fit};
 pub use smoother::Smoother;
 
 use thiserror::Error;
+
+use crate::counts::{Counts, End, Symbol};
+use crate::record::Strand;
 
 /// Index of each base in the tables of this module.
 const A: usize = 0;
@@ -56,6 +61,25 @@ pub enum ModelError {
 /// How often each reference base was read as each base at one position:
 /// `[reference][read]`, both in the order A, C, G, T.
 pub type Pairs = [[u64; 4]; 4];
+
+/// The counts of the first positions from one end, both strands together,
+/// beginning at the end of the molecule. Deleted bases, which mapDamage counts
+/// as unchanged, are left out, as in the frequencies of `profile`.
+pub fn pairs_from(counts: &Counts, end: End, positions: u32) -> Vec<Pairs> {
+    const BASES: [Symbol; 4] = [Symbol::A, Symbol::C, Symbol::G, Symbol::T];
+    (0..positions)
+        .map(|position| {
+            BASES.map(|reference| {
+                BASES.map(|read| {
+                    [Strand::Forward, Strand::Reverse]
+                        .into_iter()
+                        .map(|strand| counts.get(end, strand, position, reference, read))
+                        .sum()
+                })
+            })
+        })
+        .collect()
+}
 
 /// The counts that the model is fitted to.
 ///
@@ -409,18 +433,10 @@ impl Model {
         if !parameters.possible() {
             return f64::NEG_INFINITY;
         }
-        let five_prime = self.data.five_prime;
-        let three_prime = self.data.rows.len() - five_prime;
-        let left = overhangs(parameters.lambda, parameters.dispersion, five_prime);
-        let right = overhangs(parameters.lambda_right, parameters.dispersion, three_prime);
-
+        let probabilities = self.probabilities(substitutions, parameters);
         let mut sum = self.constant;
-        let along = left.iter().chain(right.iter().rev());
-        for ((pairs, &overhang), &nick) in self.data.rows.iter().zip(along).zip(&self.nicks.shares)
-        {
-            let damage = overhang * parameters.delta_s + (1.0 - overhang) * parameters.delta_d;
-            let probabilities = read_bases(substitutions, nick * damage, (1.0 - nick) * damage);
-            for (counts, probabilities) in pairs.iter().zip(&probabilities) {
+        for (pairs, probabilities) in self.data.rows.iter().zip(&probabilities) {
+            for (counts, probabilities) in pairs.iter().zip(probabilities) {
                 for (&count, &probability) in counts.iter().zip(probabilities) {
                     if count > 0 {
                         sum += count as f64 * libm::log(probability);
@@ -429,6 +445,27 @@ impl Model {
             }
         }
         sum
+    }
+
+    /// The probability of each read base under each reference base, for every
+    /// row of the data.
+    fn probabilities(
+        &self,
+        substitutions: &[[f64; 4]; 4],
+        parameters: &Parameters,
+    ) -> Vec<[[f64; 4]; 4]> {
+        let five_prime = self.data.five_prime;
+        let three_prime = self.data.rows.len() - five_prime;
+        let left = overhangs(parameters.lambda, parameters.dispersion, five_prime);
+        let right = overhangs(parameters.lambda_right, parameters.dispersion, three_prime);
+        left.iter()
+            .chain(right.iter().rev())
+            .zip(&self.nicks.shares)
+            .map(|(&overhang, &nick)| {
+                let damage = overhang * parameters.delta_s + (1.0 - overhang) * parameters.delta_d;
+                read_bases(substitutions, nick * damage, (1.0 - nick) * damage)
+            })
+            .collect()
     }
 }
 

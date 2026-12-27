@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
@@ -54,26 +54,26 @@ pub struct Options {
 }
 
 /// The text of the summary file.
-fn text_of(options: &Options) -> Result<String, Failure> {
-    let name = options.input.to_string_lossy();
+pub fn text_of(input: &Path) -> Result<String, Failure> {
+    let name = input.to_string_lossy();
     let mut content = String::new();
     let read = if name == "-" {
         std::io::stdin().read_to_string(&mut content)
     } else {
-        fs::File::open(&options.input).and_then(|mut file| file.read_to_string(&mut content))
+        fs::File::open(input).and_then(|mut file| file.read_to_string(&mut content))
     };
     read.map_err(|error| Failure::input(format!("cannot read {name}: {error}")))?;
     Ok(content)
 }
 
 /// The summary file read from its text.
-fn summary<'a>(options: &Options, content: &'a str) -> Result<SummaryFile<'a>, Failure> {
+pub fn summary<'a>(input: &Path, content: &'a str) -> Result<SummaryFile<'a>, Failure> {
     SummaryFile::read(content).map_err(|error| Failure {
         code: match error {
             SummaryError::Version(_) => crate::exit::UNSUPPORTED,
             _ => crate::exit::INPUT,
         },
-        message: format!("{}: {error}", options.input.to_string_lossy()),
+        message: format!("{}: {error}", input.to_string_lossy()),
     })
 }
 
@@ -86,8 +86,8 @@ fn run(options: &Options) -> Result<(usize, String), Failure> {
             message: "--no-plots and --no-report leave nothing to write".to_owned(),
         });
     }
-    let content = text_of(options)?;
-    let summary = summary(options, &content)?;
+    let content = text_of(&options.input)?;
+    let summary = summary(&options.input, &content)?;
     let window = summary.window();
     let positions = match options.plot_positions {
         Some(positions) if positions > window => {
