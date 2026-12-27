@@ -32,3 +32,6 @@ memchr = "2.8"
 # (docs/decisions/0008-determinism.md). Pinned exactly, since another version may
 # round differently; without `arch`, which would use instructions of the CPU.
 libm = { version = "=0.2.16", default-features = false }
+# The random numbers of the Markov chain. The stream of ChaCha is fixed by its
+# definition, whatever the platform.
+rand_chacha = { version = "0.10.1", default-features = false }

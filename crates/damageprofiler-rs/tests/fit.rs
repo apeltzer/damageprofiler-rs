@@ -314,3 +314,232 @@ fn a_smaller_window_is_fitted_whole() {
     fit(&directory, &[]);
     assert_eq!(json(&directory)["settings"]["positions"], 8);
 }
+
+/// The rows of `posterior.tsv` of all reads: the parameter, and mean, sd,
+/// median, lower, upper, effective draws and acceptance.
+fn posterior(directory: &Path) -> Vec<(String, Vec<f64>)> {
+    let text = fs::read_to_string(directory.join("fit/posterior.tsv")).expect("posterior.tsv");
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some(
+            "stratum\treads\tparameter\tmean\tsd\tmedian\tlower\tupper\teffective_draws\tacceptance"
+        )
+    );
+    lines
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .filter(|fields| fields[0] == "all")
+        .map(|fields| {
+            let numbers = fields[3..].iter().map(|n| n.parse().expect("a number"));
+            (fields[2].to_owned(), numbers.collect())
+        })
+        .collect()
+}
+
+/// Twenty runs of mapDamage 2.2.3 with each setting, which sets no seed
+/// (`tests/fixtures/mcmc/record.sh`). The mean, the standard deviation and the
+/// ends of the central 95% have to be as near to the mean of its runs as
+/// chance allows: four standard errors of both sides together.
+///
+/// Its HKY85 matrix is transposed (D-38), which moves theta and rho on these
+/// reads by about 1%, so for that setting they are given that much more.
+#[test]
+fn the_posterior_distribution_is_that_of_mapdamage() {
+    let directory = work("mcmc-against-mapdamage");
+    let (reads, reference) = (fixture("simulated.sam"), fixture("simulated.fa"));
+    profile(&directory, &["-i", &reads, "-r", &reference]);
+    let recorded = fs::read_to_string(fixture("mcmc/runs.tsv")).expect("runs.tsv");
+    let runs: Vec<Vec<&str>> = recorded
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').collect())
+        .collect();
+    // The chain of --var-disp is slow, so ours is three times as long there.
+    let slow = ["--jukes-cantor", "--var-disp", "--iter", "150000"];
+    let apart = ["--jukes-cantor", "--different-overhangs"];
+    for (setting, options, parameters, times) in [
+        ("jukes-cantor", &["--jukes-cantor"][..], 4, 1.0),
+        ("hky85", &[], 5, 1.0),
+        ("diff-hangs", &apart, 5, 1.0),
+        ("var-disp", &slow, 5, 3.0),
+    ] {
+        let mut all = vec!["--mcmc"];
+        all.extend(options);
+        fit(&directory, &all);
+        let ours = posterior(&directory);
+        assert_eq!(ours.len(), parameters, "{setting}");
+        for (name, numbers) in ours {
+            let theirs = match name.as_str() {
+                "theta" => "Theta",
+                "rho" => "Rho",
+                "delta_d" => "DeltaD",
+                "delta_s" => "DeltaS",
+                "lambda" => "Lambda",
+                "lambda_right" => "LambdaRight",
+                "dispersion" => "LambdaDisp",
+                other => panic!("{other}"),
+            };
+            let of_runs = |column: usize| -> Vec<f64> {
+                runs.iter()
+                    .filter(|run| run[0] == setting && run[2] == theirs)
+                    .map(|run| run[column].parse().expect("a number"))
+                    .collect()
+            };
+            let spread = numbers[1];
+            // Ours: mean 0, sd 1, lower 3, upper 4. Theirs: 3, 4, 6, 8.
+            for (what, ours, column) in [
+                ("mean", numbers[0], 3),
+                ("sd", numbers[1], 4),
+                ("lower", numbers[3], 6),
+                ("upper", numbers[4], 8),
+            ] {
+                let values = of_runs(column);
+                assert_eq!(values.len(), 20, "{setting} {theirs}");
+                let mean = values.iter().sum::<f64>() / 20.0;
+                let variance = values.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / 19.0;
+                // A run of ours is as unsure as one of theirs, if as long.
+                let error = (variance * (1.0 / times + 1.0 / 20.0)).sqrt();
+                let transposed = if setting == "hky85" && matches!(theirs, "Theta" | "Rho") {
+                    0.02 * mean
+                } else {
+                    0.0
+                };
+                assert!(
+                    (ours - mean).abs() < 4.0 * error + transposed,
+                    "{setting} {name} {what}: {ours}, not {mean} +- {error}"
+                );
+                // That is a strict test only if the error is small. The ends
+                // with --var-disp scatter widely between the runs of
+                // mapDamage, so there they are a weak one.
+                let weak = setting == "var-disp" && matches!(what, "lower" | "upper");
+                assert!(
+                    weak || error < 0.25 * spread,
+                    "{setting} {name} {what}: {error}"
+                );
+            }
+        }
+    }
+}
+
+/// Options for a chain that is quick.
+const SHORT: [&str; 7] = ["--mcmc", "--iter", "500", "--burn", "100", "--adjust", "3"];
+
+fn short(directory: &Path, more: &[&str]) -> String {
+    let mut all = SHORT.to_vec();
+    all.extend(more);
+    fit(directory, &all)
+}
+
+#[test]
+fn a_seed_gives_the_same_draws_with_any_number_of_threads() {
+    let directory = work("seeds");
+    let reads = fixture("kinds/mixed.bam");
+    profile(&directory, &["-i", &reads, "--by", "read-group"]);
+    let read = |name: &str| fs::read_to_string(directory.join("fit").join(name)).expect("a file");
+    short(&directory, &["--seed", "4"]);
+    let (table, document) = (read("posterior.tsv"), read("fit.json"));
+    assert!(table.lines().count() > 6, "groups too");
+    short(&directory, &["--seed", "4", "--threads", "3"]);
+    assert_eq!(
+        (read("posterior.tsv"), read("fit.json")),
+        (table.clone(), document)
+    );
+    short(&directory, &["--seed", "5"]);
+    assert_ne!(read("posterior.tsv"), table);
+}
+
+#[test]
+fn the_files_of_mapdamage_hold_the_draws() {
+    let directory = work("mapdamage-files");
+    let (reads, reference) = (fixture("simulated.sam"), fixture("simulated.fa"));
+    profile(&directory, &["-i", &reads, "-r", &reference]);
+    let warnings = short(
+        &directory,
+        &[
+            "--different-overhangs",
+            "--var-disp",
+            "--emit",
+            "mapdamage-2.2.3",
+        ],
+    );
+    assert!(warnings.contains("effective_draws"), "{warnings}");
+    let folder = directory.join("fit/compat/mapdamage/results_simulated");
+    let read = |name: &str| fs::read_to_string(folder.join(name)).expect("a file");
+    let columns = "\"\",\"Theta\",\"DeltaD\",\"DeltaS\",\"Lambda\",\"Rho\",\"LambdaRight\",\"LambdaDisp\",\"LogLik\"";
+    let draws = read("Stats_out_MCMC_iter.csv");
+    assert_eq!(draws.lines().next(), Some(columns));
+    assert_eq!(draws.lines().count(), 501);
+    let summary = read("Stats_out_MCMC_iter_summ_stat.csv");
+    assert_eq!(summary.lines().next(), Some(columns));
+    // The mean of the first column is that of posterior.tsv.
+    let mean: f64 = summary
+        .lines()
+        .nth(1)
+        .expect("the mean")
+        .split(',')
+        .nth(1)
+        .expect("theta")
+        .parse()
+        .expect("a number");
+    let ours = posterior(&directory)[0].1[0];
+    assert!((mean - ours).abs() < 1e-5 * ours, "{mean} {ours}");
+    for name in ["Stats_out_MCMC_trace.pdf", "Stats_out_MCMC_hist.pdf"] {
+        let pdf = fs::read(folder.join(name)).expect("a plot");
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+    }
+    let parameters = &json(&directory)["strata"][0]["posterior"];
+    assert_eq!(parameters.as_object().expect("an object").len(), 7);
+}
+
+#[test]
+fn one_end_can_be_fitted_alone() {
+    let directory = work("one-end");
+    let (reads, reference) = (fixture("simulated.sam"), fixture("simulated.fa"));
+    profile(&directory, &["-i", &reads, "-r", &reference]);
+    let mut seen = Vec::new();
+    for ends in ["both", "5p", "3p"] {
+        fit(&directory, &["--ends", ends]);
+        assert_eq!(json(&directory)["settings"]["ends"], ends);
+        let rows = rows(&directory);
+        seen.push(rows);
+    }
+    // With fixed nicks, the damage of the 3' end is G>A.
+    fit(&directory, &["--ends", "3p", "--nicks", "fixed"]);
+    let fixed = rows(&directory);
+    assert!(fixed[3].1 == "delta_s" && fixed[3].2[1] > 0.5, "{fixed:?}");
+    // The reads were drawn with the same parameters at both ends.
+    for one in &seen[1..] {
+        assert_ne!(one, &seen[0]);
+        for ((_, name, [_, lower, upper]), (_, _, [both, _, _])) in one.iter().zip(&seen[0]) {
+            assert!(lower <= both && both <= upper, "{name}: {both}");
+        }
+    }
+    let output = run(
+        &directory,
+        &[
+            "fit",
+            "-i",
+            "run/damageprofiler-rs.json",
+            "-o",
+            "fit",
+            "--ends",
+            "5p",
+            "--different-overhangs",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    // The options of the chain need the chain.
+    let output = run(
+        &directory,
+        &[
+            "fit",
+            "-i",
+            "run/damageprofiler-rs.json",
+            "-o",
+            "fit",
+            "--seed",
+            "3",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+}

@@ -390,6 +390,30 @@ fn fit_runs(root: &Path, binary: &Path) -> Result<Vec<Run>> {
             &["--jukes-cantor", "--nicks", "raw"],
             &["--nicks", "fixed", "--positions", "20"],
             &["--different-overhangs"],
+            &["--ends", "5p"],
+            &["--ends", "3p"],
+            &[
+                "--mcmc",
+                "--iter",
+                "2000",
+                "--burn",
+                "500",
+                "--emit",
+                "mapdamage-2.2.3",
+            ],
+            &[
+                "--mcmc",
+                "--iter",
+                "2000",
+                "--burn",
+                "500",
+                "--seed",
+                "9",
+                "--var-disp",
+                "--different-overhangs",
+                "--threads",
+                "2",
+            ],
         ] {
             let mut args = strings(&["fit", "-i", &format!("{folder}/damageprofiler-rs.json")]);
             args.extend(strings(more));

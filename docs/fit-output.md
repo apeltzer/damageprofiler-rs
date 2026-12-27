@@ -3,7 +3,10 @@
 ```sh
 damageprofiler-rs profile -i sample.bam -r reference.fa -o results/
 damageprofiler-rs fit -i results/damageprofiler-rs.json -o results/ \
-    [--positions 12] [--jukes-cantor] [--nicks smoothed|raw|fixed] [--different-overhangs]
+    [--positions 12] [--ends both|5p|3p] [--jukes-cantor] [--nicks smoothed|raw|fixed] \
+    [--different-overhangs] [--threads 1] \
+    [--mcmc] [--seed 0] [--iter 50000] [--burn 10000] [--adjust 10] [--var-disp] \
+    [--emit mapdamage-2.2.3]
 ```
 
 fits the damage model of Briggs et al. (2007), in the formulation of mapDamage 2.2.3, to the counts of a run of `profile`, and writes `fit.tsv` and `fit.json`. It fits all reads and each group of `--by`. The alignment file is not needed. `-i -` reads the summary file from standard input.
@@ -20,6 +23,7 @@ The fit finds the parameters under which the counts are most likely. Nothing is 
 | `delta_s` | The same in the single-stranded overhangs |
 | `lambda` | The probability that an overhang ends at a base. The larger it is, the shorter the overhangs |
 | `lambda_right` | The same for the 3' end, only with `--different-overhangs` |
+| `dispersion` | The size parameter of the negative binomial lengths of overhangs, only drawn with `--mcmc --var-disp`; otherwise 1, which makes them geometric |
 
 ## Options
 
@@ -27,6 +31,8 @@ The fit finds the parameters under which the counts are most likely. Nothing is 
 - `--jukes-cantor`: all bases equally frequent, and transversions as frequent as transitions. Otherwise HKY85, with the composition of the reference sequences if `profile` had `-r`, else that of the reference bases under the reads, and a note says so.
 - `--nicks`: where the share of the damage that shows as `C>T` and not as `G>A` comes from: the data, `smoothed` along the read (for 5 to 49 positions) or `raw`, or `fixed`, with `C>T` alone at the 5' end and `G>A` alone at the 3' end. If the data have no `C>T` and `G>A` at some position, it is fixed for that set of reads, and a note says so. For a run with `--library ss`, all damage is `C>T`, and the option is refused.
 - `--different-overhangs`: a `lambda` for each end.
+- `--ends 5p` or `3p`: that end alone, as `--forward` and `--reverse` of mapDamage.
+- `--threads N`: groups fitted at the same time. The files are the same for any number.
 
 ## `fit.tsv`
 
@@ -41,6 +47,32 @@ One line per set of reads and parameter:
 | `lower`, `upper` | The 95% confidence interval; `inf` if `rho` or `theta` has no upper limit |
 
 Numbers have six significant digits. A group without reads has no lines, and a warning counts such groups.
+
+## The posterior distribution: `--mcmc`
+
+With `--mcmc`, `fit` also draws from the posterior distribution of the parameters, with the Markov chain and the priors of mapDamage. It takes about a second for a set of reads. The same `--seed` gives the same draws on every platform, for each group whichever other groups there are. The options are mapDamage's: `--iter` draws are kept, after `--adjust` rounds of `--burn` iterations each, in which the sizes of the steps are adjusted. mapDamage's `--rand` is not needed, since the chain begins at the maximum of the likelihood.
+
+`posterior.tsv` has one line per set of reads and parameter:
+
+| Column | What it holds |
+| --- | --- |
+| `stratum`, `reads`, `parameter` | As in `fit.tsv` |
+| `mean`, `sd`, `median` | Of the draws |
+| `lower`, `upper` | The central 95% of the draws |
+| `effective_draws` | How many independent draws would give the mean as precisely. Below 100, a warning asks for more |
+| `acceptance` | The share of draws that differ from the one before; around 0.1 to 0.3 is as it should be |
+
+`fit.json` has the same under `posterior`, and the settings under `settings.mcmc`.
+
+`--emit mapdamage-2.2.3` also writes four files of mapDamage, of all reads, into `compat/mapdamage/results_<input>/`, where `profile` puts its tables in mapDamage's layout if it is given the same `-o`:
+
+| File | What it holds |
+| --- | --- |
+| `Stats_out_MCMC_iter.csv` | Every draw, with its log-likelihood |
+| `Stats_out_MCMC_iter_summ_stat.csv` | Mean, standard deviation, acceptance ratio, and the quantiles in steps of 2.5% |
+| `Stats_out_MCMC_trace.pdf`, `Stats_out_MCMC_hist.pdf` | The draws along the chain, and their histograms, drawn in the style of this tool |
+
+Not written yet: `Stats_out_MCMC_correct_prob.csv` and `Stats_out_MCMC_post_pred.pdf`.
 
 ## `fit.json`
 

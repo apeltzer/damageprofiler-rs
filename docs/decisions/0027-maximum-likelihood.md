@@ -11,7 +11,7 @@
 ## Decision
 
 - **`fit` reads the summary file of `profile`.** It has all counts, the composition of the reference and the kind of library, for all reads and each group, so nothing is counted again. *Not yet:* mapDamage's tables and alignment files, which section 7 of the plan also names. For an alignment file, `profile` comes first.
-- **What is fitted:** `theta`, `rho`, `delta_d`, `delta_s` and `lambda`, with `--different-overhangs` also `lambda_right`; with `--jukes-cantor` not `rho`. The overhangs are geometric. The dispersion of negative binomial ones (`--var-disp` of mapDamage) is in the likelihood but is not fitted.
+- **What is fitted:** `theta`, `rho`, `delta_d`, `delta_s` and `lambda`, with `--different-overhangs` also `lambda_right`; with `--jukes-cantor` not `rho`. The overhangs are geometric. The dispersion of negative binomial ones (`--var-disp` of mapDamage) is in the likelihood but is not fitted; the Markov chain can draw it (decision [0028](0028-mcmc.md)).
 - **Defaults as in mapDamage:** 12 positions from each end, HKY85, smoothed nick frequencies, the same overhangs at both ends.
 - **Deleted bases are left out** (D-40), as in the frequencies of `profile`. *Alternative:* count them as unchanged, as mapDamage does.
 - **The composition** is that of the reference sequences if `profile` had `-r`. Without it, the reference bases under the reads at the fitted positions stand in, and a note says so. *Alternative:* refuse such a file, which would need `-r` for every fit.
