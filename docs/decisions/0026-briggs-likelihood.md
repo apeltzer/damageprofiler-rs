@@ -5,7 +5,7 @@
 | Status | Accepted on 2026-12-27. The matrix of substitutions was put to the maintainer, who chose the correct one the same day |
 | Issue | M5-01 |
 | Question | [PLAN.md](../../PLAN.md), milestone M5: "Briggs-model likelihood in mapDamage's formulation, HKY85 and Jukes-Cantor" |
-| Code | [`briggs.rs`](../../crates/damageprofiler-core/src/briggs.rs) and [`briggs/smoother.rs`](../../crates/damageprofiler-core/src/briggs/smoother.rs). No command uses them yet: `fit` comes with M5-02 |
+| Code | [`briggs.rs`](../../crates/damageprofiler-core/src/briggs.rs) and [`briggs/smoother.rs`](../../crates/damageprofiler-core/src/briggs/smoother.rs). `fit` uses them since M5-02 |
 | Evidence | [`tests/briggs_against_mapdamage.rs`](../../crates/damageprofiler-core/tests/briggs_against_mapdamage.rs) against the golden cases `r/briggs-*`; the unit tests of both files; the measurements below |
 
 ## What mapDamage 2.2.3 does
@@ -23,14 +23,14 @@ From `Rscripts/stats/` (`main.R`, `function.R`, `data.R`), and confirmed by the 
 
 - **The same model, with the matrix the right way round** (D-38 in [docs/deviations.md](../deviations.md#the-damage-model)). This follows decision [0017](0017-mapdamage-tables.md): the function, not the defect. *Alternative, turned down by the maintainer on 2026-12-27:* mapDamage's transpose, for numbers closer to its estimates.
   - It holds for all that is built on this likelihood: the fit (M5-02), the MCMC (M5-03) and the correction probabilities (M5-04), also where they write files in mapDamage's layout. There is no option for the transpose.
-  - Estimates with HKY85 can therefore differ from mapDamage's for a reason that is not an error of this tool. How far is not measured yet; M5-02 and M5-06 have to measure and report it. With `--jukes-cantor` both tools have the same matrix, so that is where their estimates can be compared directly.
+  - Estimates with HKY85 can therefore differ from mapDamage's for a reason that is not an error of this tool. How far was measured with M5-02: decision [0027](0027-maximum-likelihood.md#the-effect-of-mapdamages-transposed-matrix). With `--jukes-cantor` both tools have the same matrix, so that is where their estimates can be compared directly.
   - The transpose stays in the tests alone. `Model::log_likelihood_with` takes any matrix, so they can compare every other part with mapDamage.
 - **0 where nothing happened.** A count of 0 with probability 0 adds nothing. mapDamage has NaN there, and stops. `lambda` = 0 gives an overhang probability of 1/2 at every position, the limit, where R has NaN (D-39).
 - **A closed form for HKY85**, written with `expm1`, so no eigenvectors and no linear-algebra crate. Jukes-Cantor is HKY85 with equal shares and `rho` = 1, not code of its own.
 - **gam's smoother in own code**, for 5 to 49 positions. It is linear in the data, so it is a matrix that depends on the number of positions alone. gam's search for its smoothing parameter stops at a trace of 4.99974 where 5 is meant, and R's code integrates with 0.333 for a third; both are taken over, since a smoother with a trace of exactly 5 differs in the fifth decimal. Below 5 positions the trace cannot be 5, and from 50 on gam places fewer knots than positions; both are an error that names the range. *Alternative:* a trace of exactly 5, which is simpler and as good a smoother, but could not be tested against mapDamage closely.
 - **`libm` 0.2.16 for logarithms, exponentials and the gamma function**, pinned exactly and without its feature `arch`. It is Rust code that runs the same operations on every platform, as decision [0008](0008-determinism.md) asks. A test compares two likelihoods to the last bit and runs in CI on the three platforms.
 - **Not taken over:** `--nu-samples`, a simulation of nicks that is not seeded and that mapDamage's own posterior predictive step refuses.
-- **What the counts of a deletion are is left to M5-02**, which connects the model to the counts of `profile`: mapDamage counts a deleted base as unchanged, `profile` leaves it out.
+- **What the counts of a deletion are is left to M5-02**, which connects the model to the counts of `profile`: mapDamage counts a deleted base as unchanged, `profile` leaves it out. Decided there: it is left out.
 
 ## Evidence
 

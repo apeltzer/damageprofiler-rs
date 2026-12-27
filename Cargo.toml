@@ -29,6 +29,11 @@ codegen-units = 1
 # a crash (crates/damageprofiler-core/src/source/cram.rs).
 strip = true
 
+# The fits of the damage model take most of the time of the tests, and most of
+# that is spent in logarithms.
+[profile.dev.package.libm]
+opt-level = 3
+
 [profile.bench]
 debug = true
 strip = false

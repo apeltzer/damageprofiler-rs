@@ -442,6 +442,9 @@ pub struct SummaryFile<'a> {
     /// Whether the entries have the identities of the reads, from format
     /// 1.5 on.
     identities: bool,
+    /// The bases A, C, G and T of the reference sequences with reads; from
+    /// format 1.2 on, and only of a run with a reference.
+    composition: Option<[u64; 4]>,
     all: Tally,
     groups: Vec<KeptGroup<'a>>,
 }
@@ -737,6 +740,17 @@ impl<'a> SummaryFile<'a> {
             });
         }
 
+        let composition = match document.get("reference_composition") {
+            None | Some(Value::Null) => None,
+            Some(bases) => {
+                let at = "reference_composition";
+                let mut composition = [0; 4];
+                for (count, base) in composition.iter_mut().zip(["A", "C", "G", "T"]) {
+                    *count = number(bases, at, base)?;
+                }
+                Some(composition)
+            }
+        };
         let reference = match field(&document, root, "reference")? {
             (Value::Null, _) => None,
             (Value::String(reference), _) => Some(reference.clone()),
@@ -768,6 +782,7 @@ impl<'a> SummaryFile<'a> {
             mask,
             masked,
             identities,
+            composition,
             all,
             groups,
         })
@@ -786,6 +801,32 @@ impl<'a> SummaryFile<'a> {
     /// Positions counted from each end.
     pub const fn window(&self) -> u32 {
         self.window
+    }
+
+    /// The kind of library that the run was told.
+    pub const fn library(&self) -> Library {
+        self.library
+    }
+
+    /// How many `A`, `C`, `G` and `T` the reference sequences with reads have,
+    /// if the run had a reference and the file says so.
+    pub const fn reference_composition(&self) -> Option<[u64; 4]> {
+        self.composition
+    }
+
+    /// The groups of `--by` that the tables hold, with their names and
+    /// counters, which are built one group at a time.
+    pub fn groups(&self) -> impl Iterator<Item = (&str, Tally)> {
+        self.groups
+            .iter()
+            .map(|group| (group.name.as_str(), self.group_tally(group)))
+    }
+
+    /// The counters of a group.
+    fn group_tally(&self, group: &KeptGroup<'_>) -> Tally {
+        let entry = parsed(group.entry, "").expect("checked when the file was read");
+        tally_of(&entry, self.window, self.mates == [0, 0], "")
+            .expect("checked when the file was read")
     }
 
     /// The counters of all reads.
@@ -856,12 +897,7 @@ impl<'a> SummaryFile<'a> {
                 .collect(),
         };
         page.html(options, |index| {
-            let entry =
-                parsed(self.groups[index].entry, "").expect("checked when the file was read");
-            Cow::Owned(
-                tally_of(&entry, self.window, self.mates == [0, 0], "")
-                    .expect("checked when the file was read"),
-            )
+            Cow::Owned(self.group_tally(&self.groups[index]))
         })
     }
 }
