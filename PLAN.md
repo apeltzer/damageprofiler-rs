@@ -369,7 +369,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | JSON, tables | `serde`, `serde_json`, `itoa`, `ryu`, own code for Java formatting | `ryu` gives shortest round-trip digits for native output. `dp-1.1` mode has its own implementation of the pre-JDK-19 `Double.toString` in `java_format`, because the target runs on Java 11. Its rules were worked out from the JDK's output, not from its source |
 | Hash maps | `rustc-hash` | Fast, deterministic iteration is not relied on; output is always sorted |
 | Errors, logging | `thiserror`, `anyhow`, `log` | |
-| Optimisation and distributions | `argmin`, `statrs`, own code for the likelihoods | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed |
+| Optimisation and distributions | `libm`, own code for the likelihoods; `argmin` and `statrs` to be decided in M5-02 | The models are small; HKY85 has a closed form, so no linear-algebra crate is needed. `libm` has logarithms and exponentials that are the same on every platform ([decision record](docs/decisions/0026-briggs-likelihood.md)) |
 | Random numbers | `rand_chacha` | Stream is stable across platforms and versions, required for reproducible MCMC. Subsampling does not use a stream (M2-04): a stream gives a read the number of its place in the input, and the place changes with the order of the file and with what is read of it. It hashes the read name with SipHash-2-4, in own code checked against the published values |
 | Plots | Own SVG and PDF writers | Pure Rust, no R or Java. Decided in M3-02 ([decision record](docs/decisions/0010-plots.md)): own code writes every number of the files, so a plot is the same file on every platform, and adds no crate; `plotters` was not tried. The PDF files of M3-03 are written by own code too, with the standard font Helvetica, instead of with `svg2pdf`, whose text layout would depend on the fonts of the machine ([decision record](docs/decisions/0011-legacy-plots.md)) |
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
@@ -569,7 +569,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M5: damage models
 
-- [ ] M5-01 Briggs-model likelihood in mapDamage's formulation, HKY85 and Jukes-Cantor
+- [x] M5-01 Briggs-model likelihood in mapDamage's formulation, HKY85 and Jukes-Cantor
 - [ ] M5-02 Deterministic maximum-likelihood fit with intervals
 - [ ] M5-03 Seeded MCMC with mapDamage-style output files and options
 - [ ] M5-04 Correction-probability table from joint posterior draws

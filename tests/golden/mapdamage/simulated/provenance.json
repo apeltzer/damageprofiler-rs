@@ -1,0 +1,41 @@
+{
+  "description": "mapDamage 2.2.3 without the Bayesian step on 2,000 reads with damage drawn after the Briggs model (tests/fixtures/make_simulated.py), whose share of C>T among C>T and G>A changes along the read. Its misincorporation.txt is what r/briggs-simulated reads.",
+  "tool": "mapdamage",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11, R 4.4.2",
+  "command": [
+    "mapDamage",
+    "-i",
+    "simulated.sam",
+    "-r",
+    "simulated.fa",
+    "-d",
+    "out",
+    "--no-stats"
+  ],
+  "inputs_sha256": {
+    "simulated.fa": "d519cc1456686a0fda2cfaa04bcda3d2aeb8bb719447c27284fbe1b9349e015f",
+    "simulated.sam": "f29b01bdc9631dcfff59d5bd4b830192f9bb0b557d6c7b4c245410d44277a8a9"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "Fragmisincorporation_plot.pdf",
+    "Length_plot.pdf",
+    "Runtime_log.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "files_stored": [
+    "3pGtoA_freq.txt",
+    "5pCtoT_freq.txt",
+    "dnacomp.txt",
+    "lgdistribution.txt",
+    "misincorporation.txt"
+  ],
+  "generated_utc": "2026-12-21T09:30:58Z"
+}

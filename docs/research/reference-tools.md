@@ -247,14 +247,14 @@ with p_CT(i) = ν_i·(λ_i·δ_S + (1 − λ_i)·δ_D) and p_GA(i) = (1 − ν_i
 | Parameter | Meaning | Prior |
 | --- | --- | --- |
 | Theta | Substitution rate between sample and reference | N(1, 500²), non-negative |
-| Rho | Transition/transversion ratio in HKY85; fixed at 1 with `--jukes-cantor` | N(1, 500²), positive |
+| Rho | Rate of transversions relative to transitions in HKY85 (corrected with M5-01: the code multiplies the transversions); fixed at 1 with `--jukes-cantor` | N(1, 500²), positive |
 | DeltaD | Deamination probability in double-stranded context | Uniform(0, 1) |
 | DeltaS | Deamination probability in single-stranded overhangs | Uniform(0, 1) |
 | Lambda | Overhang termination probability | Uniform(0, 1) |
 | LambdaRight | Same for the 3' end, with `--diff-hangs` | Uniform(0, 1) |
 | LambdaDisp | Negative-binomial size, with `--var-disp` | Half-normal |
 
-- Θ is `exp(Q)` for HKY85 with base frequencies from the genome composition.
+- Θ is `exp(Q)` for HKY85 with base frequencies from the genome composition. The code returns its transpose (D-38 in [deviations.md](../deviations.md#the-damage-model)).
 - λ_i derives from the cumulative overhang-length distribution (geometric by default).
 - ν_i is not sampled: 1 everywhere with `--single-stranded`; 1 at 5' and 0 at 3' with `--fix-nicks`; otherwise the ratio (CT/C)/((GA/G)+(CT/C)) per position, smoothed with a GAM unless `--use-raw-nick-freq`.
 - Sampler: `--rand` (30) Nelder-Mead starts, `--adjust` (10) burn-in rounds of `--burn` (10000) iterations with proposal tuning, then `--iter` (50000) Metropolis iterations updating one parameter at a time. No seed is set, so runs are not reproducible.
@@ -543,6 +543,7 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Skipped regions (`N`) are not handled | Confirmed: the read bases after the region are compared with the reference bases at its start, which gives substitutions that are not in the read; the length is the span with the region | `mapdamage/skipped-regions` |
 | A read past the end of its reference sequence | **New.** The run stops with `ValueError: invalid coordinates` from pysam in `get_around`, exit 1, and no table is written | `mapdamage/past-the-end` |
 | How R writes the fractions of the freq files | **New.** `write.table` writes up to 15 significant digits, as few as give the number back, and decides how many in 80-bit arithmetic on x86-64; 16,888 fractions recorded with R 4.4.2, see [decision 0017](../decisions/0017-mapdamage-tables.md) | `r/number-formatting` |
+| The steps of the damage model's likelihood | Confirmed for the counts, overhangs, nick frequencies and likelihood. **New:** the HKY85 matrix is transposed, and gam's smoother has a trace of 4.99974 instead of 5, see [decision 0026](../decisions/0026-briggs-likelihood.md) | `r/briggs-library`, `r/briggs-qualities-q20`, `r/briggs-simulated`, `r/briggs-two-refs` |
 | `-n`, `--downsample` | Read in `mapdamage/main.py` of the container and in the help text, not run. A value below 1 keeps a read if the next number of Python's `random.Random(seed)` is below it, in the order of the file. A value of 1 or more is made a whole number, and that many reads are chosen by reservoir sampling: they are held in a list until the file has been read to its end. Without `--downsample-seed` the choice differs from run to run. Which reads are filtered before the choice has not been checked | none |
 
 ### PMDtools 0.60

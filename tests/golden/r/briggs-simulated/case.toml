@@ -1,0 +1,5 @@
+tool = "r"
+description = "What mapDamage 2.2.3's statistics code computes on the way to the likelihood of its damage model, on the misincorporation.txt of mapdamage/simulated: the data of both ends, the substitution matrix (HKY85 and Jukes-Cantor), the overhang and nick vectors, the smoother of gam and the log-likelihood at several points. Base frequencies of tests/fixtures/briggs/dnacomp_genome.csv."
+inputs = ["../../../fixtures/r/briggs.R", "../../mapdamage/simulated/expected/misincorporation.txt", "../../../fixtures/briggs/dnacomp_genome.csv"]
+args = ["briggs.R"]
+stdout_file = "briggs.tsv"

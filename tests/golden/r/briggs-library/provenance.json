@@ -1,0 +1,23 @@
+{
+  "description": "What mapDamage 2.2.3's statistics code computes on the way to the likelihood of its damage model, on the misincorporation.txt of mapdamage/library: the data of both ends, the substitution matrix (HKY85 and Jukes-Cantor), the overhang and nick vectors, the smoother of gam and the log-likelihood at several points. Base frequencies of tests/fixtures/briggs/dnacomp_genome.csv.",
+  "tool": "r",
+  "tool_version": "4.4.2",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "R 4.4.2",
+  "command": [
+    "Rscript",
+    "briggs.R"
+  ],
+  "inputs_sha256": {
+    "briggs.R": "6a0bb4614cd08e100d8a7b47933033efa968a50747a7926cc52f439edbe0cc9e",
+    "dnacomp_genome.csv": "6fcf58c18919140184c4048abea0a80ce9ceeb10083d26daa1d8e0de396768f5",
+    "misincorporation.txt": "b85f8478c14b2727432da5c184eb4c8ca3e5c578cc808a18d18080196b83c517"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "briggs.tsv"
+  ],
+  "generated_utc": "2026-12-21T09:31:22Z"
+}

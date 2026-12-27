@@ -28,3 +28,7 @@ thiserror = "2.0.21"
 # Already in the tree through noodles; finds the ends of lines when a FASTA file
 # is indexed in memory.
 memchr = "2.8"
+# Logarithms and exponentials whose last digit is the same on every platform
+# (docs/decisions/0008-determinism.md). Pinned exactly, since another version may
+# round differently; without `arch`, which would use instructions of the CPU.
+libm = { version = "=0.2.16", default-features = false }
