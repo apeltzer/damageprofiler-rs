@@ -3,3 +3,5 @@ description = "What mapDamage 2.2.3's statistics code computes on the way to the
 inputs = ["../../../fixtures/r/briggs.R", "../../mapdamage/simulated/expected/misincorporation.txt", "../../../fixtures/briggs/dnacomp_genome.csv"]
 args = ["briggs.R"]
 stdout_file = "briggs.tsv"
+# The matrix comes from eigen(), whose last digits depend on the processor.
+tolerance = 1e-11
