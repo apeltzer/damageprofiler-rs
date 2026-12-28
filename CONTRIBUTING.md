@@ -90,6 +90,7 @@ cargo xtask bench check         # validate the manifest; the tests do this too
 cargo xtask bench list t6       # the commands of one task
 cargo xtask bench setup         # install the original tools into data/cache/benchmarks, about 8 GB
 cargo xtask bench try           # run every command once on a small input
+cargo xtask bench run t6        # time the commands of one task, into benchmarks/results; needs hyperfine 2
 ```
 
 A change made for speed has to leave every file as it was. Compare the output folders of the build before and after on real data, for both commands and more than one number of threads, and say in the pull request what was compared and what was measured. [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md) has the figures that later ones are held against.

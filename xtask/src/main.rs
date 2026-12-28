@@ -114,6 +114,21 @@ enum BenchAction {
         /// Only commands whose id contains this text
         filter: Option<String>,
     },
+    /// Time commands with hyperfine and add the measurements to `benchmarks/results`
+    Run {
+        /// Only these inputs, separated by commas; without it, those of each task that can be made
+        #[arg(long, value_delimiter = ',')]
+        input: Vec<String>,
+        /// Threads of the tools that take them; other tools are left out above one
+        #[arg(long)]
+        threads: Option<u32>,
+        /// Measure again what has a measurement already
+        #[arg(long)]
+        again: bool,
+        /// Only commands whose id contains one of these texts, separated by commas
+        #[arg(value_delimiter = ',')]
+        filter: Vec<String>,
+    },
 }
 
 fn report(result: anyhow::Result<()>) -> ExitCode {
@@ -166,6 +181,17 @@ fn main() -> ExitCode {
                 record,
                 filter,
             } => bench::try_all(filter.as_deref(), input.as_deref(), record),
+            BenchAction::Run {
+                input,
+                threads,
+                again,
+                filter,
+            } => bench::run(&bench::Options {
+                inputs: input,
+                threads,
+                again,
+                filter,
+            }),
         }),
         Task::Docs => unimplemented("docs", "M8-02"),
     }
