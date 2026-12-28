@@ -34,12 +34,12 @@ impl<R> Copied<R> {
     }
 
     /// Begins a copy.
-    pub(super) fn copy(&mut self) {
+    pub(in crate::source) fn copy(&mut self) {
         self.copy = Some(Vec::new());
     }
 
     /// Ends the copy and hands it over.
-    pub(super) fn copied(&mut self) -> Vec<u8> {
+    pub(in crate::source) fn copied(&mut self) -> Vec<u8> {
         self.copy.take().unwrap_or_default()
     }
 }

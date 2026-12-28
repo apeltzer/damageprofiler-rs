@@ -16,7 +16,7 @@
 //! What htsjdk does was read from its source and is checked against output of
 //! the Java tool in `tests/dp11_view_against_java.rs`.
 
-use crate::record::{CigarKind, CigarOp};
+use crate::record::{CigarKind, CigarOp, Record};
 
 /// Whether an accepted `MD` tag describes exactly the aligned reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +319,60 @@ pub fn htsjdk_md(
         }
     }
     push_number(md, matches);
+}
+
+/// The `MD` tag and the number of differences (`NM`) of a record, as samtools
+/// makes them up for the reads of a CRAM file that are stored without them.
+///
+/// Two bases match when they are the same letter, ignoring case, but `N`
+/// matches nothing, not even `N`. The bases of the reference are written in
+/// uppercase. What lies past the end of the sequence is neither in the tag nor
+/// counted.
+pub fn differences(record: &Record, position: u64, contig: &[u8]) -> (Vec<u8>, u32) {
+    let base = |at: usize| contig.get(at).map(u8::to_ascii_uppercase);
+    let mut md = Vec::new();
+    let mut reference = usize::try_from(position).unwrap_or(usize::MAX);
+    let mut read = 0usize;
+    let mut matches = 0u64;
+    let mut distance = 0;
+    for op in &record.cigar {
+        let len = op.len as usize;
+        match op.kind {
+            CigarKind::Match | CigarKind::SequenceMatch | CigarKind::SequenceMismatch => {
+                let bases = record.sequence.iter().skip(read).take(len);
+                for (offset, read_base) in bases.enumerate() {
+                    let Some(there) = base(reference.saturating_add(offset)) else {
+                        break;
+                    };
+                    if there != b'N' && read_base.eq_ignore_ascii_case(&there) {
+                        matches += 1;
+                    } else {
+                        push_number(&mut md, matches);
+                        md.push(there);
+                        matches = 0;
+                        distance += 1;
+                    }
+                }
+            }
+            CigarKind::Deletion => {
+                push_number(&mut md, matches);
+                md.push(b'^');
+                md.extend((0..len).map_while(|offset| base(reference.saturating_add(offset))));
+                matches = 0;
+                distance += op.len;
+            }
+            CigarKind::Insertion => distance += op.len,
+            CigarKind::Skip | CigarKind::SoftClip | CigarKind::HardClip | CigarKind::Pad => {}
+        }
+        if op.kind.consumes_read() {
+            read += len;
+        }
+        if op.kind.consumes_reference() {
+            reference = reference.saturating_add(len);
+        }
+    }
+    push_number(&mut md, matches);
+    (md, distance)
 }
 
 #[cfg(test)]
