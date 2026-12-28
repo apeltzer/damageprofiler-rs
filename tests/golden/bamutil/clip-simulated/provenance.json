@@ -1,0 +1,29 @@
+{
+  "description": "Five bases clipped at the 5' end and two at the 3' end of simulated reads.",
+  "tool": "bamutil",
+  "tool_version": "1.0.15",
+  "image": "quay.io/biocontainers/bamutil@sha256:2b73c5eca3c2db744d6f991e95389768d79569b781c7bea7638e646ca10c4120 (1.0.15--h5ca1c30_7)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "bam",
+    "trimBam",
+    "simulated.sam",
+    "-.sam",
+    "-L",
+    "5",
+    "-R",
+    "2",
+    "-c",
+    "--noPhoneHome"
+  ],
+  "inputs_sha256": {
+    "simulated.sam": "f29b01bdc9631dcfff59d5bd4b830192f9bb0b557d6c7b4c245410d44277a8a9"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "trimmed.sam"
+  ],
+  "generated_utc": "2026-12-28T19:16:57Z"
+}

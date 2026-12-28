@@ -288,7 +288,7 @@ impl EventSink for Finder<'_> {
 
 /// Bases clipped at the left and at the right end as stored: all, and those
 /// that are not in the record.
-fn clips(record: &Record) -> [(u32, u32); 2] {
+pub(crate) fn clips(record: &Record) -> [(u32, u32); 2] {
     let of = |ops: &mut dyn Iterator<Item = &crate::record::CigarOp>| {
         ops.take_while(|op| {
             matches!(

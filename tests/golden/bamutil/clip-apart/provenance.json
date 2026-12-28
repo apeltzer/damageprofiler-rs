@@ -1,0 +1,29 @@
+{
+  "description": "Four bases clipped at the 5' end and one at the 3' end. A clip that ends in an insertion or an older clip leaves the position where it was (D-57).",
+  "tool": "bamutil",
+  "tool_version": "1.0.15",
+  "image": "quay.io/biocontainers/bamutil@sha256:2b73c5eca3c2db744d6f991e95389768d79569b781c7bea7638e646ca10c4120 (1.0.15--h5ca1c30_7)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "bam",
+    "trimBam",
+    "trim.sam",
+    "-.sam",
+    "-L",
+    "4",
+    "-R",
+    "1",
+    "-c",
+    "--noPhoneHome"
+  ],
+  "inputs_sha256": {
+    "trim.sam": "a8f1cd5e94dee507efb0014667d3d310a00218a98edadef8c869a6961b309461"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "trimmed.sam"
+  ],
+  "generated_utc": "2026-12-28T19:16:56Z"
+}

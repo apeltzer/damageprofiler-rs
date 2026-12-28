@@ -9,6 +9,7 @@ damageprofiler-rs is a reimplementation. The ideas, methods and file formats bel
 | [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler) | Command line, damage, length and edit-distance tables, `dmgprof.json` | 1.1 | GPL-3.0 | Neukamm J, Peltzer A, Nieselt K. DamageProfiler: fast damage pattern calculation for ancient DNA. *Bioinformatics* 37(20):3652-3653, 2021. doi:[10.1093/bioinformatics/btab190](https://doi.org/10.1093/bioinformatics/btab190) |
 | [mapDamage2](https://github.com/ginolhac/mapDamage) | Misincorporation and composition tables, the length of a pair from its template length (master branch), the Bayesian damage model, base-quality rescaling | 2.2.3 | MIT | Jónsson H, Ginolhac A, Schubert M, Johnson PLF, Orlando L. mapDamage2.0: fast approximate Bayesian estimates of ancient DNA damage parameters. *Bioinformatics* 29(13):1682-1684, 2013. doi:[10.1093/bioinformatics/btt193](https://doi.org/10.1093/bioinformatics/btt193) |
 | [PMDtools](https://github.com/pontussk/PMDtools) | The post-mortem damage score, damage tables by CpG context | 0.60 | GPL-3.0 | Skoglund P, Northoff BH, Shunkov MV, Derevianko AP, Pääbo S, Krause J, Jakobsson M. Separating endogenous ancient DNA from modern day contamination in a Siberian Neandertal. *PNAS* 111(6):2229-2234, 2014. doi:[10.1073/pnas.1318934111](https://doi.org/10.1073/pnas.1318934111) |
+| [bamUtil](https://github.com/statgen/bamUtil) | Masking and soft-clipping the ends of reads, `trimBam` | 1.0.15 | GPL-3.0 | Jun G, Wing MK, Abecasis GR, Kang HM. An efficient and scalable analysis framework for variant extraction and refinement from population-scale DNA sequence data. *Genome Research* 25(6):918-925, 2015. doi:[10.1101/gr.176552.114](https://doi.org/10.1101/gr.176552.114) |
 | [PyDamage](https://github.com/maxibor/pydamage) | The curve of the damage along the read for every reference, its likelihood-ratio test and q-values; not its predicted accuracy | 1.0 | GPL-3.0 | Borry M, Hübner A, Rohrlach AB, Warinner C. PyDamage: automated ancient damage identification and estimation for contigs in ancient DNA de novo assembly. *PeerJ* 9:e11845, 2021. doi:[10.7717/peerj.11845](https://doi.org/10.7717/peerj.11845) |
 
 The damage model used by mapDamage2 goes back to Briggs AW et al. Patterns of damage in genomic DNA sequences from a Neandertal. *PNAS* 104(37):14616-14621, 2007. doi:[10.1073/pnas.0704665104](https://doi.org/10.1073/pnas.0704665104)
@@ -21,8 +22,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 | --- | --- |
 | [metaDMG](https://github.com/metaDMG-dev/metaDMG-cpp) | Beta-binomial damage fit. Version 0.5.4 was run for comparison (M5-06) |
 | [ngsBriggs](https://github.com/RAHenriksen/ngsBriggs) | Maximum-likelihood estimation of the Briggs parameters. Commit `a1239ff` was run for comparison (M5-06) |
-| [bamUtil trimBam](https://github.com/statgen/bamUtil) | End trimming behaviour |
-| [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Frequency-threshold masking |
+| [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Masking up to a frequency threshold, and only of bases that damage can have changed: the ideas are in `trim`. Version 0.3.2 was read, not run (M6-04) |
 
 ## Libraries
 

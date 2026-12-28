@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Two bases at each end masked in simulated reads."
+inputs = ["../../../fixtures/simulated.sam"]
+args = ["simulated.sam", "-.sam", "2", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

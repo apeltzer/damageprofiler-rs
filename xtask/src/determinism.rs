@@ -508,6 +508,41 @@ fn rescale_runs(root: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
+/// `trim` on every fixture: masked, clipped, and only what damage can have
+/// changed, by both sets of rules.
+fn trim_runs(root: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    let references = fixture_references(root)?;
+    let mut add = |input: &str, reference: Option<&String>, more: &[&str]| {
+        let mut args = strings(&["trim", "-i", input]);
+        if let Some(reference) = reference {
+            args.extend(strings(&["-r", reference]));
+        }
+        args.extend(strings(more));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    };
+    let apart = ["--length-5p", "7", "--length-3p", "3"];
+    let clip = [&apart[..], &["--soft-clip", "--output-format", "sam"]].concat();
+    let damage = [&apart[..], &["--only-damage", "--treatment", "half"]].concat();
+    let compat = [&clip[..], &["--compat", "bamutil-1.0.15"]].concat();
+    for input in fixture_inputs(root)? {
+        add(&input, None, &["--treatment", "none"]);
+        add(&input, None, &compat);
+        for reference in &references {
+            add(&input, Some(reference), &clip);
+            add(&input, Some(reference), &damage);
+        }
+    }
+    let many = "target/determinism/many.sam";
+    add(many, None, &[&clip[..], &["--threads", "4"]].concat());
+    add(many, None, &[&damage[..], &["--threads", "3"]].concat());
+    Ok(runs)
+}
+
 /// The file for the reads of a run, named after its format.
 fn scored_file(run: &Run) -> String {
     let format = run
@@ -610,7 +645,7 @@ fn execute(binary: &Path, number: usize, run: &Run) -> Result<Vec<String>> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::arg0(&mut command, "damageprofiler-rs");
     command.current_dir(&run.directory).args(&run.args);
-    if ["score", "rescale"].contains(&&*run.args[0]) {
+    if ["score", "rescale", "trim"].contains(&&*run.args[0]) {
         fs::create_dir_all(&folder)?;
         command.args(["-o", &format!("{out}/{}", scored_file(run))]);
         if run.args[0] == "score" {
@@ -675,6 +710,7 @@ pub fn run(options: &Options) -> Result<()> {
     runs.extend(fit_runs(&root, &binary)?);
     runs.extend(score_runs(&root)?);
     runs.extend(rescale_runs(&root)?);
+    runs.extend(trim_runs(&root)?);
     ensure!(
         runs.len() >= LEAST_RUNS,
         "only {} runs: are the fixtures there?",

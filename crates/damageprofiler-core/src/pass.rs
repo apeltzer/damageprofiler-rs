@@ -1,5 +1,5 @@
 //! What the commands that write reads have in common ([`crate::score`],
-//! [`crate::rescale`]): the reference bases of a read or the reason why it
+//! [`crate::rescale`], [`crate::trim`]): the reference bases of a read or the reason why it
 //! has none, and a pass over the input that writes the reads in its order.
 
 use std::fmt;
@@ -125,15 +125,30 @@ pub(crate) fn bases_under<'a>(
     resolver: &'a mut ReferenceResolver<'_>,
     record: &Record,
 ) -> Result<Result<(AlignedReference<'a>, Origin), Skipped>, PassError> {
+    match no_alignment(record) {
+        Some(reason) => Ok(Err(reason)),
+        None if record.qualities.is_empty() => Ok(Err(Skipped::NoQualities)),
+        None => aligned_bases(resolver, record),
+    }
+}
+
+/// Why a read has no aligned bases, if it has none.
+pub(crate) fn no_alignment(record: &Record) -> Option<Skipped> {
     if record.flags.is_unmapped() {
-        return Ok(Err(Skipped::Unmapped));
+        Some(Skipped::Unmapped)
+    } else if record.sequence.is_empty() || record.cigar.is_empty() {
+        Some(Skipped::NoAlignment)
+    } else {
+        None
     }
-    if record.sequence.is_empty() || record.cigar.is_empty() {
-        return Ok(Err(Skipped::NoAlignment));
-    }
-    if record.qualities.is_empty() {
-        return Ok(Err(Skipped::NoQualities));
-    }
+}
+
+/// [`bases_under`] for a read that is known to have aligned bases, with
+/// qualities or without.
+pub(crate) fn aligned_bases<'a>(
+    resolver: &'a mut ReferenceResolver<'_>,
+    record: &Record,
+) -> Result<Result<(AlignedReference<'a>, Origin), Skipped>, PassError> {
     let read = || record.to_string();
     match resolver.native(record) {
         Ok(found) => Ok(Ok(found)),

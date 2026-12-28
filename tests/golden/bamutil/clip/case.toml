@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Two bases at each end soft-clipped. Bases that are clipped already count, and a read without a base left is made unmapped."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "2", "-c", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

@@ -4,11 +4,9 @@
 //! plots and report. `report` draws the plots and the report again from the
 //! summary file of `profile`, and `fit` estimates the damage model from it.
 //! `score` gives each read a score for its damage, and `rescale` lowers the
-//! qualities of bases that may be damaged. `legacy` takes the command line of
-//! the Java DamageProfiler 1.1 and writes its output files. `trim` exists so
-//! that the interface can be reviewed; it fails with exit code 3 and names the
-//! original tool to use in the meantime, following the rule in `PLAN.md` that
-//! nothing is silently ignored.
+//! qualities of bases that may be damaged; `trim` masks or clips the ends of
+//! reads. `legacy` takes the command line of the Java DamageProfiler 1.1 and
+//! writes its output files.
 //!
 //! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
@@ -20,6 +18,7 @@ mod profile;
 mod report;
 mod rescale;
 mod score;
+mod trim;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -64,8 +63,8 @@ enum Command {
     Score(Box<score::Options>),
     /// Lower the base qualities of bases that may be damaged
     Rescale(Box<rescale::Options>),
-    /// Trim, soft-clip or mask read ends
-    Trim,
+    /// Mask or soft-clip the ends of reads
+    Trim(Box<trim::Options>),
 }
 
 /// Whether the program was started under the name of the Java tool.
@@ -102,20 +101,13 @@ fn main() -> ExitCode {
         }
     };
 
-    // A command that does not exist yet names the tool that does its job today.
-    let (name, original) = match &cli.command {
-        Command::Legacy { arguments } => return legacy::main(arguments),
-        Command::Profile(options) => return profile::main(options),
-        Command::Report(options) => return report::main(options),
-        Command::Fit(options) => return fit::main(options),
-        Command::Score(options) => return score::main(options),
-        Command::Rescale(options) => return rescale::main(options),
-        Command::Trim => ("trim", "bamUtil trimBam"),
-    };
-    eprintln!(
-        "error: `{name}` is not implemented yet (damageprofiler-rs {}).\n\
-         Use {original} until it is; see PLAN.md for the schedule.",
-        damageprofiler_core::VERSION
-    );
-    ExitCode::from(exit::UNSUPPORTED)
+    match &cli.command {
+        Command::Legacy { arguments } => legacy::main(arguments),
+        Command::Profile(options) => profile::main(options),
+        Command::Report(options) => report::main(options),
+        Command::Fit(options) => fit::main(options),
+        Command::Score(options) => score::main(options),
+        Command::Rescale(options) => rescale::main(options),
+        Command::Trim(options) => trim::main(options),
+    }
 }

@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Thirty bases at each end: reads shorter than sixty are masked whole."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "30", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

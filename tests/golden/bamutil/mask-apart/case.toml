@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Four bases masked at the 5' end and one at the 3' end, which change sides for reads on the reverse strand; reads of up to five bases are masked whole."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "-L", "4", "-R", "1", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

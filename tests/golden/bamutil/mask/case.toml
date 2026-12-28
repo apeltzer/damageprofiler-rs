@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Two bases at each end masked, in reads of every shape: clipped, with insertions and deletions, of pairs, unmapped, without qualities and without bases."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "2", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

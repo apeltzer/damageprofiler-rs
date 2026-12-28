@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "No base clipped at the 5' end and three at the 3' end."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "-L", "0", "-R", "3", "-c", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

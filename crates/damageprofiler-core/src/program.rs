@@ -28,6 +28,37 @@ fn on_one_line(text: &str) -> String {
         .collect()
 }
 
+/// The header without the promise that the reads are sorted by position, for
+/// a program that moves them: `SO:coordinate` becomes `SO:unsorted`, and the
+/// order below it, `SS`, goes away.
+#[must_use]
+pub fn no_longer_sorted(header: &[u8]) -> Vec<u8> {
+    let end = header
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .unwrap_or(header.len());
+    let (first, rest) = header.split_at(end);
+    if !first.starts_with(b"@HD\t") {
+        return header.to_vec();
+    }
+    let (first, line_end) = match first.strip_suffix(b"\r") {
+        Some(first) => (first, &b"\r"[..]),
+        None => (first, &b""[..]),
+    };
+    if field(first, b"SO") != Some(b"coordinate") {
+        return header.to_vec();
+    }
+    let fields: Vec<&[u8]> = first
+        .split(|&byte| byte == b'\t')
+        .filter(|field| !field.starts_with(b"SS:"))
+        .map(|field| match field {
+            b"SO:coordinate" => b"SO:unsorted",
+            field => field,
+        })
+        .collect();
+    [&fields.join(&b'\t'), line_end, rest].concat()
+}
+
 /// The header with a `@PG` line for `program` at its end, as `samtools` adds
 /// its own.
 ///
@@ -87,6 +118,26 @@ pub fn add_program(header: &[u8], program: &Program) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_header_no_longer_says_that_the_reads_are_sorted() {
+        for (before, after) in [
+            (
+                "@HD\tVN:1.6\tSO:coordinate\tSS:coordinate:queryname\n@SQ\tSN:SO:coordinate\tLN:1\n",
+                "@HD\tVN:1.6\tSO:unsorted\n@SQ\tSN:SO:coordinate\tLN:1\n",
+            ),
+            (
+                "@HD\tVN:1.6\tSO:coordinate\tGO:none\r\n@CO\tx\r\n",
+                "@HD\tVN:1.6\tSO:unsorted\tGO:none\r\n@CO\tx\r\n",
+            ),
+            ("@HD\tVN:1.6\tSO:coordinate", "@HD\tVN:1.6\tSO:unsorted"),
+            ("@HD\tVN:1.6\tSO:queryname\n", "@HD\tVN:1.6\tSO:queryname\n"),
+            ("@CO\tSO:coordinate\n", "@CO\tSO:coordinate\n"),
+            ("", ""),
+        ] {
+            assert_eq!(no_longer_sorted(before.as_bytes()), after.as_bytes());
+        }
+    }
 
     fn added(header: &str) -> String {
         let program = Program {

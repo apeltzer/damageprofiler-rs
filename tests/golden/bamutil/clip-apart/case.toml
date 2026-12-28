@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Four bases clipped at the 5' end and one at the 3' end. A clip that ends in an insertion or an older clip leaves the position where it was (D-57)."
+inputs = ["../../../fixtures/trim.sam"]
+args = ["trim.sam", "-.sam", "-L", "4", "-R", "1", "-c", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

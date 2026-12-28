@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Two bases at each end masked in reads whose CIGAR strings have = and X, which stay."
+inputs = ["../../../fixtures/trim_equal.sam"]
+args = ["trim_equal.sam", "-.sam", "2", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

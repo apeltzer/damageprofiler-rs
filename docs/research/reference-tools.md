@@ -522,6 +522,19 @@ Added with issue M1-02. The fixtures are written by `tests/fixtures/make_referen
 
 A `.` in a read cannot be told from `N` in any output file, so how htsjdk reads it was not determined.
 
+### bamUtil 1.0.15
+
+`trimBam`, run for M6-04.
+
+| Finding | Result | Case |
+| --- | --- | --- |
+| Masking | Bases become `N` and qualities `!`; left and right change sides on the reverse strand; a read shorter than both lengths together is masked whole; unmapped reads too | `bamutil/mask`, `mask-apart`, `mask-long` |
+| Clipping | Soft clips that are there count. A read without an aligned base left becomes unmapped, with mapping quality 0 and its old position | `bamutil/clip`, `clip-one-end` |
+| The position after a clip that ends in an insertion | **New** (D-57). Not moved | `bamutil/clip-far` |
+| Clipping with `=` or `X` | **New** (D-58). `FAIL_PARSE: Unknown operation found when parsing the Cigar`, exit code 255 | `bamutil/clip-equal` |
+| Tags, mates and the header | Not changed, `MD` and `NM` included; no `@PG` line | `bamutil/clip` |
+| Network | Asks a server for its latest version unless `--noPhoneHome` is given | the source |
+
 ### mapDamage 2.2.3
 
 Run with `--no-stats`; the Bayesian step was run for M5 and rescaling for M6-03.
