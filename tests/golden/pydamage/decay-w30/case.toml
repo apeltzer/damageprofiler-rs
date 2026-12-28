@@ -4,3 +4,9 @@ inputs = ["../../../fixtures/decay/decay.bam", "../../../fixtures/decay/decay.ba
 args = ["--outdir", "out", "analyze", "-w", "30", "-p", "1", "-f", "decay.bam"]
 output_dir = "out"
 unordered = true
+# The errors of a decay that the data do not determine, on contigs without damage.
+unsteady_columns = [
+    "damage_model_p_stdev",
+    "damage_model_pmin_stdev",
+    "damage_model_pmax_stdev",
+]
