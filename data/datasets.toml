@@ -352,15 +352,15 @@ md5 = "3768c9299c48232101b1338935aafdf7"
 id = "jorgen533"
 tier = "large"
 state = "needs-preparation"
-description = "Medieval leprosy sample Jorgen533 (ENA alias G943). The sample has four runs and the paper does not say which were used; listed here are the shotgun library without UDG treatment and both runs of the one with, which also serve as the pair for comparing untreated and fully treated libraries of one individual"
+description = "Medieval leprosy sample Jorgen533 (ENA alias G943). The sample has four runs and the paper does not say which were used; listed here are the shotgun library without UDG treatment and one with, which also serve as the pair for comparing untreated and fully treated libraries of one individual"
 organism = "Mycobacterium leprae in a human host"
 reference = "M. leprae NC_002677.1"
 strandedness = "double"
-udg = "none (ERR1884000), full (ERR1884001, ERR1884161)"
+udg = "none (ERR1884000), full (ERR1884001)"
 library_source = "ENA library names KH150936.nonUDG.shotgun and KH150936.UDG.shotgun"
 layout = "paired"
 platform = "Illumina HiSeq 3000"
-accession = "ERR1884000, ERR1884001, ERR1884161 (sample SAMEA102120418, study PRJEB19769)"
+accession = "ERR1884000, ERR1884001 (sample SAMEA102120418, study PRJEB19769)"
 publication = "Schuenemann et al. 2018, PLoS Pathog. 14:e1006997"
 preparation = "paper-eager"
 uses = ["benchmark: paper file 3 of 5", "differential: bacterial reference, UDG none against full"]
@@ -377,12 +377,6 @@ name = "ERR1884001"
 url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR1884001/ERR1884001"
 bytes = 3608900126
 md5 = "b97ce51e758f9f4a44bf014dabb3f959"
-
-[[dataset.file]]
-name = "ERR1884161"
-url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR1884161/ERR1884161"
-bytes = 7748707172
-md5 = "58b8d4fe8e3753be8db9b35cf0d0d2b6"
 
 [[dataset]]
 id = "motala12"
@@ -404,27 +398,6 @@ name = "ERR577498"
 url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR577498/ERR577498"
 bytes = 2917529868
 md5 = "0857bfdd93c55597875d9515de62d955"
-
-[[dataset]]
-id = "loschbour"
-tier = "large"
-state = "needs-preparation"
-description = "Mesolithic hunter-gatherer Loschbour, the BAM as submitted to ENA, 869,739,005 reads. The paper used an existing mapping file of 50.7 GB, which is the size of this one"
-organism = "Homo sapiens"
-reference = "hg19 with the 1000 Genomes decoy, per the file name; the header names the exact build"
-layout = "paired"
-platform = "Illumina HiSeq 2000"
-accession = "ERR577490 (sample SAMEA2697124, study PRJEB6272)"
-publication = "Lazaridis et al. 2014, Nature 513:409-413"
-preparation = "sra-alignments"
-uses = ["benchmark: paper file 5 of 5", "very large input", "memory ceiling"]
-paper = { coverage = 22.0, bam_mb = 50700.0, mapdamage_s = 81132.7, damageprofiler_s = 8410.2 }
-
-[[dataset.file]]
-name = "ERR577490"
-url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR577490/ERR577490"
-bytes = 13101482066
-md5 = "b912f06545919b1d7364c3a322dbc948"
 
 # ---------------------------------------------------------------------------
 # Large: other axes of the test matrix
@@ -487,8 +460,8 @@ layout = "paired"
 platform = "Illumina NextSeq 500"
 accession = "ERR2112549 (study PRJEB19335)"
 publication = "Andrades Valtueña et al. 2017, Curr. Biol. 27:3683-3691"
-preparation = "paper-eager, once merged and once unmerged"
-uses = ["differential: two-colour chemistry, unmerged ancient pairs"]
+preparation = "paper-eager"
+uses = ["differential: two-colour chemistry"]
 
 [[dataset.file]]
 name = "ERR2112549"

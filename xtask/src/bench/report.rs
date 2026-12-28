@@ -337,12 +337,12 @@ fn commands(results: &Results) -> String {
 /// The paper's Table S1 next to ours: ratios only, its machine was another.
 fn paper(results: &Results) -> String {
     /// Input, seconds of mapDamage and of DamageProfiler in the paper.
-    const PAPER: [(&str, f64, f64); 5] = [
+    const PAPER: [(&str, f64, f64); 4] = [
         ("tu7", 3.3, 2.0),
         ("jk2134", 4.2, 2.1),
         ("jorgen533", 28.3, 6.1),
-        ("motala12", 7603.6, 803.7),
-        ("loschbour", 81132.7, 8410.2),
+        // All 94.8 million reads there, 10 million here.
+        ("motala12-10m", 7603.6, 803.7),
     ];
     let mut text = "| Input | mapDamage against DamageProfiler, in the paper | Here | mapDamage against `profile` | DamageProfiler against `legacy` |\n\
         | --- | ---: | ---: | ---: | ---: |\n"
@@ -722,8 +722,10 @@ const SCALED: [&str; 4] = [
     "t1-metadmg",
     "t1-mapdamage",
 ];
+const THREADS_ON: &str = "motala12-10m";
 const THREADED: [&str; 4] = ["t1-profile", "t1-legacy", "t1-metadmg", "t1-pmdshodh"];
-const SIZES: [&str; 4] = ["motala12-1m", "motala12-10m", "motala12", "loschbour"];
+/// Of one sample, so that nothing but the size differs.
+const SIZES: [&str; 2] = ["motala12-1m", "motala12-10m"];
 
 /// Every chart with its file name. One without data is left out.
 #[allow(clippy::cast_precision_loss)]
@@ -771,7 +773,7 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
                 .thread_series
                 .iter()
                 .filter_map(|n| {
-                    let m = results.measurement(id, "motala12", *n)?;
+                    let m = results.measurement(id, THREADS_ON, *n)?;
                     Some((f64::from(*n), wall(&m.runs)?))
                 })
                 .collect();
@@ -796,7 +798,7 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
             lines(
                 (
                     "More threads",
-                    "Wall time, motala12. Both axes are logarithmic; less is better",
+                    "Wall time, 10 million reads (motala12-10m). Both axes are logarithmic; less is better",
                 ),
                 &series,
                 &ticks,
@@ -877,7 +879,7 @@ fn made(root: &Path) -> Result<(String, Vec<(String, String)>)> {
         ("summary", summary(&results)),
         ("tasks", tasks(&results)),
         ("paper", paper(&results)),
-        ("threads", threads(&results, "motala12")),
+        ("threads", threads(&results, THREADS_ON)),
         ("sizes", sizes(&results, &SIZES, &SCALED)),
         ("compared", compared(&results)),
         ("commands", commands(&results)),

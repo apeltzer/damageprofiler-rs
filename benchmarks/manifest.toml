@@ -270,13 +270,13 @@ make = ["$PREPARE map merge m-leprae jorgen533/ERR1884000"]
 [[input]]
 id = "jorgen533-udg"
 datasets = ["jorgen533", "m-leprae"]
-description = "The same individual, both runs of the library with full UDG treatment, merged pairs"
-make = ["$PREPARE map merge m-leprae jorgen533/ERR1884001 jorgen533/ERR1884161"]
+description = "The same individual, library with full UDG treatment, merged pairs"
+make = ["$PREPARE map merge m-leprae jorgen533/ERR1884001"]
 
 [[input]]
 id = "motala12"
 datasets = ["motala12", "hs37d5"]
-description = "The paper's file 4: Mesolithic human, 94.8 million reads, as mapped by its authors"
+description = "The paper's file 4: Mesolithic human, 94.8 million reads, as mapped by its authors. Not timed; its subsamples are made from it"
 make = ["$PREPARE archive hs37d5 motala12/ERR577498"]
 
 [[input]]
@@ -298,12 +298,6 @@ description = "motala12-10m as CRAM 3.0, under the name reads.bam"
 make = ["$PREPARE cram motala12-10m"]
 
 [[input]]
-id = "loschbour"
-datasets = ["loschbour", "hs37d5"]
-description = "The paper's file 5: Mesolithic human, 869.7 million reads, as mapped by its authors"
-make = ["$PREPARE archive hs37d5 loschbour/ERR577490"]
-
-[[input]]
 id = "calculus-b61"
 datasets = ["calculus-b61", "oral-species"]
 description = "Dental calculus, mapped to the genomes of eight oral species: a metagenome with several references"
@@ -322,12 +316,6 @@ description = "The same individual and treatment on two-colour chemistry, merged
 make = ["$PREPARE map merge y-pestis post6-udg-half-two-colour/ERR2112549"]
 
 [[input]]
-id = "post6-two-colour-pairs"
-datasets = ["post6-udg-half-two-colour", "y-pestis"]
-description = "The same reads as unmerged pairs"
-make = ["$PREPARE map pairs y-pestis post6-udg-half-two-colour/ERR2112549"]
-
-[[input]]
 id = "barley-tu1117"
 datasets = ["barley-tu1117", "morexv3"]
 description = "Archaeological barley, merged pairs: a plant genome of 4.2 gigabases with chromosomes beyond 512 megabases"
@@ -337,13 +325,13 @@ make = ["$PREPARE map merge morexv3 barley-tu1117/ERR12685498"]
 id = "wolf-bgiseq"
 datasets = ["tumat-wolf-bgiseq", "canfam31"]
 description = "Ancient wolf sequenced on BGISEQ-500"
-make = ["$PREPARE map single canfam31 tumat-wolf-bgiseq/ERR1994764.fastq.gz"]
+make = ["$PREPARE map trim canfam31 tumat-wolf-bgiseq/ERR1994764.fastq.gz"]
 
 [[input]]
 id = "wolf-hiseq"
 datasets = ["tumat-wolf-bgiseq", "canfam31"]
 description = "The same wolf on Illumina HiSeq 2500"
-make = ["$PREPARE map single canfam31 tumat-wolf-bgiseq/ERR1994755.fastq.gz"]
+make = ["$PREPARE map trim canfam31 tumat-wolf-bgiseq/ERR1994755.fastq.gz"]
 
 [[input]]
 id = "gretzinger-i20653"
@@ -354,19 +342,19 @@ make = ["$PREPARE map single hs37d5 gretzinger-i20653/ERR10036263"]
 # ---------------------------------------------------------------------------
 # Tasks
 #
-# Each has the inputs it is timed on. T4 to T7 have 10 million reads of Motala12
-# instead of all, because some originals need hours for all. `try` is the small one the commands are
+# Each has the inputs it is timed on, of up to 10 million reads: some originals
+# need hours for the whole of Motala12 (94.8 million). `try` is the small one the commands are
 # checked on.
 # ---------------------------------------------------------------------------
 
 [tasks.T1]
 title = "Damage profile, tables only"
-inputs = ["tu7", "jk2134", "jorgen533", "motala12", "hg00096-chr20", "barley-tu1117"]
+inputs = ["tu7", "jk2134", "jorgen533", "motala12-10m", "hg00096-chr20", "barley-tu1117"]
 try = "jk2067-chr20-21"
 
 [tasks.T2]
 title = "Default run as users start it, with plots"
-inputs = ["tu7", "jk2134", "jorgen533", "motala12", "loschbour"]
+inputs = ["tu7", "jk2134", "jorgen533", "motala12-10m"]
 try = "jk2067-chr20-21"
 
 [tasks.T3]

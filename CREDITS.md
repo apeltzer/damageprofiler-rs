@@ -56,7 +56,7 @@ The tests and benchmarks use published data. Nothing is redistributed; [data/dat
 | Cave bear TU7 | Benchmark | Gretzinger J et al. Large-scale mitogenomic analysis of the phylogeography of the Late Pleistocene cave bear. *Sci. Rep.* 9:10700, 2019. ENA PRJNA545596 |
 | Egyptian mummy JK2134 | Tests, benchmark, mapper comparison | Schuenemann VJ et al. Ancient Egyptian mummy genomes suggest an increase of Sub-Saharan African ancestry in post-Roman periods. *Nat. Commun.* 8:15694, 2017. ENA PRJEB15464 |
 | Jorgen533 | Benchmark, UDG comparison | Schuenemann VJ et al. Ancient genomes reveal a high diversity of Mycobacterium leprae in medieval Europe. *PLoS Pathog.* 14:e1006997, 2018. ENA PRJEB19769 |
-| Motala12, Loschbour | Benchmark | Lazaridis I et al. Ancient human genomes suggest three ancestral populations for present-day Europeans. *Nature* 513:409-413, 2014. ENA PRJEB6272 |
+| Motala12 | Benchmark | Lazaridis I et al. Ancient human genomes suggest three ancestral populations for present-day Europeans. *Nature* 513:409-413, 2014. ENA PRJEB6272 |
 | Dental calculus B61 | Per-reference profiles | Warinner C et al. Pathogens and host immunity in the ancient human oral cavity. *Nat. Genet.* 46:336-344, 2014. ENA PRJNA216965 |
 | Post6 | UDG-half libraries, two-colour chemistry | Andrades Valtueña A et al. The Stone Age Plague and Its Persistence in Eurasia. *Curr. Biol.* 27(23):3683-3691, 2017. ENA PRJEB19335 |
 | Barley TU1117 | Large plant genome | ENA study PRJEB72849, Ancient DNA sequences from desiccated barley grains from desert regions in Israel |
