@@ -246,12 +246,140 @@ fn a_single_stranded_library_has_no_nicks() {
 fn a_run_without_reads_gives_files_without_estimates() {
     let directory = work("no-reads");
     profile(&directory, &["-i", &fixture("header_only.sam")]);
-    for options in [&[][..], &["--jukes-cantor"]] {
+    for (options, names) in [
+        (
+            &["--mcmc", "--emit", "mapdamage-2.2.3"][..],
+            &["theta", "rho", "delta_d", "delta_s", "lambda"][..],
+        ),
+        (
+            &["--jukes-cantor", "--different-overhangs"],
+            &["theta", "delta_d", "delta_s", "lambda", "lambda_right"],
+        ),
+    ] {
         let messages = fit(&directory, options);
-        assert!(messages.contains("nothing to fit"), "{messages}");
-        assert!(rows(&directory).is_empty());
-        assert!(json(&directory)["strata"][0]["log_likelihood"].is_null());
+        assert!(messages.contains("nothing to fit in 1 of 1"), "{messages}");
+        assert_eq!(
+            messages.contains("no files of mapDamage"),
+            names[1] == "rho"
+        );
+        let rows = rows(&directory);
+        assert_eq!(rows.len(), names.len());
+        for ((group, parameter, [estimate, lower, upper]), name) in rows.iter().zip(names) {
+            assert_eq!((group.as_str(), parameter.as_str()), ("all", *name));
+            assert!(estimate.is_nan());
+            let most = if ["theta", "rho"].contains(name) {
+                f64::INFINITY
+            } else {
+                1.0
+            };
+            assert_eq!((*lower, *upper), (0.0, most), "{name}");
+        }
+        let decay = fs::read_to_string(directory.join("fit/decay.tsv")).expect("decay.tsv");
+        assert_eq!(
+            decay.lines().nth(1),
+            Some("all\t0\t0\t0\tNA\t0\t1\tNA\t0\t1\tNA\t0\t1\tNA\tNA\tNA\tNA")
+        );
+        let stratum = &json(&directory)["strata"][0];
+        assert!(stratum["log_likelihood"].is_null());
+        assert_eq!(stratum["parameters"]["delta_s"]["upper"], 1.0);
+        assert!(stratum["parameters"]["delta_s"]["estimate"].is_null());
+        assert!(stratum["decay"]["p_value"].is_null());
+        assert_eq!(stratum.get("posterior").is_some(), names[1] == "rho");
+        assert!(stratum["posterior"].is_null() && stratum["correction"].is_null());
+        assert!(!directory.join("fit/compat").exists());
     }
+    // What prior distributions alone would say is not in the files.
+    assert_eq!(
+        fs::read_to_string(directory.join("fit/posterior.tsv"))
+            .expect("posterior.tsv")
+            .lines()
+            .count(),
+        1
+    );
+}
+
+/// A SAM file of reads without a difference from the reference, each a name of
+/// a reference sequence and the bases.
+fn unchanged_reads(directory: &Path, reads: &[(&str, &str)]) {
+    let mut names: Vec<&str> = reads.iter().map(|read| read.0).collect();
+    names.dedup();
+    let mut text = String::new();
+    for name in names {
+        text += &format!("@SQ\tSN:{name}\tLN:1000\n");
+    }
+    for (index, (name, bases)) in reads.iter().enumerate() {
+        let n = bases.len();
+        text += &format!("r{index}\t0\t{name}\t1\t30\t{n}M\t*\t0\t0\t{bases}\t*\tMD:Z:{n}\n");
+    }
+    fs::write(directory.join("reads.sam"), text).expect("a file");
+}
+
+#[test]
+fn a_group_without_a_base_that_shows_damage_is_no_test() {
+    let directory = work("no-damageable-base");
+    unchanged_reads(
+        &directory,
+        &[
+            ("at", "ATTATAATTATTAATATTAATTAA"),
+            ("both", "ACGTACGGTACCATGCATGACCGT"),
+            ("other", "CCGTACGGAACCATGCATGACCGT"),
+        ],
+    );
+    profile(&directory, &["-i", "reads.sam", "--by", "reference"]);
+    let messages = fit(&directory, &[]);
+    assert!(
+        messages.contains("exclude no value of some parameter in 4 of 4"),
+        "{messages}"
+    );
+    let decays = decays(&directory);
+    assert_eq!(decays["at"]["covered"], 0.0);
+    for column in ["amplitude", "background", "constant", "p_value", "q_value"] {
+        assert!(decays["at"][column].is_nan(), "{column}");
+    }
+    assert_eq!(decays["both"]["constant"], 0.0);
+    assert_eq!(decays["both"]["q_value"], 1.0);
+    // The model still learns from its other bases.
+    let rows = rows(&directory);
+    assert_eq!(rows.len(), 4 * 5);
+    let of = |parameter: &str| {
+        let row = rows.iter().find(|row| row.0 == "at" && row.1 == parameter);
+        row.expect("a row").2
+    };
+    assert_eq!(of("theta")[0], 0.0);
+    assert!(of("theta")[2] < 2.0);
+    for parameter in ["delta_d", "delta_s", "lambda"] {
+        assert!(of(parameter)[0].is_nan(), "{parameter}");
+        assert_eq!(of(parameter)[1..], [0.0, 1.0], "{parameter}");
+    }
+}
+
+/// Reads that happen to lack a base are too few, which is no error. A
+/// reference that lacks one is.
+#[test]
+fn reads_without_one_of_the_bases_are_too_few() {
+    let directory = work("no-g");
+    let read = "ACCTTACATTACCATA";
+    unchanged_reads(&directory, &[("c", read)]);
+    profile(&directory, &["-i", "reads.sam"]);
+    let messages = fit(&directory, &[]);
+    assert!(messages.contains(" 0 G and "), "{messages}");
+    assert!(messages.contains("--jukes-cantor"), "{messages}");
+    assert!(rows(&directory).iter().all(|row| row.2[0].is_nan()));
+    assert!(decays(&directory)["all"]["covered"] > 0.0);
+    let messages = fit(&directory, &["--jukes-cantor"]);
+    assert!(!messages.contains("nothing to fit"), "{messages}");
+    assert_eq!(rows(&directory)[0].2[0], 0.0);
+
+    let sequence = read.to_owned() + &"A".repeat(1000 - read.len());
+    fs::write(directory.join("c.fa"), format!(">c\n{sequence}\n")).expect("a file");
+    profile(&directory, &["-i", "reads.sam", "-r", "c.fa"]);
+    let output = run(
+        &directory,
+        &["fit", "-i", "run/damageprofiler-rs.json", "-o", "x"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let messages = String::from_utf8_lossy(&output.stderr);
+    assert!(messages.contains("needs all four bases"), "{messages}");
 }
 
 #[test]
@@ -777,9 +905,10 @@ fn the_decay_is_that_of_the_simulation() {
     ] {
         assert!(ours[name]["p_value"] > 0.05, "{name}");
         assert_eq!(ours[name]["amplitude_lower"], 0.0, "{name}");
-        // Without an amplitude there is nothing that could decay.
-        let none = ours[name]["amplitude"] == 0.0;
-        assert_eq!(ours[name]["decay"].is_nan(), none, "{name}");
+        // Any decay is as good, so there is no estimate of it.
+        let row = &ours[name];
+        assert_eq!((row["decay_lower"], row["decay_upper"]), (0.0, 1.0));
+        assert!(row["decay"].is_nan(), "{name}");
     }
     // All reads are tested, but not among the groups.
     assert!(ours["all"]["p_value"] < 1e-50 && ours["all"]["q_value"].is_nan());
@@ -928,6 +1057,9 @@ fn the_parameters_of_gargammel_are_found_and_other_tools_agree() {
             } else {
                 assert!(lower <= truth && truth <= upper, "{what}");
             }
+            // Without damage nothing is known of the overhangs.
+            let open = !damaged && ["delta_s", "lambda"].contains(&parameter.as_str());
+            assert_eq!(estimate.is_nan(), open, "{what}");
             if damaged && number("reads") >= 100_000.0 {
                 // The tolerance of the plan (OP-11).
                 assert!((estimate - truth).abs() < 0.01, "{what}");
@@ -953,6 +1085,10 @@ fn the_parameters_of_gargammel_are_found_and_other_tools_agree() {
         for (parameter, tolerance) in [("amplitude", 0.015), ("decay", 0.05), ("background", 0.01)]
         {
             let ours = decay[parameter];
+            if parameter == "decay" && !damaged {
+                assert!(ours.is_nan(), "{name}: {ours}");
+                continue;
+            }
             let [metadmg, ..] = theirs(name, "metadmg", parameter);
             assert!(
                 (ours - metadmg).abs() < 0.002,

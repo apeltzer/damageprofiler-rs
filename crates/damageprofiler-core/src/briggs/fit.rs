@@ -6,7 +6,9 @@
 //! holds the values of a parameter for which the likelihood, at the best
 //! values of the others, is not below that of the maximum by more than the
 //! 95% point of chi-squared with one degree of freedom allows. So it can end
-//! at a bound, and is all that is possible where the data say nothing.
+//! at a bound, and is all that is possible where the data say nothing. Such a
+//! parameter has no estimate, since the most likely value is then no better
+//! supported than any other.
 //!
 //! Nothing is random, and all arithmetic is the same on every platform.
 //!
@@ -18,6 +20,11 @@ use super::{Model, Pairs, Parameters, substitution_matrix};
 
 /// Half the 95% point of chi-squared with one degree of freedom.
 const DROP: f64 = 1.920_729_410_347_062;
+
+/// What is nearer to the end of what is possible than this is reported as that
+/// end. A climb stops a little before a bound, since the last steps are not
+/// worth it, and a rate of one in a million is beyond what reads can show.
+const NEAR: f64 = 1e-6;
 
 /// Where the climbs begin: `delta_d`, `delta_s` and `lambda`. Along `lambda`
 /// the likelihood can have several peaks where there is little damage.
@@ -121,13 +128,34 @@ impl Parameter {
         }
     }
 
-    /// A value as it is reported: a rate at a bound is 0 or without limit.
-    fn reported(self, value: f64) -> f64 {
-        let (least, most) = self.bounds();
+    /// The least and the largest value that is possible, as they are reported.
+    pub const fn range(self) -> (f64, f64) {
         match self {
-            Self::Theta | Self::Rho if value <= least => 0.0,
-            Self::Theta | Self::Rho if value >= most => f64::INFINITY,
-            _ => value,
+            Self::Theta | Self::Rho | Self::Dispersion => (0.0, f64::INFINITY),
+            _ => (0.0, 1.0),
+        }
+    }
+
+    /// A value as it is reported: one that is [`NEAR`] an end of the range is
+    /// that end. `rho` is a ratio, so for it that is a factor.
+    fn reported(self, value: f64) -> f64 {
+        let (least, most) = self.range();
+        let last = match self {
+            Self::Theta => self.bounds().1,
+            Self::Rho => 0.1 / NEAR,
+            _ => 1.0 - NEAR,
+        };
+        let first = if matches!(self, Self::Rho) {
+            10.0 * NEAR
+        } else {
+            NEAR
+        };
+        if value <= first {
+            least
+        } else if value >= last {
+            most
+        } else {
+            value
         }
     }
 }
@@ -148,13 +176,26 @@ pub struct FitOptions {
 pub struct Estimate {
     /// Which one.
     pub parameter: Parameter,
-    /// The most likely value; `None` if every value is as likely, as that of
-    /// `lambda` where there is no damage.
+    /// The most likely value; `None` if the interval is all that is possible,
+    /// as that of `lambda` where there is no damage.
     pub value: Option<f64>,
     /// The lower end of the interval.
     pub lower: f64,
     /// The upper end of the interval; infinite if the data set no limit.
     pub upper: f64,
+}
+
+impl Estimate {
+    /// What is known of a parameter without data.
+    pub const fn unknown(parameter: Parameter) -> Self {
+        let (lower, upper) = parameter.range();
+        Self {
+            parameter,
+            value: None,
+            lower,
+            upper,
+        }
+    }
 }
 
 /// The result of [`fit`].
@@ -168,19 +209,27 @@ pub struct Fit {
     pub log_likelihood: f64,
 }
 
+impl FitOptions {
+    /// The parameters that are fitted, in the order of [`Fit::estimates`].
+    pub fn parameters(self) -> Vec<Parameter> {
+        let mut free = vec![Parameter::Theta];
+        if !self.rho_is_one {
+            free.push(Parameter::Rho);
+        }
+        free.extend([Parameter::DeltaD, Parameter::DeltaS, Parameter::Lambda]);
+        if self.different_overhangs {
+            free.push(Parameter::LambdaRight);
+        }
+        free
+    }
+}
+
 /// Fits the model. `None` without a single count.
 pub fn fit(model: &Model, options: FitOptions) -> Option<Fit> {
     if model.data.rows.iter().flatten().flatten().all(|&n| n == 0) {
         return None;
     }
-    let mut free = vec![Parameter::Theta];
-    if !options.rho_is_one {
-        free.push(Parameter::Rho);
-    }
-    free.extend([Parameter::DeltaD, Parameter::DeltaS, Parameter::Lambda]);
-    if options.different_overhangs {
-        free.push(Parameter::LambdaRight);
-    }
+    let free = options.parameters();
     let climb = Climb {
         model,
         shared: !options.different_overhangs,
@@ -209,9 +258,8 @@ pub fn fit(model: &Model, options: FitOptions) -> Option<Fit> {
     // Then the intervals begin again from there.
     let estimates = 'again: loop {
         let errors = climb.standard_errors(&best.at, &free);
-        let open = undetermined(&free, &errors);
         let mut estimates = Vec::with_capacity(free.len());
-        for ((&parameter, error), open) in free.iter().zip(errors).zip(open) {
+        for (&parameter, error) in free.iter().zip(errors) {
             let mut ends = [0.0; 2];
             for (end, upwards) in ends.iter_mut().zip([false, true]) {
                 match climb.end_of_interval(&best, parameter, error, upwards, &free) {
@@ -222,6 +270,8 @@ pub fn fit(model: &Model, options: FitOptions) -> Option<Fit> {
                     }
                 }
             }
+            // That holds too for one that changes nothing at the maximum.
+            let open = (ends[0], ends[1]) == parameter.range();
             estimates.push(Estimate {
                 parameter,
                 value: (!open).then(|| parameter.reported(parameter.get(&best.at))),
@@ -236,32 +286,6 @@ pub fn fit(model: &Model, options: FitOptions) -> Option<Fit> {
         parameters: best.at,
         log_likelihood: best.height,
     })
-}
-
-/// Which parameters could have any value at the maximum, by their standard
-/// errors: those that change nothing there. That `delta_s` changes nothing,
-/// where no position is in an overhang, is as likely as that no `lambda` does,
-/// where overhangs are damaged as the rest is. So if one of them is open, the
-/// other is too, whichever the climb came to.
-fn undetermined(free: &[Parameter], errors: &[f64]) -> Vec<bool> {
-    let open = |parameter: Parameter| {
-        free.iter()
-            .zip(errors)
-            .find(|(p, _)| **p == parameter)
-            .is_none_or(|(_, error)| error.is_infinite())
-    };
-    let overhangs =
-        open(Parameter::DeltaS) || (open(Parameter::Lambda) && open(Parameter::LambdaRight));
-    free.iter()
-        .map(|&parameter| {
-            open(parameter)
-                || (overhangs
-                    && matches!(
-                        parameter,
-                        Parameter::DeltaS | Parameter::Lambda | Parameter::LambdaRight
-                    ))
-        })
-        .collect()
 }
 
 /// A start for `theta`: twice the share of the read bases that differ from
@@ -842,7 +866,7 @@ mod tests {
         let fit_all = fitted(Data::both(&rows, &rows).unwrap(), FitOptions::default());
         for estimate in &fit_all.estimates {
             if matches!(estimate.parameter, Parameter::Theta | Parameter::DeltaD) {
-                assert!(estimate.value.unwrap() < 1e-6, "{estimate:?}");
+                assert_eq!(estimate.value, Some(0.0), "{estimate:?}");
                 assert_eq!(estimate.lower, 0.0);
                 assert!(estimate.upper > 0.0);
             }
@@ -931,6 +955,73 @@ mod tests {
             assert_eq!(open.value, None);
             assert_eq!((open.lower, open.upper), (0.0, 1.0));
         }
+    }
+
+    /// With transversions alone, the likelihood rises for ever towards a
+    /// `theta` of 0 and a `rho` without limit. That is what is reported, and
+    /// not where the climb gave up.
+    #[test]
+    fn a_limit_that_is_never_reached_is_reported_as_the_limit() {
+        let mut rows = [[[0; 4]; 4]; 12];
+        for pairs in &mut rows {
+            for (base, row) in pairs.iter_mut().enumerate() {
+                row[base] = 100;
+            }
+        }
+        rows[7][0][1] = 2;
+        let transversions = fitted(Data::both(&rows, &rows).unwrap(), FitOptions::default());
+        let [theta, rho, ..] = transversions.estimates[..] else {
+            panic!("five parameters");
+        };
+        assert_eq!((theta.value, theta.lower), (Some(0.0), 0.0));
+        assert_eq!((rho.value, rho.upper), (Some(f64::INFINITY), f64::INFINITY));
+        assert!(rho.lower > 0.0, "{rho:?}");
+
+        // And with transitions alone, rho is 0.
+        rows[7][0][1] = 0;
+        rows[7][0][2] = 2;
+        let transitions = fitted(Data::both(&rows, &rows).unwrap(), FitOptions::default());
+        let rho = transitions.estimates[1];
+        assert_eq!((rho.value, rho.lower), (Some(0.0), 0.0));
+        assert!(rho.upper.is_finite(), "{rho:?}");
+    }
+
+    #[test]
+    fn what_is_near_the_end_of_the_range_is_that_end() {
+        for (parameter, value, reported) in [
+            (Parameter::Theta, 9e-7, 0.0),
+            (Parameter::Theta, 2e-6, 2e-6),
+            (Parameter::Theta, 10.0, f64::INFINITY),
+            (Parameter::Rho, 9e-6, 0.0),
+            (Parameter::Rho, 2e-5, 2e-5),
+            (Parameter::Rho, 9e4, 9e4),
+            (Parameter::Rho, 2e5, f64::INFINITY),
+            (Parameter::DeltaS, 1.0 - 5e-7, 1.0),
+            (Parameter::Lambda, 0.999, 0.999),
+            (Parameter::LambdaRight, 5e-7, 0.0),
+        ] {
+            assert_eq!(parameter.reported(value), reported, "{parameter:?} {value}");
+        }
+    }
+
+    /// A parameter has an estimate exactly if its interval leaves something
+    /// out, for few counts as for many.
+    #[test]
+    fn an_estimate_is_given_where_the_data_exclude_a_value() {
+        let mut given = [false; 2];
+        let mut random = Random(3);
+        for reads in [1, 2, 4, 8, 30, 300] {
+            let fit = fitted(
+                data(&TRUTH, reads, Some(&mut random)),
+                FitOptions::default(),
+            );
+            for estimate in &fit.estimates {
+                let whole = (estimate.lower, estimate.upper) == estimate.parameter.range();
+                assert_eq!(estimate.value.is_none(), whole, "{reads}: {estimate:?}");
+                given[usize::from(whole)] = true;
+            }
+        }
+        assert_eq!(given, [true, true]);
     }
 
     #[test]

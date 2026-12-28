@@ -21,7 +21,7 @@ use damageprofiler_core::briggs::{
     Composition, Data, Estimate, Fit, FitOptions, Model, NickModel, Smoother, fit, pairs_from,
 };
 use damageprofiler_core::counts::{Counts, End};
-use damageprofiler_core::decay::{self, Decay, q_values};
+use damageprofiler_core::decay::{self, Decay, Interval, q_values};
 use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
 use damageprofiler_core::plot::{self, chain::Trace};
@@ -445,7 +445,9 @@ fn run(options: &Options) -> Result<(), Failure> {
     let all: u64 = bases.iter().sum();
     let shares = bases.map(|base| base as f64 / all as f64);
     let composition = Composition::new(shares).ok();
-    if composition.is_none() && summary.all().reads > 0 {
+    // That the reads show no base of a kind is a matter of their number, but
+    // that a reference has none is a mistake.
+    if composition.is_none() && source == "reference" && summary.all().reads > 0 {
         return Err(Failure::input(format!(
             "{}: HKY85 needs all four bases in the reference, which has {} A, {} C, {} G and {} T; \
              --jukes-cantor does not",
@@ -550,6 +552,11 @@ fn run(options: &Options) -> Result<(), Failure> {
         .map(|group| group.decay.map(|decay| decay.p_value))
         .collect();
     let q_values = std::iter::once(None).chain(q_values(&p_values));
+    let unknown: Vec<Estimate> = fit_options
+        .parameters()
+        .into_iter()
+        .map(Estimate::unknown)
+        .collect();
     let mut few = 0;
     let mut strata = Vec::new();
     for (
@@ -565,7 +572,7 @@ fn run(options: &Options) -> Result<(), Failure> {
         q_value,
     ) in fitted.iter().zip(q_values)
     {
-        let estimates = fit.as_ref().map_or(&[][..], |fit| &fit.estimates);
+        let estimates = fit.as_ref().map_or(&unknown, |fit| &fit.estimates);
         for Estimate {
             parameter,
             value,
@@ -602,57 +609,60 @@ fn run(options: &Options) -> Result<(), Failure> {
             "nicks": if *fell_back { "fixed" } else { nicks },
             "log_likelihood": fit.as_ref().map(|fit| fit.log_likelihood),
             "parameters": parameters,
-            "decay": Value::Null,
         });
-        if let Some(decay) = decay {
-            // Without an amplitude, any decay is as good.
-            let falls_off = decay.amplitude.value > 0.0;
-            let intervals = [
-                ("amplitude", decay.amplitude, true),
-                ("decay", decay.decay, falls_off),
-                ("background", decay.background, true),
-            ];
-            write!(decays, "{stratum}\t{reads}\t{}\t{}", damage.0, damage.1)
-                .expect("writing to a string");
-            let mut object = serde_json::Map::new();
-            object.insert("covered".to_owned(), damage.0.into());
-            object.insert("damaged".to_owned(), damage.1.into());
-            for (name, interval, known) in intervals {
-                let value = known.then_some(interval.value);
-                write!(
-                    decays,
-                    "\t{}\t{}\t{}",
-                    value.map_or_else(|| "NA".to_owned(), number),
-                    number(interval.lower),
-                    number(interval.upper)
-                )
-                .expect("writing to a string");
-                object.insert(
-                    name.to_owned(),
-                    json!({
-                        "estimate": value.map_or(Value::Null, json_number),
-                        "lower": json_number(interval.lower),
-                        "upper": json_number(interval.upper),
-                    }),
-                );
-            }
-            writeln!(
+        let of = |interval: fn(&Decay) -> Interval| {
+            decay.as_ref().map_or((None, Interval::ANY), |decay| {
+                let interval = interval(decay);
+                (interval.known(), (interval.lower, interval.upper))
+            })
+        };
+        let intervals = [
+            ("amplitude", of(|decay| decay.amplitude)),
+            ("decay", of(|decay| decay.decay)),
+            ("background", of(|decay| decay.background)),
+        ];
+        write!(decays, "{stratum}\t{reads}\t{}\t{}", damage.0, damage.1)
+            .expect("writing to a string");
+        let mut object = serde_json::Map::new();
+        object.insert("covered".to_owned(), damage.0.into());
+        object.insert("damaged".to_owned(), damage.1.into());
+        for (name, (value, (lower, upper))) in intervals {
+            write!(
                 decays,
-                "\t{}\t{}\t{}\t{}",
-                number(decay.constant),
-                number(decay.statistic),
-                probability(decay.p_value),
-                q_value.map_or_else(|| "NA".to_owned(), probability)
+                "\t{}\t{}\t{}",
+                value.map_or_else(|| "NA".to_owned(), number),
+                number(lower),
+                number(upper)
             )
             .expect("writing to a string");
-            object.insert("constant".to_owned(), json_number(decay.constant));
-            object.insert("statistic".to_owned(), json_number(decay.statistic));
-            object.insert("p_value".to_owned(), json_number(decay.p_value));
             object.insert(
-                "q_value".to_owned(),
-                q_value.map_or(Value::Null, json_number),
+                name.to_owned(),
+                json!({
+                    "estimate": value.map_or(Value::Null, json_number),
+                    "lower": json_number(lower),
+                    "upper": json_number(upper),
+                }),
             );
-            stratum_json["decay"] = Value::Object(object);
+        }
+        for (name, value, written) in [
+            (
+                "constant",
+                decay.map(|decay| decay.constant),
+                number as fn(f64) -> String,
+            ),
+            ("statistic", decay.map(|decay| decay.statistic), number),
+            ("p_value", decay.map(|decay| decay.p_value), probability),
+            ("q_value", q_value, probability),
+        ] {
+            let text = value.map_or_else(|| "NA".to_owned(), written);
+            write!(decays, "\t{text}").expect("writing to a string");
+            object.insert(name.to_owned(), value.map_or(Value::Null, json_number));
+        }
+        decays.push('\n');
+        stratum_json["decay"] = Value::Object(object);
+        if options.mcmc {
+            stratum_json["posterior"] = Value::Null;
+            stratum_json["correction"] = Value::Null;
         }
         if let Some(posterior) = posterior {
             let mut object = serde_json::Map::new();
@@ -782,8 +792,43 @@ fn run(options: &Options) -> Result<(), Failure> {
     }
 
     let empty = fitted.iter().filter(|group| group.fit.is_none()).count();
+    if composition.is_none() && all > 0 {
+        eprintln!(
+            "warning: the reads cover {} A, {} C, {} G and {} T of the reference at the fitted \
+             positions, and the damage model needs the shares of all four; give profile the \
+             reference with -r, or use --jukes-cantor",
+            bases[0], bases[1], bases[2], bases[3]
+        );
+    }
     if empty > 0 {
-        eprintln!("warning: nothing to fit in {empty} of {}", of(fitted.len()));
+        eprintln!(
+            "warning: nothing to fit in {empty} of {}; every estimate is NA there",
+            of(fitted.len())
+        );
+        if options.emit.is_some() && fitted[0].posterior.is_none() {
+            eprintln!("warning: no files of mapDamage, since there are no draws of all reads");
+        }
+    }
+    let open = fitted
+        .iter()
+        .filter_map(|group| group.fit.as_ref())
+        .filter(|fit| {
+            fit.estimates
+                .iter()
+                .any(|estimate| estimate.value.is_none())
+        })
+        .count();
+    if open > 0 {
+        eprintln!(
+            "note: the data exclude no value of some parameter in {open} of {}; its estimate is \
+             NA there{}",
+            of(fitted.len()),
+            if options.mcmc {
+                ", and its posterior distribution mostly the prior"
+            } else {
+                ""
+            }
+        );
     }
     let fell_back = fitted.iter().filter(|group| group.fell_back).count();
     if fell_back > 0 {

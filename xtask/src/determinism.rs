@@ -375,6 +375,9 @@ fn fit_runs(root: &Path, binary: &Path) -> Result<Vec<Run>> {
         ),
         ("modern", &["-i", "tests/fixtures/kinds/modern.bam"]),
         ("two_refs", &["-i", "tests/fixtures/two_refs.sam"]),
+        // One read, and none.
+        ("single", &["-i", "tests/fixtures/single_fwd.sam"]),
+        ("empty", &["-i", "tests/fixtures/header_only.sam"]),
         (
             "decay",
             &["-i", "tests/fixtures/decay/decay.bam", "--by", "reference"],
