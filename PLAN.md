@@ -168,7 +168,7 @@ Proposed commands. Flag names are settled in issue M1-07 and M1-08; the Java fla
 | `damageprofiler-rs report` | Re-render plots and HTML from a results JSON | 1 |
 | `damageprofiler-rs fit` | Estimate damage model parameters from a results JSON, as built in M5-02 ([decision record](docs/decisions/0027-maximum-likelihood.md)); from mapDamage tables or an alignment file, not yet | 3 |
 | `damageprofiler-rs score` | PMD score per read: table, `DS` tag, or threshold filter, as built in M6-02 ([decision record](docs/decisions/0034-pmd-score.md)) | 3 |
-| `damageprofiler-rs rescale` | Rescale base qualities from a fitted correction table | 3 |
+| `damageprofiler-rs rescale` | Rescale base qualities from a fitted correction table, as built in M6-03 ([decision record](docs/decisions/0035-rescale.md)) | 3 |
 | `damageprofiler-rs trim` | Trim, soft-clip or mask read ends | 3 |
 
 Options shared by all commands that read alignments:
@@ -581,7 +581,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 - [x] M6-01 SAM, BAM and CRAM writing with header and `@PG` handling
 - [x] M6-02 `score`: PMD score, `DS` tag, table, filter; library and CpG modes; `pmdtools-0.60` mode
-- [ ] M6-03 `rescale`: mapDamage algorithm and `MR` tag; byte comparison on mapDamage's fixture and on real data
+- [x] M6-03 `rescale`: mapDamage algorithm and `MR` tag; byte comparison on mapDamage's fixture and on real data
 - [ ] M6-04 `trim`: mask or soft-clip per end with library presets; frequency-threshold masking
 - [ ] M6-05 Profile, score and write in one pass
 - [ ] M6-06 Differential tests against PMDtools, pmdshodh, bamUtil trimBam, pmd-mask

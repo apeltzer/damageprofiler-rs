@@ -1,0 +1,32 @@
+{
+  "description": "The same with three bases at the 5' end and one at the 3' end.",
+  "tool": "mapdamage-rescale",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11",
+  "command": [
+    "python",
+    "-c",
+    "import subprocess, sys, pysam\nsubprocess.run([\"mapDamage\", \"--rescale-only\", \"-d\", \"table\", \"--rescale-out\", \"/tmp/out.bam\", *sys.argv[1:]], check=True, stdout=sys.stderr)\nsys.stdout.write(pysam.view(\"-h\", \"--no-PG\", \"/tmp/out.bam\"))\n",
+    "-i",
+    "rescale.sam",
+    "-r",
+    "library.fa",
+    "--rescale-length-5p",
+    "3",
+    "--rescale-length-3p",
+    "1"
+  ],
+  "inputs_sha256": {
+    "library.fa": "5086fe2f5052b23ddc023b2f176bebd504c3064ffcf7d2275df71feb18412f6a",
+    "rescale.sam": "2d489c5c6982af681ab598929f4d487ba43414ac744aa8db929d056a21ab3454",
+    "table/Stats_out_MCMC_correct_prob.csv": "99caedfed721ccde7e34ba7ed2e4bc348018d5adf2d3ded763ec8a68a9efec98"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "rescaled.sam"
+  ],
+  "generated_utc": "2026-12-28T18:16:13Z"
+}

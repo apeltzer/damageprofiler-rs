@@ -1,0 +1,6 @@
+tool = "mapdamage-rescale"
+description = "The same with three bases at the 5' end and one at the 3' end."
+inputs = ["../../../fixtures/rescale.sam", "../../../fixtures/library.fa"]
+renamed_inputs = [{ file = "../../../fixtures/rescale.csv", name = "table/Stats_out_MCMC_correct_prob.csv" }]
+args = ["-i", "rescale.sam", "-r", "library.fa", "--rescale-length-5p", "3", "--rescale-length-3p", "1"]
+stdout_file = "rescaled.sam"

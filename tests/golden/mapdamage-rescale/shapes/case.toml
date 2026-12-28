@@ -1,0 +1,6 @@
+tool = "mapdamage-rescale"
+description = "Reads of every shape, on both strands and in pairs, with a table in which no two probabilities are alike."
+inputs = ["../../../fixtures/rescale.sam", "../../../fixtures/library.fa"]
+renamed_inputs = [{ file = "../../../fixtures/rescale.csv", name = "table/Stats_out_MCMC_correct_prob.csv" }]
+args = ["-i", "rescale.sam", "-r", "library.fa"]
+stdout_file = "rescaled.sam"

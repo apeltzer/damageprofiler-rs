@@ -1,0 +1,28 @@
+{
+  "description": "A read with a skipped region is compared with the reference as if the region was not skipped.",
+  "tool": "mapdamage-rescale",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11",
+  "command": [
+    "python",
+    "-c",
+    "import subprocess, sys, pysam\nsubprocess.run([\"mapDamage\", \"--rescale-only\", \"-d\", \"table\", \"--rescale-out\", \"/tmp/out.bam\", *sys.argv[1:]], check=True, stdout=sys.stderr)\nsys.stdout.write(pysam.view(\"-h\", \"--no-PG\", \"/tmp/out.bam\"))\n",
+    "-i",
+    "skipped_regions.sam",
+    "-r",
+    "ref1.fa"
+  ],
+  "inputs_sha256": {
+    "ref1.fa": "37d07355e63974b4e1d54f3c12c2e78eb8527bb5fae6f0e8da73d3cca9a4da22",
+    "skipped_regions.sam": "c01d446ce103c40a52c2da5f977a275e7e2545a28b5bb190bdc4ff0438a4b56c",
+    "table/Stats_out_MCMC_correct_prob.csv": "99caedfed721ccde7e34ba7ed2e4bc348018d5adf2d3ded763ec8a68a9efec98"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "rescaled.sam"
+  ],
+  "generated_utc": "2026-12-28T18:16:21Z"
+}

@@ -1,0 +1,6 @@
+tool = "mapdamage-rescale"
+description = "The reads and the table of mapDamage's own test, from its repository at 2.2.3, which expects these qualities and tags."
+inputs = ["../../../fixtures/mapdamage/test.bam", "../../../fixtures/mapdamage/fake1.fasta"]
+renamed_inputs = [{ file = "../../../fixtures/mapdamage/correct_prob.csv", name = "table/Stats_out_MCMC_correct_prob.csv" }]
+args = ["-i", "test.bam", "-r", "fake1.fasta"]
+stdout_file = "rescaled.sam"
