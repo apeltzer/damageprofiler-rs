@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "The scores of bases of quality 20 or more."
+inputs = []
+args = ["--writesamfield", "--threshold=-1000", "--requirebaseq=20"]
+stdin = "../../../fixtures/pmdtools_scores.sam"
+stdout_file = "scored.sam"

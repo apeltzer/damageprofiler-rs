@@ -1,12 +1,13 @@
 //! Command-line entry point of `damageprofiler-rs`.
 //!
-//! Three commands work. `profile` counts with this tool's own conventions and
-//! writes its tables, plots and report. `report` draws the plots and the
-//! report again from the summary file of `profile`. `legacy` takes the command
+//! `profile` counts with this tool's own conventions and writes its tables,
+//! plots and report. `report` draws the plots and the report again from the
+//! summary file of `profile`, and `fit` estimates the damage model from it.
+//! `score` gives each read a score for its damage. `legacy` takes the command
 //! line of the Java DamageProfiler 1.1 and writes its output files. The other
-//! commands exist so the interface can be reviewed; each fails with exit code 3 and names the original tool to use in
-//! the meantime, following the rule in `PLAN.md` that nothing is silently
-//! ignored.
+//! commands exist so the interface can be reviewed; each fails with exit code
+//! 3 and names the original tool to use in the meantime, following the rule in
+//! `PLAN.md` that nothing is silently ignored.
 //!
 //! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
@@ -15,6 +16,7 @@ mod input;
 mod legacy;
 mod profile;
 mod report;
+mod score;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -56,7 +58,7 @@ enum Command {
     /// Estimate the parameters of the damage model from the summary file of profile
     Fit(Box<fit::Options>),
     /// Compute post-mortem damage (PMD) scores per read
-    Score,
+    Score(Box<score::Options>),
     /// Rescale base qualities of bases that are likely damaged
     Rescale,
     /// Trim, soft-clip or mask read ends
@@ -103,7 +105,7 @@ fn main() -> ExitCode {
         Command::Profile(options) => return profile::main(options),
         Command::Report(options) => return report::main(options),
         Command::Fit(options) => return fit::main(options),
-        Command::Score => ("score", "PMDtools 0.60"),
+        Command::Score(options) => return score::main(options),
         Command::Rescale => ("rescale", "mapDamage 2.2.3 (--rescale)"),
         Command::Trim => ("trim", "bamUtil trimBam"),
     };

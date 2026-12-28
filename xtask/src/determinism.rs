@@ -434,6 +434,60 @@ fn fit_runs(root: &Path, binary: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
+/// `score` on every fixture, with the reads and the table written, in both
+/// rule sets and all three formats.
+fn score_runs(root: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    let references = fixture_references(root)?;
+    let mut add = |input: &str, reference: Option<&String>, more: &[&str]| {
+        let mut args = strings(&["score", "-i", input]);
+        if let Some(reference) = reference {
+            args.extend(strings(&["-r", reference]));
+        }
+        args.extend(strings(more));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    };
+    for input in fixture_inputs(root)? {
+        add(&input, None, &[]);
+        let ss = ["--compat", "pmdtools-0.60", "--library", "ss"];
+        add(&input, None, &ss);
+        for reference in &references {
+            add(&input, Some(reference), &["--output-format", "cram"]);
+        }
+    }
+    let many = "target/determinism/many.sam";
+    for more in [
+        &[][..],
+        &["--threads", "4", "--library", "ss", "--treatment", "half"],
+        &[
+            "--threads",
+            "3",
+            "--threshold",
+            "0",
+            "--output-format",
+            "sam",
+        ],
+        &["--compat", "pmdtools-0.60", "--treatment", "full"],
+    ] {
+        add(many, None, more);
+    }
+    Ok(runs)
+}
+
+/// The file for the reads of a run of `score`, named after its format.
+fn scored_file(run: &Run) -> String {
+    let format = run
+        .args
+        .iter()
+        .position(|arg| arg == "--output-format")
+        .map_or("bam", |at| &run.args[at + 1]);
+    format!("reads.{format}")
+}
+
 /// The runs on real data of the differential suite whose inputs are there:
 /// `legacy` with the arguments of the run, and `profile` with its input and
 /// reference. They are started where `cargo xtask differential` left its
@@ -521,10 +575,19 @@ fn execute(binary: &Path, number: usize, run: &Run) -> Result<Vec<String>> {
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
     }
-    let output = Command::new(binary)
-        .current_dir(&run.directory)
-        .args(&run.args)
-        .args(["-o", &out])
+    let mut command = Command::new(binary);
+    // Files that hold reads name the program as it was called.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut command, "damageprofiler-rs");
+    command.current_dir(&run.directory).args(&run.args);
+    if run.args[0] == "score" {
+        fs::create_dir_all(&folder)?;
+        command.args(["-o", &format!("{out}/{}", scored_file(run))]);
+        command.args(["--table", &format!("{out}/scores.tsv")]);
+    } else {
+        command.args(["-o", &out]);
+    }
+    let output = command
         .stdin(Stdio::null())
         .output()
         .with_context(|| format!("starting {}", binary.display()))?;
@@ -578,6 +641,7 @@ pub fn run(options: &Options) -> Result<()> {
     let mut runs = fixture_runs(&root)?;
     runs.extend(generated_runs(&root, &work)?);
     runs.extend(fit_runs(&root, &binary)?);
+    runs.extend(score_runs(&root)?);
     ensure!(
         runs.len() >= LEAST_RUNS,
         "only {} runs: are the fixtures there?",

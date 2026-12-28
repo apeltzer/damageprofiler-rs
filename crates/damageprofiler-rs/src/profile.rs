@@ -214,7 +214,7 @@ pub struct Options {
 
 /// The kind of library, as `--library` takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum LibraryType {
+pub(crate) enum LibraryType {
     /// Double-stranded: damage shows as C>T at the 5' end and G>A at the 3'
     /// end
     Ds,
@@ -235,7 +235,7 @@ enum PairsAs {
 
 /// The treatment with UDG, as `--treatment` takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum Udg {
+pub(crate) enum Udg {
     /// Not treated: every C keeps its damage
     None,
     /// UDG-half: Cs in CpG context keep their damage, and the first and the
@@ -245,20 +245,25 @@ enum Udg {
     Full,
 }
 
+/// The kind of library of `--library` and `--treatment`.
+pub(crate) const fn library(kind: LibraryType, treatment: Udg) -> Library {
+    Library {
+        strandedness: match kind {
+            LibraryType::Ds => Strandedness::Double,
+            LibraryType::Ss => Strandedness::Single,
+        },
+        treatment: match treatment {
+            Udg::None => Treatment::None,
+            Udg::Half => Treatment::Half,
+            Udg::Full => Treatment::Full,
+        },
+    }
+}
+
 impl Options {
     /// The kind of library of `--library` and `--treatment`.
-    fn library(&self) -> Library {
-        Library {
-            strandedness: match self.library {
-                LibraryType::Ds => Strandedness::Double,
-                LibraryType::Ss => Strandedness::Single,
-            },
-            treatment: match self.treatment {
-                Udg::None => Treatment::None,
-                Udg::Half => Treatment::Half,
-                Udg::Full => Treatment::Full,
-            },
-        }
+    const fn library(&self) -> Library {
+        library(self.library, self.treatment)
     }
 }
 

@@ -1,0 +1,23 @@
+{
+  "description": "The scores with --CpG.",
+  "tool": "pmdtools",
+  "tool_version": "0.60",
+  "image": "quay.io/biocontainers/pmdtools@sha256:6f9ead275bcd212e37545897faee6f8040311585910930c46d5dd6c0e5885bfa (0.60--hdfd78af_5)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.9.7",
+  "command": [
+    "pmdtools",
+    "--writesamfield",
+    "--threshold=-1000",
+    "--CpG"
+  ],
+  "inputs_sha256": {
+    "pmdtools_scores.sam": "fef8979698191a7ec54c3cfae77883557a5bb4a079627d2ee22f461455b64df4"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "scored.sam"
+  ],
+  "generated_utc": "2026-12-28T16:16:53Z"
+}

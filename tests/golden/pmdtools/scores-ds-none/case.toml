@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "The scores of the reads of pmdtools_scores.sam, for a double-stranded library without UDG."
+inputs = []
+args = ["--writesamfield", "--threshold=-1000"]
+stdin = "../../../fixtures/pmdtools_scores.sam"
+stdout_file = "scored.sam"

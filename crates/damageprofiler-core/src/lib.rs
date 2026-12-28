@@ -20,6 +20,8 @@
 //! 8. [`sampling`] says which reads are counted when not all of them are.
 //! 9. [`briggs`] gives the likelihood of a model of the damage, as mapDamage
 //!    has it.
+//! 10. [`pmd`] gives each read a score for its damage, and [`score`] writes
+//!     the reads with it through [`sink`].
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
@@ -43,6 +45,7 @@ pub mod md;
 pub mod pairs;
 pub mod pattern;
 pub mod plot;
+pub mod pmd;
 pub mod pmdtools;
 pub mod pool;
 pub mod profile;
@@ -53,6 +56,7 @@ pub mod record;
 pub mod reference;
 pub mod resolve;
 pub mod sampling;
+pub mod score;
 pub mod selection;
 pub mod sink;
 pub mod source;

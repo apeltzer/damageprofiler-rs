@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-45 to D-51 its [score](#the-pmd-score), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -110,9 +110,23 @@ Beyond what mapDamage can do, `profile` needs no FASTA file when the reads have 
 | D-32 | Its reverse complement keeps `A`, `C`, `G`, `T`, `N`, `Y`, `R` and `-` and drops every other letter. In a read on the reverse strand with, say, a `K`, the bases after it move up one place and are paired with other reference bases. | Every base keeps its place. A base other than `A`, `C`, `G` and `T` is counted as an `N` is: not at all. | `edges-iupac-deamination`, with a `K` in the reverse read `reverse_k`, differs from `edges-iupac-n-deamination`, where it is an `N`; `profile` gives the latter for both |
 | D-33 | Every read with an `MD` tag is counted, whatever its flags say: duplicates, secondary alignments and reads that failed QC too. | The reads that `profile` counts (D-08). `--exclude-flags 0` gives PMDtools' reads. | `edges-flags-*` count the four reads of `pmdtools_edges_flags.sam`, `edges-flags-kept-*` the one of them without a flag; `profile` gives the latter, and with `--exclude-flags 0` the former, `--CpG` apart (D-27) |
 
-Both leave out reads with hard clips, padding or skipped regions, and reads without base qualities; `profile` counts these in its own tables, and says on standard error how many it left out of the files of PMDtools. In PMDtools 0.60, `--first` ends with `NameError: name 'n' is not defined` (case `first`), so there is no file to compare `first.txt` with. It has the fraction and the standard error that the code of the option computes: of the reference `C` at the first base of the 5' end, under a read `C` or `T`, the share of `T`; with `--CpG`, of those in CpG context.
+For the tables, both leave out reads with hard clips, padding or skipped regions, and reads without base qualities; `profile` counts these in its own tables, and says on standard error how many it left out of the files of PMDtools. In PMDtools 0.60, `--first` ends with `NameError: name 'n' is not defined` (case `first`), so there is no file to compare `first.txt` with. It has the fraction and the standard error that the code of the option computes: of the reference `C` at the first base of the 5' end, under a read `C` or `T`, the share of `T`; with `--CpG`, of those in CpG context.
 
 PMDtools writes numbers as Python 3 writes them. `tests/golden/python/number-formatting` holds 16,888 fractions as the Python of its container wrote them in each of the three files, and `crates/damageprofiler-core/tests/python_format_against_python.rs` writes the same.
+
+### The PMD score
+
+`score` computes the score of PMDtools ([decision 0034](decisions/0034-pmd-score.md)). `score --compat pmdtools-0.60` gives PMDtools' scores to their last decimal, slips included, but for D-51. Without it, D-28, D-29, D-30 and D-32 do not apply to the score either, reads without an `MD` tag are scored with `-r` (D-31), and these are different too. The cases named are under `tests/golden/pmdtools/`; the reads are those of `tests/fixtures/pmdtools_scores.sam`.
+
+| ID | PMDtools 0.60 | `score` | Shown by |
+| --- | --- | --- | --- |
+| D-45 | Reads with hard clips, padding or skipped regions and reads of one base are left out. | They are scored. Hard-clipped bases belong to the molecule, as in `profile`. | `hard_clipped`, `skipped`, `padded` and `one_base` are not in `scores-ds-none` |
+| D-46 | Without `--UDGhalf` or `--CpG`, a read whose SAM line has the text `UDG` anywhere, such as in its read group, and not `noUDG`, is scored as if treated: a reference `C` counts only in CpG context, at the first base and at the last two. A reference `G` counts everywhere all the same. | `--treatment` alone decides. | `sample_text` and `name_UDG` have 4.412 in `scores-ds-none`, `no_text` and `no_treatment_text`, the same read under other names, 4.366 |
+| D-47 | A substitution that the `MD` tag gives in lowercase tells nothing. | Case makes no difference. | `lowercase` in `scores-ds-none` |
+| D-48 | An `MD` tag without the `0` after a deletion (`10^ACT19`) is read as a longer deletion, and the rest of the read is paired with nothing. | Such a tag does not fit the read, which has no score without `-r`. | `no_zero_deletion` in `scores-ds-none` |
+| D-49 | With `--ss`, each reference `C` adds two terms: that of a double-stranded library, by the distance from the 5' end, and that of a single-stranded one, by both distances. | The second term only, the formula of the paper for single-stranded libraries, as in pmdshodh 0.4.2. Scores with much or little evidence are nearer to 0, so a threshold chosen with PMDtools' `--ss` does not carry over. | `scores-ss-none`; `tests/golden/pmdshodh/score-ss-none` |
+| D-50 | With `--ss --UDGhalf`, a `C` outside CpG context counts at the first base only. | At the last base too, where the damage of a single-stranded library shows as well and `profile` counts it. | `ends_no_text` in `scores-ss-half` |
+| D-51 | If `DS:Z:` is anywhere in the line and `--writesamfield` is not given, the number after it is taken for the score. | Always computed, with `--compat` too, and a tag `DS` that is there is replaced. | the source; `scored_before` |
 
 ## bedtools 2.31.1
 
