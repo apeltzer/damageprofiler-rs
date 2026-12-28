@@ -35,6 +35,12 @@
 # arguments. Its standard output is compared with the file of the same name in
 # `compat/pmdtools/`. `deviation` names the deviations of PMDtools by which that
 # file differs; the run fails when it does not differ, and the record says how.
+#
+# A run that `writes` "reads.sam" or "scores.tsv" (issue M6-06) compares reads
+# or their PMD scores: `original` is "pmdtools", "pmdshodh" or "bamutil", and
+# `ours` the arguments of `score` or `trim` without `-o` and `--table`. The
+# original writes to `{out}` in its arguments, or to standard output. Reads are
+# compared in every field and tag, in any order of the tags, without header.
 
 # ---------------------------------------------------------------------------
 # Derived inputs
@@ -487,3 +493,171 @@ args = ["--deamination", "--CpG"]
 stdin = "derived/jk2134.pmdtools_plain.sam"
 ours = ["profile", "-i", "derived/jk2134.pmdtools_plain.sam", "--treatment", "full", "--emit", "pmdtools-0.60"]
 deviation = "D-27"
+
+# ---------------------------------------------------------------------------
+# Reads and their scores (issue M6-06)
+# ---------------------------------------------------------------------------
+
+[[run]]
+name = "jk2782-pmdtools-score"
+original = "pmdtools"
+covers = "The PMD score of a mammoth library without UDG as the tag DS, by the rules of this tool"
+args = ["--writesamfield", "--header", "--threshold=-9999"]
+stdin = "derived/jk2782.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2782.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999"]
+
+[[run]]
+name = "jk2782-pmdtools-score-compat"
+original = "pmdtools"
+covers = "The same with --compat"
+args = ["--writesamfield", "--header", "--threshold=-9999"]
+stdin = "derived/jk2782.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2782.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999", "--compat", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-pmdtools-score-udghalf"
+original = "pmdtools"
+covers = "--UDGhalf"
+args = ["--writesamfield", "--header", "--threshold=-9999", "--UDGhalf"]
+stdin = "derived/jk2067.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2067.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999", "--treatment", "half", "--compat", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-pmdtools-score-cpg"
+original = "pmdtools"
+covers = "--CpG"
+args = ["--writesamfield", "--header", "--threshold=-9999", "--CpG"]
+stdin = "derived/jk2067.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2067.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999", "--treatment", "full", "--compat", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-pmdtools-score-ss"
+original = "pmdtools"
+covers = "--ss, with the two terms for each C of PMDtools"
+args = ["--writesamfield", "--header", "--threshold=-9999", "--ss"]
+stdin = "derived/jk2067.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2067.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999", "--library", "ss", "--compat", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2134-pmdtools-score-filter"
+original = "pmdtools"
+covers = "Only reads with a score of 3 or more, from 200,000 with soft clips"
+args = ["--writesamfield", "--header", "--threshold", "3"]
+stdin = "derived/jk2134.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2134.pmdtools.sam", "--output-format", "sam", "--threshold", "3", "--compat", "pmdtools-0.60"]
+
+[[run]]
+name = "jk2067-pmdtools-score-native-cpg"
+original = "pmdtools"
+covers = "--CpG against the rules of this tool"
+deviation = "D-28, D-30"
+args = ["--writesamfield", "--header", "--threshold=-9999", "--CpG"]
+stdin = "derived/jk2067.pmdtools.sam"
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2067.pmdtools.sam", "--output-format", "sam", "--threshold", "-9999", "--treatment", "full"]
+
+[[run]]
+name = "jk2782-pmdshodh"
+original = "pmdshodh"
+covers = "The table of scores, double-stranded without UDG"
+args = ["score", "--quiet", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "-o", "{out}", "--library", "ds", "--treatment", "none"]
+writes = "scores.tsv"
+ours = ["score", "-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "--library", "ds", "--treatment", "none"]
+
+[[run]]
+name = "jk2067-pmdshodh-half"
+original = "pmdshodh"
+covers = "After UDG-half"
+deviation = "D-37"
+args = ["score", "--quiet", "data/jk2067/JK2067.bam", "-o", "{out}", "--library", "ds", "--treatment", "half"]
+writes = "scores.tsv"
+ours = ["score", "-i", "data/jk2067/JK2067.bam", "--library", "ds", "--treatment", "half"]
+
+[[run]]
+name = "jk2067-pmdshodh-full"
+original = "pmdshodh"
+covers = "After full UDG"
+deviation = "D-37"
+args = ["score", "--quiet", "data/jk2067/JK2067.bam", "-o", "{out}", "--library", "ds", "--treatment", "full"]
+writes = "scores.tsv"
+ours = ["score", "-i", "data/jk2067/JK2067.bam", "--library", "ds", "--treatment", "full"]
+
+[[run]]
+name = "jk2802-pmdshodh-ss"
+original = "pmdshodh"
+covers = "The formula for single-stranded libraries"
+args = ["score", "--quiet", "data/jk2802-mammoth-mt/JK2802.mapped.bam", "-o", "{out}", "--library", "ss", "--treatment", "none"]
+writes = "scores.tsv"
+ours = ["score", "-i", "data/jk2802-mammoth-mt/JK2802.mapped.bam", "--library", "ss", "--treatment", "none"]
+
+[[run]]
+name = "jk2134-pmdshodh-ss-half"
+original = "pmdshodh"
+covers = "The same after UDG-half, on 200,000 reads with matches only: pmdshodh ends at the first of the others whose MD tag does not fit"
+deviation = "D-65"
+args = ["score", "--quiet", "derived/jk2134.pmdtools_plain.sam", "-o", "{out}", "--library", "ss", "--treatment", "half"]
+writes = "scores.tsv"
+ours = ["score", "-i", "derived/jk2134.pmdtools_plain.sam", "--library", "ss", "--treatment", "half"]
+
+[[run]]
+name = "bwa-mem-pmdshodh"
+original = "pmdshodh"
+covers = "Pairs, hard clips and secondary alignments of bwa mem"
+deviation = "D-64"
+args = ["score", "--quiet", "data/modern-bwa-mem/test.paired_end.sorted.bam", "-o", "{out}", "--library", "ds", "--treatment", "none"]
+writes = "scores.tsv"
+ours = ["score", "-i", "data/modern-bwa-mem/test.paired_end.sorted.bam", "--library", "ds", "--treatment", "none"]
+
+[[run]]
+name = "jk2134-pmdshodh-filter"
+original = "pmdshodh"
+covers = "Its filter: reads with a score of 3 or more"
+args = ["filter", "--quiet", "-t", "3", "derived/jk2134.pmdtools_plain.sam", "-o", "{out}"]
+writes = "reads.sam"
+ours = ["score", "-i", "derived/jk2134.pmdtools_plain.sam", "--output-format", "sam", "--threshold", "3", "--no-tag"]
+
+[[run]]
+name = "jk2782-trimbam"
+original = "bamutil"
+covers = "trimBam: ten bases of each end masked"
+args = ["data/jk2782-mammoth-mt/JK2782.mapped.bam", "{out}", "10", "--noPhoneHome"]
+writes = "reads.sam"
+ours = ["trim", "-i", "data/jk2782-mammoth-mt/JK2782.mapped.bam", "--output-format", "sam", "--compat", "bamutil-1.0.15", "--length-5p", "10", "--length-3p", "10"]
+
+[[run]]
+name = "jk2067-trimbam"
+original = "bamutil"
+covers = "Two bases of each end masked, as after UDG-half"
+args = ["data/jk2067/JK2067.bam", "{out}", "2", "--noPhoneHome"]
+writes = "reads.sam"
+ours = ["trim", "-i", "data/jk2067/JK2067.bam", "--output-format", "sam", "--compat", "bamutil-1.0.15", "--length-5p", "2", "--length-3p", "2"]
+
+[[run]]
+name = "jk2134-trimbam-clip"
+original = "bamutil"
+covers = "Other lengths for the two ends, soft-clipped, on reads with soft clips"
+args = ["data/jk2134-ena/JK2134.MT_realigned.rmdup.bam", "{out}", "-L", "7", "-R", "3", "--clip", "--noPhoneHome"]
+writes = "reads.sam"
+ours = ["trim", "-i", "data/jk2134-ena/JK2134.MT_realigned.rmdup.bam", "--output-format", "sam", "--compat", "bamutil-1.0.15", "--length-5p", "7", "--length-3p", "3", "--soft-clip"]
+
+[[run]]
+name = "bwa-mem-trimbam-clip"
+original = "bamutil"
+covers = "Pairs, hard clips and secondary alignments, soft-clipped"
+args = ["data/modern-bwa-mem/test.paired_end.sorted.bam", "{out}", "5", "--clip", "--noPhoneHome"]
+writes = "reads.sam"
+ours = ["trim", "-i", "data/modern-bwa-mem/test.paired_end.sorted.bam", "--output-format", "sam", "--compat", "bamutil-1.0.15", "--length-5p", "5", "--length-3p", "5", "--soft-clip"]
+
+[[run]]
+name = "star-rna-trimbam-clip"
+original = "bamutil"
+covers = "Introns: skipped regions at the clipped ends"
+args = ["data/modern-star-rna/test.rna.paired_end.sorted.bam", "{out}", "7", "--clip", "--noPhoneHome"]
+writes = "reads.sam"
+ours = ["trim", "-i", "data/modern-star-rna/test.rna.paired_end.sorted.bam", "--output-format", "sam", "--compat", "bamutil-1.0.15", "--length-5p", "7", "--length-3p", "7", "--soft-clip"]

@@ -51,4 +51,9 @@ A read of a pair that was not merged is one end of its fragment: the 5' end of t
 
 ## Compared with pmd-mask
 
-pmd-mask reads mapDamage's `misincorporation.txt` and finds a length for each reference sequence and strand; `trim` finds one for each end from all reads together, in the summary file of `profile`. pmd-mask uses the length of the 5' end on the left of every read, also on the reverse strand, where the 3' end is. This is from its source; it was not run.
+pmd-mask reads mapDamage's `misincorporation.txt` and finds a length for each reference sequence and strand; `trim` finds one for each end from all reads together, in the summary file of `profile`. With the same lengths, `trim --only-damage` masks the same bases, except in two cases where pmd-mask 0.3.2 goes wrong ([deviations.md](deviations.md#pmd-mask-032)):
+
+- **On the reverse strand it swaps the two lengths.** Where the damage reaches further at one end than at the other, it masks too much at one end and leaves damage at the other.
+- In a read with an insertion it can miss bases at the 3' end.
+
+pmd-mask reads the `misincorporation.txt` of `profile --emit mapdamage-2.2.3` as it reads mapDamage's.

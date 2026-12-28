@@ -22,7 +22,7 @@ These are named here so the credit exists before the code does. Each entry gets 
 | --- | --- |
 | [metaDMG](https://github.com/metaDMG-dev/metaDMG-cpp) | Beta-binomial damage fit. Version 0.5.4 was run for comparison (M5-06) |
 | [ngsBriggs](https://github.com/RAHenriksen/ngsBriggs) | Maximum-likelihood estimation of the Briggs parameters. Commit `a1239ff` was run for comparison (M5-06) |
-| [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Masking up to a frequency threshold, and only of bases that damage can have changed: the ideas are in `trim`. Version 0.3.2 was read, not run (M6-04) |
+| [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Masking up to a frequency threshold, and only of bases that damage can have changed: the ideas are in `trim`. Version 0.3.2 was read, and run for comparison (M6-06) |
 
 ## Libraries
 

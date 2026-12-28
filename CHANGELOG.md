@@ -62,6 +62,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `rescale` lowers the qualities of bases that may be damage, with the table of `fit --mcmc` or of mapDamage, and gives the tag `MR` as mapDamage 2.2.3 does. Clipped bases and the reads of pairs have the places that `profile` gives them; `--compat mapdamage-2.2.3` gives them those of mapDamage ([docs/rescale-output.md](docs/rescale-output.md), [decision 0035](docs/decisions/0035-rescale.md)).
 - `trim` masks the ends of reads, or soft-clips them with `--soft-clip`, by lengths, by the UDG treatment, or as far as `profile` saw damage above a frequency. `--only-damage` masks only bases that damage can have changed. The `MD` and `NM` tags stay right, and reads of pairs are trimmed at the ends of their fragment. `--compat bamutil-1.0.15` gives the reads of bamUtil's `trimBam` ([docs/trim-output.md](docs/trim-output.md), [decision 0036](docs/decisions/0036-trim.md)).
 - `profile --score-output` and `--score-table` write the PMD scores of all reads in the same pass, the same files as those of `score` ([docs/profile-output.md](docs/profile-output.md#scores-in-the-same-pass), [decision 0037](docs/decisions/0037-one-pass.md)).
+- `cargo xtask differential` also compares reads and their scores on real data: `score` with PMDtools 0.60 and pmdshodh 0.4.2, and `trim` with bamUtil 1.0.15. `tests/validation/pmd-mask` compares `trim --only-damage` with pmd-mask 0.3.2. New deviations are D-64 to D-67 ([decision 0038](docs/decisions/0038-differential-reads.md)).
 
 ### Fixed
 

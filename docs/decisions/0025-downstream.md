@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-21 for gargammel and MultiQC. pmd-mask has not been run |
+| Status | Accepted on 2026-12-21 for gargammel and MultiQC, and on 2026-12-28 for pmd-mask, which was run with M6-06 ([decision 0038](0038-differential-reads.md)) |
 | Issue | M4-10 |
 | Question | [PLAN.md](../../PLAN.md), section 6, downstream: "pmd-mask and gargammel's `mapDamage2prof` read the mapDamage-format output"; milestone M4: "Downstream consumers: pmd-mask, gargammel `mapDamage2prof`, MultiQC mapdamage module" |
 | Code | The gargammel step of [`xtask/src/differential.rs`](../../xtask/src/differential.rs); no change to the tables |
@@ -36,7 +36,7 @@ Three programs read `misincorporation.txt`:
   *Alternative:* golden cases on mapDamage's tables alone. Then the claim would rest on gargammel skipping comment lines, which the cases would not show.
 - **The same on real data.** `cargo xtask differential` runs the five programs of gargammel on the two tables of every run against mapDamage, after MultiQC. Each has to end the same way on both, with the same messages and the same files. The record says so, and names the runs where gargammel stopped on both.
 - **The fourth line of `--min-baseq`.** gargammel takes the fourth line of a table for its column names. With `-Q`, mapDamage writes a comment there about the bases of low quality left out, and gargammel stops with `wrong header field`. `profile --min-baseq` writes the same line, and gargammel stops alike. It reads the table once that line is gone. *Alternative:* leave the line out of the tables of this tool. That would differ from mapDamage's layout, which other readers may rely on, so it is documented in `docs/profile-output.md` instead.
-- **pmd-mask is not run.** It has no container on Bioconda or quay.io and is not on crates.io. Its release v0.3.2 has a Linux binary, and its source builds with Cargo. Running either is outside the pinned containers of the harness. Its parser, read in the source of v0.3.2, takes the table as tab-separated with a line of column names, skips lines that begin with `#`, and uses the columns `Chr`, `End`, `Std`, `Pos`, `C`, `G`, `C>T` and `G>A`. Those columns of the tables of `profile` are mapDamage's (decision 0017). That is a reading, not a run.
+- **pmd-mask was not run here**, but later, with M6-06: [decision 0038](0038-differential-reads.md). It has no container on Bioconda or quay.io and is not on crates.io. Its release v0.3.2 has a Linux binary, and its source builds with Cargo. Running either is outside the pinned containers of the harness. Its parser, read in the source of v0.3.2, takes the table as tab-separated with a line of column names, skips lines that begin with `#`, and uses the columns `Chr`, `End`, `Std`, `Pos`, `C`, `G`, `C>T` and `G>A`. Those columns of the tables of `profile` are mapDamage's (decision 0017). That is a reading, not a run.
 
 ## Evidence
 
