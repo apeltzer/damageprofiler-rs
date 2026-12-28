@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-45 to D-51 its [score](#the-pmd-score), D-52 to D-56 [rescaling](#rescaling) in mapDamage, D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-45 to D-51 its [score](#the-pmd-score), D-52 to D-56 [rescaling](#rescaling) in mapDamage, D-57 to D-63 the trimming of [bamUtil 1.0.15](#bamutil-1015), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -139,6 +139,20 @@ PMDtools writes numbers as Python 3 writes them. `tests/golden/python/number-for
 | D-49 | With `--ss`, each reference `C` adds two terms: that of a double-stranded library, by the distance from the 5' end, and that of a single-stranded one, by both distances. | The second term only, the formula of the paper for single-stranded libraries, as in pmdshodh 0.4.2. Scores with much or little evidence are nearer to 0, so a threshold chosen with PMDtools' `--ss` does not carry over. | `scores-ss-none`; `tests/golden/pmdshodh/score-ss-none` |
 | D-50 | With `--ss --UDGhalf`, a `C` outside CpG context counts at the first base only. | At the last base too, where the damage of a single-stranded library shows as well and `profile` counts it. | `ends_no_text` in `scores-ss-half` |
 | D-51 | If `DS:Z:` is anywhere in the line and `--writesamfield` is not given, the number after it is taken for the score. | Always computed, with `--compat` too, and a tag `DS` that is there is replaced. | the source; `scored_before` |
+
+## bamUtil 1.0.15
+
+`trim` does what `trimBam` does ([decision 0036](decisions/0036-trim.md)). `trim --compat bamutil-1.0.15` gives the reads of trimBam, but for D-58 and the order of the tags. The cases named are under `tests/golden/bamutil/`; the reads are those of `tests/fixtures/trim.sam`.
+
+| ID | bamUtil 1.0.15 `trimBam` | `trim` | Shown by |
+| --- | --- | --- | --- |
+| D-57 | If the last base clipped on the left is in an insertion, the read stays at its old position, though aligned bases before the insertion were clipped. The rest of the alignment is then shifted against the reference. | The position moves with every aligned base, deletion and skipped region that goes. | `insertion_*` in `clip-apart` and `clip-far` |
+| D-58 | With `-c`, a read with `=` or `X` in its CIGAR string ends the run with an error. | Clipped like others, with `--compat` too. | `clip-equal` |
+| D-59 | The tags `MD` and `NM` stay as they were, and so describe bases that are masked or clipped. | Worked out again. | every read that changes in `mask` and `clip` |
+| D-60 | After clipping, an alignment can begin or end with an insertion, deletion or skipped region. | These go with the clip, up to the next aligned base. | `insertion_*`, `deletion_*` and `both_*` in `clip`, `clip-apart` and `clip-far` |
+| D-61 | Hard-clipped bases do not count as trimmed, soft-clipped ones do. | Both belong to the molecule and count. | `hard_*` and `secondary` in `mask` |
+| D-62 | Both ends of both reads of a pair are trimmed. | Those that are ends of the fragment. | `pair_*` in `mask` |
+| D-63 | Unmapped reads are masked. A read that is clipped whole is unmapped and loses the flags for secondary and supplementary. | Unmapped reads stay as they are, and these flags too. | `unmapped` in `mask`; `supplementary` in `clip` |
 
 ## bedtools 2.31.1
 

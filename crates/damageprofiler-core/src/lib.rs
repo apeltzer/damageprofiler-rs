@@ -22,7 +22,8 @@
 //!    has it.
 //! 10. [`pmd`] gives each read a score for its damage, and [`score`] writes
 //!     the reads with it through [`sink`].
-//! 11. [`rescale`] lowers the qualities of bases that may be damaged.
+//! 11. [`rescale`] lowers the qualities of bases that may be damaged,
+//!     and [`trim`] masks or clips the ends of reads.
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
@@ -67,6 +68,7 @@ pub mod statistics;
 pub mod strata;
 pub mod tags;
 pub mod tally;
+pub mod trim;
 pub mod view;
 
 /// Version of the crate, as recorded in `Cargo.toml`.

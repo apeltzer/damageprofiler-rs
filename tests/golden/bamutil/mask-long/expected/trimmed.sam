@@ -1,0 +1,59 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:chrL	LN:4000
+insertion_late_forward	0	chrL	349	37	35M2I3M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:7A0G5C4C3A1C3C0G7	NM:i:10	RG:Z:one
+clip_right_reverse	16	chrL	380	37	38M4S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:4T5C22G4	NM:i:3	RG:Z:one
+hard_both_forward	0	chrL	465	37	1H2S30M1S2H	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:14G6G8	NM:i:2	RG:Z:one
+no_bases	256	chrL	510	37	40M	*	0	0	*	*	MD:Z:0C3G2G0G10G3G1G3T10	NM:i:8	RG:Z:one
+insertion_first_reverse	16	chrL	528	37	3I30M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:7G2G6C0G6C4	NM:i:8	RG:Z:one
+both_reverse	16	chrL	544	37	2S2M1I2M3D20M2D1M2I2M2S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3T0^CGT6C4A1A6^TG1G0C0	NM:i:14	RG:Z:one
+pair_42_reverse	163	chrL	729	37	40M	=	731	42	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:9A10G1T12G4	NM:i:4	RG:Z:one
+pair_42_reverse	83	chrL	731	37	40M	=	729	-42	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:4C4T0A0G1T6T3G4G10	NM:i:8	RG:Z:one
+pair_200_forward	99	chrL	767	37	40M	=	927	200	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3T4A1T2A3G8G7A5	NM:i:7	RG:Z:one
+skip_forward	0	chrL	793	37	4M50N36M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3A10T0G0C8T3G5T1G2	NM:i:8	RG:Z:one
+clip_left_forward	0	chrL	809	37	2S38M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:6C0A12A0C9C1C1C2	NM:i:7	RG:Z:one
+unscored	0	chrL	901	37	40M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	*	MD:Z:8A4G9G4G2C8	NM:i:5	RG:Z:one
+pair_200_forward	147	chrL	927	37	40M	=	767	-200	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:6G2C21C6C0G0	NM:i:5	RG:Z:one
+pair_through	99	chrL	1001	37	40M3S	=	1001	40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:14A3G2T3C1A1G5A4	NM:i:7	RG:Z:one
+pair_through	147	chrL	1001	37	3S40M	=	1001	-40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:5A14G0T5A1G10	NM:i:5	RG:Z:one
+tiny_forward	0	chrL	1018	37	2M	*	0	0	NN	!!	MD:Z:2	NM:i:0	RG:Z:one
+pair_improper	97	chrL	1101	37	40M	=	1120	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:7A12C0G1G12T2G0	NM:i:6	RG:Z:one
+hard_left_reverse	16	chrL	1114	37	6H34M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3G9G9T10	NM:i:3	RG:Z:one
+insertion_forward	0	chrL	1190	37	2M3I35M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:8G9A4T1G1G7G1	NM:i:9	RG:Z:one
+pair_unknown	35	chrL	1201	37	40M	=	1201	40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:14G3A6G5A2G5	NM:i:5	RG:Z:one
+supplementary	2048	chrL	1215	37	4M	*	0	0	NNNN	!!!!	MD:Z:3T0	NM:i:1	RG:Z:one
+pair_40_forward	99	chrL	1234	37	40M	=	1234	40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:6A1T2C11C1G7T0G0G4	NM:i:8	RG:Z:one
+pair_40_forward	147	chrL	1234	37	40M	=	1234	-40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:5C7G4T13G0T6	NM:i:5	RG:Z:one
+pair_42_forward	99	chrL	1268	37	40M	=	1270	42	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:6G1G1C1T1G2G22	NM:i:6	RG:Z:one
+pair_42_forward	147	chrL	1270	37	40M	=	1268	-42	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:0C14G11G3T8	NM:i:4	RG:Z:one
+insertion_late_reverse	16	chrL	1442	37	35M2I3M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:5G0T13G3G5A2A4	NM:i:8	RG:Z:one
+deletion_late_forward	0	chrL	1763	37	34M4D3M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:6A7G2T5A5G4^GAGA3	NM:i:9	RG:Z:one
+pair_40_reverse	163	chrL	1801	37	40M	=	1801	40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:5G4T6G22	NM:i:3	RG:Z:one
+pair_40_reverse	83	chrL	1801	37	40M	=	1801	-40	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2G10A19C2C3	NM:i:4	RG:Z:one
+insertion_first_forward	0	chrL	1850	37	3I30M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:1T0C6G8C8T2	NM:i:8	RG:Z:one
+skip_reverse	16	chrL	1886	37	4M50N36M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:18A0G6T1T0A3G1G4	NM:i:7	RG:Z:one
+clip_long_forward	0	chrL	1900	37	12S28M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:10T4A12	NM:i:2	RG:Z:one
+short_forward	0	chrL	1933	37	5M	*	0	0	NNNNN	!!!!!	MD:Z:5	NM:i:0	RG:Z:one
+secondary	256	chrL	2202	37	2H38M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:0C9T8A4G1C1C5G2T0	NM:i:8	RG:Z:one
+inner_reverse	16	chrL	2364	37	3S1M30I1M3S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2	NM:i:30	RG:Z:one
+inner_forward	0	chrL	2375	37	3S1M30I1M3S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2	NM:i:30	RG:Z:one
+clip_long_reverse	16	chrL	2570	37	12S28M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2T0T1T2A9T2C0G1C0G1G0	NM:i:10	RG:Z:one
+plain_forward	0	chrL	2579	37	40M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:13G1C2G8G1G1C1C6	NM:i:7	RG:Z:one
+hard_left_forward	0	chrL	2810	37	6H34M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:5C14C13	NM:i:2	RG:Z:one
+deletion_forward	0	chrL	2887	37	3M4D34M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3^ACGA0C6G6T19	NM:i:7	RG:Z:one
+clip_right_forward	0	chrL	2899	37	38M4S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:1G4T4A1G9A14	NM:i:5	RG:Z:one
+padded_forward	0	chrL	2922	37	3M2P1I30M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:0A2A11A0T0A15	NM:i:6	RG:Z:one
+both_forward	0	chrL	3022	37	2S2M1I2M3D20M2D1M2I2M2S	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2T1^ACG9G10^GC3	NM:i:10	RG:Z:one
+short_reverse	16	chrL	3049	37	5M	*	0	0	NNNNN	!!!!!	MD:Z:1C1G1	NM:i:2	RG:Z:one
+pair_200_reverse	163	chrL	3092	37	40M	=	3252	200	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:2G11A1T6C3C3A1G2A1C0A0	NM:i:10	RG:Z:one
+no_tags	0	chrL	3172	37	40M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	RG:Z:one
+hard_both_reverse	16	chrL	3180	37	1H2S30M1S2H	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:8A15C2A2	NM:i:3	RG:Z:one
+pair_200_reverse	83	chrL	3252	37	40M	=	3092	-200	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:7T5G5T1A0C1C1C9G0T2	NM:i:9	RG:Z:one
+deletion_reverse	16	chrL	3361	37	3M4D34M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:0A2^GTAA1G1A3G12A12C0	NM:i:10	RG:Z:one
+insertion_reverse	16	chrL	3406	37	2M3I35M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3A12C0C1G11C5	NM:i:8	RG:Z:one
+padded_reverse	16	chrL	3423	37	3M2P1I30M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:1C1G0G6G17G2T0	NM:i:7	RG:Z:one
+tiny_reverse	16	chrL	3448	37	2M	*	0	0	NN	!!	MD:Z:0C1	NM:i:1	RG:Z:one
+clip_left_reverse	16	chrL	3498	37	2S38M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:1C0T2G13G1G5A5C0G0G0C1	NM:i:10	RG:Z:one
+deletion_late_reverse	16	chrL	3541	37	34M4D3M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:1G10G13T7^GGCA3	NM:i:7	RG:Z:one
+plain_reverse	16	chrL	3590	37	40M	*	0	0	NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN	!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!	MD:Z:3T2T3T4T8A15	NM:i:5	RG:Z:one
+unmapped	4	*	0	0	*	*	0	0	NNNNNNNNNN	!!!!!!!!!!
+unmapped_reverse	20	*	0	0	*	*	0	0	NNNNNNNNNN	*

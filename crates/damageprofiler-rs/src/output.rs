@@ -13,7 +13,6 @@ use damageprofiler_core::program::{Program, add_program};
 use damageprofiler_core::reference::{IndexedFasta, ReferenceProvider};
 use damageprofiler_core::resolve::ReferenceCheck;
 use damageprofiler_core::sink::{self, AlignmentWriter, Format, Output};
-use damageprofiler_core::source::AlignmentFile;
 
 use crate::exit;
 use crate::input::{self, Failure};
@@ -104,13 +103,13 @@ pub fn create(path: &Path, input: &Path) -> Result<Output, Failure> {
     sink::create(path, input).map_err(|error| Failure::input(error.to_string()))
 }
 
-/// Opens the output for reads, with the header of the input and a line for
-/// this program.
+/// Opens the output for reads, with `header`, that of the input, and a line
+/// for this program.
 pub fn writer(
     path: &Path,
     input: &Path,
     format: Format,
-    source: &AlignmentFile,
+    header: &[u8],
     fasta: Option<Arc<IndexedFasta>>,
     packers: usize,
 ) -> Result<AlignmentWriter, Failure> {
@@ -118,7 +117,7 @@ pub fn writer(
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
     let header = add_program(
-        &source.header_text(),
+        header,
         &Program {
             name: "damageprofiler-rs".to_owned(),
             version: damageprofiler_core::VERSION.to_owned(),

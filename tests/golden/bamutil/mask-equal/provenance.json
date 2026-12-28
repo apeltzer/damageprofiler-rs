@@ -1,0 +1,25 @@
+{
+  "description": "Two bases at each end masked in reads whose CIGAR strings have = and X, which stay.",
+  "tool": "bamutil",
+  "tool_version": "1.0.15",
+  "image": "quay.io/biocontainers/bamutil@sha256:2b73c5eca3c2db744d6f991e95389768d79569b781c7bea7638e646ca10c4120 (1.0.15--h5ca1c30_7)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "bam",
+    "trimBam",
+    "trim_equal.sam",
+    "-.sam",
+    "2",
+    "--noPhoneHome"
+  ],
+  "inputs_sha256": {
+    "trim_equal.sam": "499b53e6ca397f30031411b4f67b0420690c1e6c07ee84f29a632f921c8f1c96"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "trimmed.sam"
+  ],
+  "generated_utc": "2026-12-28T19:16:57Z"
+}

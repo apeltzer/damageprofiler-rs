@@ -97,6 +97,17 @@ platform = "linux/amd64"
 command = ["samtools"]
 ignore = []
 
+# `trimBam`, which `trim` replaces. Without `--noPhoneHome` it asks a server
+# for its latest version.
+[tools.bamutil]
+version = "1.0.15"
+image = "quay.io/biocontainers/bamutil"
+tag = "1.0.15--h5ca1c30_7"
+digest = "sha256:2b73c5eca3c2db744d6f991e95389768d79569b781c7bea7638e646ca10c4120"
+platform = "linux/amd64"
+command = ["bam", "trimBam"]
+ignore = []
+
 # Masks a FASTA file at the positions of a BED file, as nf-core/eager does before
 # PMDtools; the golden cases of `--mask-bed` start from its output.
 [tools.bedtools]

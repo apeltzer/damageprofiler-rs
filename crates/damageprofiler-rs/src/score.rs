@@ -138,7 +138,7 @@ fn run(options: &Options) -> Result<Totals, Failure> {
             path,
             &options.input,
             format,
-            &input,
+            &input.header_text(),
             fasta.clone(),
             packers,
         )?),

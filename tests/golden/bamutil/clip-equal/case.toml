@@ -1,0 +1,5 @@
+tool = "bamutil"
+description = "Reads whose CIGAR strings have = and X: trimBam ends with an error (D-58)."
+inputs = ["../../../fixtures/trim_equal.sam"]
+args = ["trim_equal.sam", "-.sam", "2", "-c", "--noPhoneHome"]
+stdout_file = "trimmed.sam"

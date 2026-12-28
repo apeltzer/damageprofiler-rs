@@ -100,7 +100,7 @@ fn run(options: &Options) -> Result<Totals, Failure> {
         &options.output,
         &options.input,
         format,
-        &input,
+        &input.header_text(),
         fasta.clone(),
         packers,
     )?;
