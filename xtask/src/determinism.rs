@@ -478,6 +478,34 @@ fn score_runs(root: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
+/// `profile` that writes the scores too, on every fixture and on the
+/// generated reads.
+fn one_pass_runs(root: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    let mut add = |input: &str, more: &[&str]| {
+        let mut args = strings(&["profile", "-i", input]);
+        args.extend(strings(&["--score-table", "{out}/scores.tsv"]));
+        args.extend(strings(&["--score-output", "{out}/reads.bam"]));
+        args.extend(strings(more));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    };
+    for input in fixture_inputs(root)? {
+        add(&input, &[]);
+        for reference in fixture_references(root)? {
+            add(&input, &["-r", &reference, "--library", "ss"]);
+        }
+    }
+    let many = "target/determinism/many.sam";
+    add(many, &["--threads", "4", "--by", "reference"]);
+    let some = ["--score-threshold", "0", "--subsample", "0.5"];
+    add(many, &[&some[..], &["--threads", "3"]].concat());
+    Ok(runs)
+}
+
 /// `rescale` on every fixture in both rule sets, and on the generated reads.
 fn rescale_runs(root: &Path) -> Result<Vec<Run>> {
     let mut runs = Vec::new();
@@ -644,7 +672,9 @@ fn execute(binary: &Path, number: usize, run: &Run) -> Result<Vec<String>> {
     // Files that hold reads name the program as it was called.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::arg0(&mut command, "damageprofiler-rs");
-    command.current_dir(&run.directory).args(&run.args);
+    command
+        .current_dir(&run.directory)
+        .args(run.args.iter().map(|arg| arg.replace("{out}", &out)));
     if ["score", "rescale", "trim"].contains(&&*run.args[0]) {
         fs::create_dir_all(&folder)?;
         command.args(["-o", &format!("{out}/{}", scored_file(run))]);
@@ -709,6 +739,7 @@ pub fn run(options: &Options) -> Result<()> {
     runs.extend(generated_runs(&root, &work)?);
     runs.extend(fit_runs(&root, &binary)?);
     runs.extend(score_runs(&root)?);
+    runs.extend(one_pass_runs(&root)?);
     runs.extend(rescale_runs(&root)?);
     runs.extend(trim_runs(&root)?);
     ensure!(

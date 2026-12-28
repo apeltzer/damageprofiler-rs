@@ -2,7 +2,7 @@
 //! to choose the reads that are written.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, ValueEnum};
@@ -10,10 +10,10 @@ use damageprofiler_core::filter::MAX_BASE_QUALITY;
 use damageprofiler_core::pass::Skipped;
 use damageprofiler_core::pmd::{self, Scorer};
 use damageprofiler_core::reference::ReferenceProvider;
-use damageprofiler_core::score::{self, Rules, Settings, Totals};
+use damageprofiler_core::score::{self, Rules, Settings, Totals, Work};
 
 use crate::input::{self, Failure};
-use crate::output::{self, OutputFormat, same_file, usage};
+use crate::output::{self, OutputFormat, same_place, usage};
 use crate::profile::{LibraryType, Udg, library};
 
 /// Options of `score`.
@@ -89,10 +89,26 @@ enum Compat {
 }
 
 /// A score, as the thresholds take it.
-fn number(text: &str) -> Result<f64, String> {
+pub fn number(text: &str) -> Result<f64, String> {
     match text.parse::<f64>() {
         Ok(number) if !number.is_nan() => Ok(number),
         _ => Err("not a number".to_owned()),
+    }
+}
+
+/// A usage error if no score is between the thresholds. `prefix` is what
+/// their options begin with.
+pub fn check_thresholds(
+    at_least: Option<f64>,
+    below: Option<f64>,
+    prefix: &str,
+) -> Result<(), Failure> {
+    match (at_least, below) {
+        (Some(least), Some(below)) if least >= below => Err(usage(format!(
+            "no score is at least {least} ({prefix}threshold) and below {below} \
+             ({prefix}upper-threshold)"
+        ))),
+        _ => Ok(()),
     }
 }
 
@@ -102,25 +118,20 @@ fn run(options: &Options) -> Result<Totals, Failure> {
         Some(output) => Some(output::format(
             output,
             options.output_format,
+            "--output-format",
             has_reference,
         )?),
         None => None,
     };
     if let (Some(output), Some(table)) = (&options.output, &options.table)
-        && same_file(output, table)
+        && same_place(output, table)
     {
         return Err(usage("--output and --table are the same file"));
     }
-    if let (Some(least), Some(below)) = (options.threshold, options.upper_threshold)
-        && least >= below
-    {
-        return Err(usage(format!(
-            "no score is at least {least} (--threshold) and below {below} (--upper-threshold)"
-        )));
-    }
+    check_thresholds(options.threshold, options.upper_threshold, "--")?;
     let input_name = options.input.to_string_lossy();
     let (threads, packers) = output::share(options.threads, format);
-    let (mut input, threads) = input::open(&input_name, true, threads)?;
+    let (mut input, threads) = input::open(&input_name, true, threads, input::WORK_OF_SCORING)?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     let fasta = output::fitting(reference)?;
     let rules = match options.compat {
@@ -159,23 +170,26 @@ fn run(options: &Options) -> Result<Totals, Failure> {
         below: options.upper_threshold,
         tag: !options.no_tag,
     };
+    let work = Work {
+        settings: &settings,
+        reads: writer,
+        table: table.as_mut().map(|table| table as &mut dyn Write),
+    };
     let done = score::score(
         &mut input,
         fasta
             .as_deref()
             .map(|fasta| fasta as &dyn ReferenceProvider),
-        &settings,
+        work,
         threads,
-        writer,
-        table.as_mut().map(|table| table as &mut dyn Write),
     );
     input::warn_if_cut_off(&input);
     done.map_err(|error| output::failure(&input_name, &error))
 }
 
-/// Says on standard error what was done.
-fn report(totals: &Totals, options: &Options) {
-    let written = match &options.output {
+/// Says on standard error what was done, with the reads written to `output`.
+pub fn report(totals: &Totals, output: Option<&Path>, as_pmdtools: bool) {
+    let written = match output {
         Some(output) => format!("; {} written to {}", totals.kept, output.display()),
         None => String::new(),
     };
@@ -184,7 +198,7 @@ fn report(totals: &Totals, options: &Options) {
         totals.scored(),
         totals.records
     );
-    if options.compat.is_some() {
+    if as_pmdtools {
         eprintln!("  as PMDtools {} scores them", pmd::VERSION);
     }
     for (reason, count) in Skipped::ALL.iter().zip(totals.unscored) {
@@ -199,7 +213,7 @@ fn report(totals: &Totals, options: &Options) {
 pub fn main(options: &Options) -> ExitCode {
     match run(options) {
         Ok(totals) => {
-            report(&totals, options);
+            report(&totals, options.output.as_deref(), options.compat.is_some());
             ExitCode::SUCCESS
         }
         Err(failure) => {

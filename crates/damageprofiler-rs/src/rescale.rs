@@ -72,6 +72,7 @@ fn run(options: &Options) -> Result<Totals, Failure> {
     let format = output::format(
         &options.output,
         options.output_format,
+        "--output-format",
         options.reference.is_some(),
     )?;
     if same_file(&options.output, &options.correction) {
@@ -90,7 +91,7 @@ fn run(options: &Options) -> Result<Totals, Failure> {
 
     let input_name = options.input.to_string_lossy();
     let (threads, packers) = output::share(options.threads, Some(format));
-    let (mut input, threads) = input::open(&input_name, true, threads)?;
+    let (mut input, threads) = input::open(&input_name, true, threads, 1.0)?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     let fasta = output::fitting(reference)?;
     input.keep_tags();

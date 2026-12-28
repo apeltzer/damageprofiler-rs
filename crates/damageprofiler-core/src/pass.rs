@@ -170,8 +170,8 @@ pub(crate) fn aligned_bases<'a>(
 pub(crate) fn run<S, C>(
     source: &mut S,
     threads: Threads,
-    mut reads: Option<AlignmentWriter>,
-    mut table: Option<&mut dyn Write>,
+    reads: Option<AlignmentWriter>,
+    table: Option<&mut dyn Write>,
     stop: &AtomicBool,
     counter: impl Fn() -> C + Sync,
 ) -> Result<Vec<C>, PassError>
@@ -179,8 +179,27 @@ where
     S: RecordSource + ?Sized,
     C: Counter<Ordered = Batch, Error = PassError>,
 {
+    run_beside(source, threads, reads, table, stop, counter, |batch| batch)
+}
+
+/// [`run`] for counters that put more aside than a [`Batch`]: `batch_of`
+/// takes the rest of it, in the order of the input, and gives the batch.
+pub(crate) fn run_beside<S, C>(
+    source: &mut S,
+    threads: Threads,
+    mut reads: Option<AlignmentWriter>,
+    mut table: Option<&mut dyn Write>,
+    stop: &AtomicBool,
+    counter: impl Fn() -> C + Sync,
+    mut batch_of: impl FnMut(C::Ordered) -> Batch,
+) -> Result<Vec<C>, C::Error>
+where
+    S: RecordSource + ?Sized,
+    C: Counter<Error: From<PassError>>,
+{
     let mut failed = None;
-    let counters = pool::run(source, threads, counter, |batch: Batch| {
+    let counters = pool::run(source, threads, counter, |ordered| {
+        let batch = batch_of(ordered);
         if failed.is_some() {
             return;
         }
@@ -202,14 +221,14 @@ where
         }
     });
     if let Some(error) = failed {
-        return Err(error);
+        return Err(error.into());
     }
     let counters = counters.map_err(|stop| match stop {
-        Stop::Read(error) => PassError::Read(error),
+        Stop::Read(error) => PassError::Read(error).into(),
         Stop::Count(error) => error,
     })?;
     if let Some(writer) = reads {
-        writer.finish()?;
+        writer.finish().map_err(PassError::Write)?;
     }
     if let Some(table) = table {
         table.flush().map_err(PassError::Table)?;

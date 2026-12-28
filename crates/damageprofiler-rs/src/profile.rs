@@ -14,14 +14,16 @@
 //! summary file and the report; they change no table. `--emit mapdamage-2.2.3`
 //! writes the tables of mapDamage 2.2.3 too, into `compat/mapdamage`, and
 //! `--emit pmdtools-0.60` the files of PMDtools 0.60, into `compat/pmdtools`.
-//! The other formats follow in later milestones; an option that does not
-//! exist yet is an error, not ignored.
+//! `--score-output` and `--score-table` write what `score` writes, from the
+//! same pass, for every read of the input. The other formats follow in later
+//! milestones; an option that does not exist yet is an error, not ignored.
 
 use std::fs;
-use std::io::BufReader;
+use std::io::{self, BufReader, Write};
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Args, ValueEnum};
 use damageprofiler_core::filter::{
@@ -33,18 +35,22 @@ use damageprofiler_core::mapdamage;
 use damageprofiler_core::mask::Mask;
 use damageprofiler_core::pairs::Pairs;
 use damageprofiler_core::pattern::PatternCheck;
+use damageprofiler_core::pmd::Scorer;
 use damageprofiler_core::pmdtools;
-use damageprofiler_core::pool::Threads;
 use damageprofiler_core::profile::{
     self, DEFAULT_AROUND, DEFAULT_PLOT_POSITIONS, DEFAULT_WINDOW, Emit, FILES, PLOTS, PlotOptions,
     Profile, ProfileError, ProfileReport, REPORT, SelectionReport, SkipReason, Window,
 };
 use damageprofiler_core::reference::ReferenceProvider;
 use damageprofiler_core::sampling::{Sampling, Subsample};
+use damageprofiler_core::score::{Rules, Settings, Totals, Work};
 use damageprofiler_core::selection::{self, NotInHeader, Selection, SelectionError};
+use damageprofiler_core::sink;
 use damageprofiler_core::source::{Header, IndexUse, RecordSource as _};
 
 use crate::input::{self, Failure};
+use crate::output::{self, OutputFormat};
+use crate::score as scores;
 
 /// Options of `profile`.
 #[derive(Args, Debug)]
@@ -138,7 +144,7 @@ pub struct Options {
 
     /// Stop when this many reads have been counted. The rest of the input is
     /// not read
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", conflicts_with_all = ["score_output", "score_table"])]
     max_reads: Option<NonZero<u64>>,
 
     /// Leave out reads with any of these flags: a number such as 0xf04, or
@@ -210,6 +216,52 @@ pub struct Options {
     /// Formats separated by commas, or the option given again
     #[arg(long, value_name = "FORMAT", value_delimiter = ',')]
     emit: Vec<Format>,
+
+    #[command(flatten)]
+    scores: ScoreOptions,
+}
+
+/// What `score` writes, from the same pass over the input. Every read of the
+/// input has its score, whichever reads are counted.
+#[derive(Args, Debug)]
+#[command(next_help_heading = "Scores in the same pass")]
+struct ScoreOptions {
+    /// File for all reads with their PMD scores in the tag DS, as the command
+    /// score writes them, or - for standard output. SAM, BAM or CRAM by the
+    /// end of its name
+    #[arg(long, value_name = "FILE")]
+    score_output: Option<PathBuf>,
+
+    /// File for a table with the PMD score of every read, as the command score
+    /// writes it, or - for standard output
+    #[arg(long, value_name = "TSV")]
+    score_table: Option<PathBuf>,
+
+    /// Format of --score-output, whatever its name; BAM on standard output
+    /// unless given
+    #[arg(long, value_name = "FORMAT", requires = "score_output")]
+    score_output_format: Option<OutputFormat>,
+
+    /// Write only reads with this score or a higher one to --score-output
+    #[arg(long, value_name = "SCORE", requires = "score_output",
+          allow_negative_numbers = true, value_parser = scores::number)]
+    score_threshold: Option<f64>,
+
+    /// Write only reads with a lower score than this to --score-output
+    #[arg(long, value_name = "SCORE", requires = "score_output",
+          allow_negative_numbers = true, value_parser = scores::number)]
+    score_upper_threshold: Option<f64>,
+
+    /// Do not add the tag DS to the reads of --score-output
+    #[arg(long, requires = "score_output")]
+    score_no_tag: bool,
+}
+
+impl ScoreOptions {
+    /// Whether any scores are asked for.
+    const fn given(&self) -> bool {
+        self.score_output.is_some() || self.score_table.is_some()
+    }
 }
 
 /// The kind of library, as `--library` takes it.
@@ -435,6 +487,68 @@ impl Options {
     }
 }
 
+impl Options {
+    /// The format of the reads that are written with their scores, if any
+    /// are; a usage error if the options of the scores do not fit together
+    /// or name a file that the profile is written to.
+    fn scored_format(&self) -> Result<Option<sink::Format>, Failure> {
+        let scores = &self.scores;
+        scores::check_thresholds(
+            scores.score_threshold,
+            scores.score_upper_threshold,
+            "--score-",
+        )?;
+        if let (Some(output), Some(table)) = (&scores.score_output, &scores.score_table)
+            && output::same_place(output, table)
+        {
+            return Err(output::usage(
+                "--score-output and --score-table are the same file",
+            ));
+        }
+        for (path, option) in [
+            (&scores.score_output, "--score-output"),
+            (&scores.score_table, "--score-table"),
+        ] {
+            if let Some(path) = path
+                && self.own_files().any(|own| output::same_place(path, &own))
+            {
+                return Err(output::usage(format!(
+                    "{} ({option}) is a file of the profile in --outdir",
+                    path.display()
+                )));
+            }
+        }
+        scores
+            .score_output
+            .as_ref()
+            .map(|path| {
+                output::format(
+                    path,
+                    scores.score_output_format,
+                    "--score-output-format",
+                    self.reference.is_some(),
+                )
+            })
+            .transpose()
+    }
+
+    /// The files that a profile can have.
+    fn own_files(&self) -> impl Iterator<Item = PathBuf> {
+        let inside = |folder: PathBuf| move |name| folder.join(name);
+        FILES
+            .into_iter()
+            .chain([REPORT])
+            .map(inside(self.outdir.clone()))
+            .chain(PLOTS.into_iter().map(inside(self.outdir.join("plots"))))
+            .chain(mapdamage::MapDamage::files(true).map(inside(self.mapdamage_folder())))
+            .chain(
+                pmdtools::FILES
+                    .into_iter()
+                    .map(inside(self.pmdtools_folder())),
+            )
+    }
+}
+
 /// Opens a file that an option names.
 fn open_listed(path: &Path, option: &str) -> Result<BufReader<fs::File>, Failure> {
     fs::File::open(path).map(BufReader::new).map_err(|error| {
@@ -600,17 +714,31 @@ fn warn_of_index(used: IndexUse) -> Option<PathBuf> {
 }
 
 /// What a run gives: the counts, the number of groups that the tables hold,
-/// and the index that the input was read by, if it was.
-type Done = (Profile, usize, Option<PathBuf>, PatternCheck);
+/// the index that the input was read by, if it was, what the substitutions say
+/// of the library, and what became of the scores, if any were asked for.
+type Done = (
+    Profile,
+    usize,
+    Option<PathBuf>,
+    PatternCheck,
+    Option<Totals>,
+);
 
 /// Counts and writes. An error is a message for the user.
 fn run(options: &Options) -> Result<Done, Failure> {
     let plots = options.plots()?;
     let filter = options.filter()?;
     let window = options.window()?;
+    let scored_format = options.scored_format()?;
+    let scoring = options.scores.given();
     let input_name = options.input.to_string_lossy();
-    let threads = Threads::new(options.threads as usize);
-    let (mut input, threads) = input::open(&input_name, true, threads)?;
+    let (threads, packers) = output::share(options.threads, scored_format);
+    let (mut input, threads) = input::open(
+        &input_name,
+        true,
+        threads,
+        if scoring { input::WORK_OF_SCORING } else { 1.0 },
+    )?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
     if let Some((_, check)) = &reference {
         // A reference of another length is another reference: bases taken from
@@ -631,7 +759,10 @@ fn run(options: &Options) -> Result<Done, Failure> {
     let chosen = options.selection(input.header())?;
     let mask = options.mask(input.header())?;
     let by_index = match &chosen {
-        Some(selection) if !options.no_index => warn_of_index(input.read_only(selection)),
+        // Every read has a score, not only those in the selection.
+        Some(selection) if !options.no_index && !scoring => {
+            warn_of_index(input.read_only(selection))
+        }
         _ => None,
     };
     let names: Vec<String> = match &chosen {
@@ -643,7 +774,44 @@ fn run(options: &Options) -> Result<Done, Failure> {
             .collect(),
         None => Vec::new(),
     };
-    let counted = profile::count_selected(
+    if scored_format.is_some() {
+        input.keep_tags();
+    }
+    // Everything that can be wrong with the command line and the input is
+    // known by now, before a file is overwritten.
+    if scoring {
+        // One of the files may be in it.
+        fs::create_dir_all(&options.outdir)
+            .map_err(|error| cannot_write(&options.outdir, &error))?;
+    }
+    let writer = match (&options.scores.score_output, scored_format) {
+        (Some(path), Some(format)) => Some(output::writer(
+            path,
+            &options.input,
+            format,
+            &input.header_text(),
+            reference.as_ref().map(|(fasta, _)| Arc::clone(fasta)),
+            packers,
+        )?),
+        _ => None,
+    };
+    let mut table = match &options.scores.score_table {
+        Some(path) => Some(output::create(path, &options.input)?),
+        None => None,
+    };
+    let settings = Settings {
+        scorer: Scorer::new(options.library(), options.min_baseq),
+        rules: Rules::Native,
+        at_least: options.scores.score_threshold,
+        below: options.scores.score_upper_threshold,
+        tag: !options.scores.score_no_tag,
+    };
+    let work = scoring.then(|| Work {
+        settings: &settings,
+        reads: writer,
+        table: table.as_mut().map(|table| table as &mut dyn Write),
+    });
+    let counted = profile::count_and_score(
         &mut input,
         provider,
         window,
@@ -653,13 +821,14 @@ fn run(options: &Options) -> Result<Done, Failure> {
         mask.as_ref(),
         &filter,
         options.emit(),
+        work,
         threads,
     );
     // Also when counting failed: the last read of a file that was cut off is
     // a likely place for it to fail. Not for a stream that was left before
     // its end because enough reads were counted: its end was not seen, or
     // only by a thread that had read ahead, which is a matter of timing.
-    let left_early = counted.as_ref().is_ok_and(|profile| {
+    let left_early = counted.as_ref().is_ok_and(|(profile, _)| {
         sampling
             .max_reads
             .is_some_and(|most| profile.used() >= most.get())
@@ -667,9 +836,10 @@ fn run(options: &Options) -> Result<Done, Failure> {
     if !(left_early && input_name == "-") {
         input::warn_if_cut_off(&input);
     }
-    let counted = counted.map_err(|error| {
+    let (counted, totals) = counted.map_err(|error| {
         let mut failure = match &error {
             ProfileError::Read(read) => input::read_failure(&input_name, read),
+            ProfileError::Score(error) => output::failure(&input_name, error),
             _ => Failure::input(format!("{input_name}: {error}")),
         };
         if let Some(index) = &by_index {
@@ -755,13 +925,12 @@ fn run(options: &Options) -> Result<Done, Failure> {
             }
             None => Ok(()),
         })
-        .map_err(|error| {
-            Failure::input(format!(
-                "cannot write to {}: {error}",
-                options.outdir.display()
-            ))
-        })?;
-    Ok((counted, in_tables, by_index, check))
+        .map_err(|error| cannot_write(&options.outdir, &error))?;
+    Ok((counted, in_tables, by_index, check, totals))
+}
+
+fn cannot_write(folder: &Path, error: &io::Error) -> Failure {
+    Failure::input(format!("cannot write to {}: {error}", folder.display()))
 }
 
 /// Says on standard error what was done with the reads.
@@ -906,8 +1075,11 @@ fn report(
 /// Runs the command and gives its exit code.
 pub fn main(options: &Options) -> ExitCode {
     match run(options) {
-        Ok((counted, in_tables, by_index, check)) => {
+        Ok((counted, in_tables, by_index, check, totals)) => {
             report(&counted, in_tables, by_index.as_deref(), &check, options);
+            if let Some(totals) = totals {
+                scores::report(&totals, options.scores.score_output.as_deref(), false);
+            }
             ExitCode::SUCCESS
         }
         Err(failure) => {

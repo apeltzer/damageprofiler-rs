@@ -182,38 +182,35 @@ fn text(score: Score) -> String {
     python_format::round(score.value, 3)
 }
 
-impl Counter for ScoreCounter<'_> {
-    type Ordered = Batch;
-    type Error = PassError;
-
-    /// Where only the table is written and the optional fields are not needed.
-    fn count(&mut self, record: &Record, batch: &mut Batch) -> Result<(), PassError> {
-        let score = self.native(record)?;
-        self.note(record, score, &mut batch.lines);
-        Ok(())
-    }
-
-    fn take<R: RawRecords>(
+impl ScoreCounter<'_> {
+    /// Decodes a record, hands it to `first`, and scores it.
+    fn take_after<R: RawRecords, E: From<PassError>>(
         &mut self,
         raw: &R,
         index: usize,
         record: &mut Record,
         batch: &mut Batch,
-    ) -> Result<(), Stop<PassError>> {
+        first: impl FnOnce(&Record) -> Result<(), E>,
+    ) -> Result<(), Stop<E>> {
+        let failed = |error: PassError| Stop::Count(E::from(error));
         if self.stop.load(Ordering::Relaxed) {
-            return Err(Stop::Count(PassError::Stopped));
+            return Err(failed(PassError::Stopped));
         }
         let pmdtools = self.settings.rules == Rules::Pmdtools;
         if !self.writes && !pmdtools {
             raw.decode(index, record).map_err(Stop::Read)?;
-            return self.count(record, batch).map_err(Stop::Count);
+            first(record).map_err(Stop::Count)?;
+            let score = self.native(record).map_err(failed)?;
+            self.note(record, score, &mut batch.lines);
+            return Ok(());
         }
         let mut whole = WholeRecord::default();
         raw.whole(index, &mut whole).map_err(Stop::Read)?;
+        first(&whole.record).map_err(Stop::Count)?;
         let score = if pmdtools {
             self.pmdtools(&whole)
         } else {
-            self.native(&whole.record).map_err(Stop::Count)?
+            self.native(&whole.record).map_err(failed)?
         };
         if self.note(&whole.record, score, &mut batch.lines) && self.writes {
             if self.settings.tag {
@@ -229,20 +226,95 @@ impl Counter for ScoreCounter<'_> {
     }
 }
 
-/// Scores the reads of `source`, and writes those that the settings keep to
-/// `reads` and a line for each read to `table`. Both are finished.
+/// A counter of something else that sees every record before it is scored.
+struct Beside<'a, C> {
+    other: C,
+    score: ScoreCounter<'a>,
+}
+
+impl<C: Counter<Error: From<PassError>>> Counter for Beside<'_, C> {
+    type Ordered = (C::Ordered, Batch);
+    type Error = C::Error;
+
+    fn count(&mut self, _: &Record, _: &mut Self::Ordered) -> Result<(), C::Error> {
+        unreachable!("every record is taken from its batch")
+    }
+
+    fn take<R: RawRecords>(
+        &mut self,
+        raw: &R,
+        index: usize,
+        record: &mut Record,
+        (ordered, batch): &mut Self::Ordered,
+    ) -> Result<(), Stop<C::Error>> {
+        // Every record is scored, whether the other counter wants it or not.
+        let wanted = self.other.wants(raw, index);
+        let other = &mut self.other;
+        self.score.take_after(raw, index, record, batch, |record| {
+            if wanted {
+                other.count(record, ordered)
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+/// What to score, and where to.
 ///
 /// The optional fields of the reads have to be kept
 /// ([`AlignmentFile::keep_tags`](crate::source::AlignmentFile::keep_tags))
 /// unless only the table is written by the native rules.
+pub struct Work<'a> {
+    /// How the reads are scored, and which are written.
+    pub settings: &'a Settings,
+    /// Where the reads go that the settings keep.
+    pub reads: Option<AlignmentWriter>,
+    /// Where a line for each read goes.
+    pub table: Option<&'a mut dyn Write>,
+}
+
+/// Scores the reads of `source`, and writes them and the table. Both are
+/// finished.
 pub fn score<S: RecordSource + ?Sized>(
     source: &mut S,
     reference: Option<&dyn ReferenceProvider>,
-    settings: &Settings,
+    work: Work<'_>,
     threads: Threads,
-    reads: Option<AlignmentWriter>,
-    mut table: Option<&mut dyn Write>,
 ) -> Result<Totals, PassError> {
+    /// Counts nothing.
+    struct Nothing;
+    impl Counter for Nothing {
+        type Ordered = ();
+        type Error = PassError;
+
+        fn count(&mut self, _: &Record, (): &mut ()) -> Result<(), PassError> {
+            Ok(())
+        }
+    }
+    score_beside(source, reference, work, threads, || Nothing, |()| ()).map(|(_, totals)| totals)
+}
+
+/// [`score`] in one pass with other counters, which see each record that they
+/// want before it is scored. `in_order` and the counters that come back are
+/// those of [`pool::run`](crate::pool::run).
+pub(crate) fn score_beside<S, C>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    work: Work<'_>,
+    threads: Threads,
+    other: impl Fn() -> C + Sync,
+    mut in_order: impl FnMut(C::Ordered),
+) -> Result<(Vec<C>, Totals), C::Error>
+where
+    S: RecordSource + ?Sized,
+    C: Counter<Error: From<PassError>>,
+{
+    let Work {
+        settings,
+        reads,
+        mut table,
+    } = work;
     let header = source.header().clone();
     let references: Vec<Vec<u8>> = header
         .references
@@ -256,31 +328,56 @@ pub fn score<S: RecordSource + ?Sized>(
             .write_all(COLUMNS.as_bytes())
             .map_err(PassError::Table)?;
     }
-    let counters = pass::run(source, threads, reads, table, &stop, || ScoreCounter {
-        settings,
-        header: &header,
-        references: &references,
-        resolver: ReferenceResolver::new(&header, reference),
-        pmdtools: Pmdtools::default(),
-        writes,
-        lists,
-        stop: &stop,
-        totals: Totals::default(),
-        line: Vec::new(),
-    })?;
+    let counters = pass::run_beside(
+        source,
+        threads,
+        reads,
+        table,
+        &stop,
+        || Beside {
+            other: other(),
+            score: ScoreCounter {
+                settings,
+                header: &header,
+                references: &references,
+                resolver: ReferenceResolver::new(&header, reference),
+                pmdtools: Pmdtools::default(),
+                writes,
+                lists,
+                stop: &stop,
+                totals: Totals::default(),
+                line: Vec::new(),
+            },
+        },
+        |(ordered, batch)| {
+            in_order(ordered);
+            batch
+        },
+    )?;
     let mut totals = Totals::default();
-    for counter in &counters {
-        totals.add(&counter.totals);
-    }
-    Ok(totals)
+    let others = counters
+        .into_iter()
+        .map(|counter| {
+            totals.add(&counter.score.totals);
+            counter.other
+        })
+        .collect();
+    Ok((others, totals))
 }
 
 #[cfg(test)]
 mod tests {
     use std::io;
 
+    use std::num::NonZero;
+
     use super::*;
+    use crate::filter::ReadFilter;
+    use crate::grouping::By;
     use crate::library::Library;
+    use crate::profile::{Emit, Window, count_and_score};
+    use crate::sampling::Sampling;
+    use crate::sink::Format;
     use crate::source::{AlignmentFile, BatchSize};
 
     fn settings(at_least: Option<f64>, below: Option<f64>) -> Settings {
@@ -332,25 +429,31 @@ mod tests {
         }
     }
 
+    /// Takes everything, and fails at the end.
+    struct Unfinished;
+    impl Write for Unfinished {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("no space left"))
+        }
+    }
+
     /// What is still in a buffer at the end can fail as well.
     #[test]
     fn a_table_that_cannot_be_finished_is_an_error() {
-        struct Unfinished;
-        impl Write for Unfinished {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                Ok(bytes.len())
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                Err(io::Error::other("no space left"))
-            }
-        }
         let sam: &[u8] = b"@SQ\tSN:a\tLN:9\n";
         let mut input = AlignmentFile::from_reader(sam).expect("a header");
         let settings = settings(None, None);
         let table: Option<&mut dyn Write> = Some(&mut Unfinished);
-        let error = score(&mut input, None, &settings, Threads::ONE, None, table)
-            .expect_err("nothing is written");
+        let work = Work {
+            settings: &settings,
+            reads: None,
+            table,
+        };
+        let error = score(&mut input, None, work, Threads::ONE).expect_err("nothing is written");
         assert_eq!(error.to_string(), "cannot write the table: no space left");
     }
 
@@ -370,7 +473,12 @@ mod tests {
             };
             let threads = Threads::new(threads).with_batch(BatchSize::of_records(10));
             let settings = settings(None, None);
-            let result = score(&mut input, None, &settings, threads, None, Some(&mut table));
+            let work = Work {
+                settings: &settings,
+                reads: None,
+                table: Some(&mut table),
+            };
+            let result = score(&mut input, None, work, threads);
             let error = result.expect_err("the table is full");
             assert_eq!(error.to_string(), "cannot write the table: no space left");
             assert_eq!(table.refused, 1, "nothing is tried after that");
@@ -379,5 +487,58 @@ mod tests {
                 assert!(left.expect("a record"), "the input is not read to its end");
             }
         }
+    }
+
+    /// The last block is written when all reads are there, and a disk can be
+    /// full then too.
+    #[test]
+    fn reads_that_cannot_be_finished_are_an_error() {
+        let sam: &[u8] = b"@SQ\tSN:one\tLN:100\nr\t0\tone\t1\t9\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4\n";
+        let mut input = AlignmentFile::from_reader(sam).expect("a header");
+        input.keep_tags();
+        let settings = settings(None, None);
+        let header = input.header_text();
+        let reads = AlignmentWriter::new(Box::new(Unfinished), Format::Sam, &header, None, 0);
+        let work = Work {
+            settings: &settings,
+            reads: Some(reads.expect("a writer")),
+            table: None,
+        };
+        let error = score(&mut input, None, work, Threads::ONE).expect_err("no end");
+        assert!(error.to_string().contains("no space left"), "{error}");
+    }
+
+    /// A limit would leave reads without a score, so it is a mistake of the caller.
+    #[test]
+    #[should_panic(expected = "every read is scored")]
+    fn scores_and_a_limit_do_not_go_together() {
+        let mut input = AlignmentFile::open(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/simulated.sam"
+        ))
+        .expect("the fixture");
+        let settings = settings(None, None);
+        let work = Work {
+            settings: &settings,
+            reads: None,
+            table: None,
+        };
+        let sampling = Sampling {
+            subsample: None,
+            max_reads: NonZero::new(5),
+        };
+        let _ = count_and_score(
+            &mut input,
+            None,
+            Window::new(25, 0),
+            &By::default(),
+            &sampling,
+            None,
+            None,
+            &ReadFilter::DEFAULT,
+            Emit::NONE,
+            Some(work),
+            Threads::ONE,
+        );
     }
 }

@@ -63,6 +63,10 @@ pub fn read_failure(input: &str, error: &ReadError) -> Failure {
 /// mistyped number from starting thousands.
 pub const MOST_THREADS: usize = 256;
 
+/// How much more than `profile` the commands do with a read that score it, for
+/// [`open`]. Measured to a whole number (`docs/decisions/0037-one-pass.md`).
+pub const WORK_OF_SCORING: f64 = 3.0;
+
 /// Opens the alignments, and says how the threads are used for this input.
 /// With `stdin`, the name `-` stands for standard input.
 ///
@@ -70,11 +74,13 @@ pub const MOST_THREADS: usize = 256;
 /// as its first records say that unpacking is of the work; a stream, under
 /// whatever name, cannot be looked into beforehand and gets a third. SAM
 /// text and CRAM have all threads for counting, which for CRAM includes the
-/// unpacking.
+/// unpacking. `work` is how many times the work of `profile` on a read the
+/// command does, packing the output aside; it changes the speed only.
 pub fn open(
     input: &str,
     stdin: bool,
     threads: Threads,
+    work: f64,
 ) -> Result<(AlignmentFile, Threads), Failure> {
     let opened = if stdin && input == "-" {
         AlignmentFile::from_reader_with(std::io::stdin(), threads.unpackers())
@@ -84,7 +90,10 @@ pub fn open(
             .then(|| RecordSizes::at_the_start_of(input))
             .flatten();
         let threads = match sizes {
-            Some(sizes) => threads.unpacking(sizes.share_of_unpacking()),
+            Some(sizes) => {
+                let unpacking = sizes.share_of_unpacking();
+                threads.unpacking(unpacking / (unpacking + (1.0 - unpacking) * work))
+            }
             None => threads,
         };
         AlignmentFile::open_with(input, threads.unpackers()).map(|file| (file, threads))

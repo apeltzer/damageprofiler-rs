@@ -10,6 +10,8 @@ gives each read its PMD score: the logarithm of how much more likely its bases a
 
 `-o`, `--table` or both are needed. `-` is standard output, for one of them.
 
+[`profile`](profile-output.md#scores-in-the-same-pass) can write both files in the pass in which it counts, with `--score-output` and `--score-table`.
+
 ## The reads
 
 `-o` writes SAM, BAM or CRAM by the end of the name, or as `--output-format` says; BAM on standard output. CRAM needs `-r`. Every read is written as it was, in the same order, with the score in the tag `DS:Z:`, rounded to three decimals. A tag `DS` that was there is replaced. The header gets a `@PG` line.

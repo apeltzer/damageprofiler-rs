@@ -39,10 +39,12 @@ fn is_stream(path: &Path) -> bool {
 }
 
 /// The format for `output`, given or told by its name; a usage error if it
-/// cannot be told or needs what is not given.
+/// cannot be told or needs what is not given. `option` is the one that gives
+/// the format.
 pub fn format(
     output: &Path,
     given: Option<OutputFormat>,
+    option: &str,
     has_reference: bool,
 ) -> Result<Format, Failure> {
     let format = match given {
@@ -53,7 +55,7 @@ pub fn format(
         None => Format::of(output).ok_or_else(|| {
             usage(format!(
                 "{}: the name does not end with .sam, .bam or .cram; give the format with \
-                 --output-format",
+                 {option}",
                 output.display()
             ))
         })?,
@@ -141,6 +143,23 @@ pub fn same_file(one: &Path, other: &Path) -> bool {
             (one.canonicalize(), other.canonicalize()),
             (Ok(one), Ok(other)) if one == other
         ) && File::open(one).is_ok_and(|file| file.metadata().is_ok_and(|data| data.is_file()))
+}
+
+/// Whether two names stand for the same file, which need not exist yet.
+pub fn same_place(one: &Path, other: &Path) -> bool {
+    let folder = |path: &Path| {
+        let path = std::path::absolute(path).ok()?;
+        let folder = path.parent()?;
+        Some(
+            folder
+                .canonicalize()
+                .unwrap_or_else(|_| folder.to_path_buf()),
+        )
+    };
+    same_file(one, other)
+        || (one.file_name().is_some()
+            && one.file_name() == other.file_name()
+            && folder(one).is_some_and(|one| folder(other) == Some(one)))
 }
 
 /// What is said of an error that ended a pass over the input.
