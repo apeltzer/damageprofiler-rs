@@ -324,20 +324,38 @@ make = ["$PREPARE map merge y-pestis post6-udg-half-two-colour/ERR2112549"]
 [[input]]
 id = "barley-tu1117"
 datasets = ["barley-tu1117", "morexv3"]
-description = "Archaeological barley, merged pairs: a plant genome of 4.2 gigabases with chromosomes beyond 512 megabases"
-make = ["$PREPARE map merge morexv3 barley-tu1117/ERR12685498"]
+description = "Archaeological barley, the first 5 million pairs, merged and mapped with bwa mem: a plant genome of 4.2 gigabases with chromosomes beyond 512 megabases"
+make = [
+    "[ -e $SHARED/morexv3.fa.indexed ] || { mkdir -p $SHARED; gunzip -c $DATA/morexv3/morexv3.fna.gz > $SHARED/morexv3.fa; samtools faidx $SHARED/morexv3.fa; touch $SHARED/morexv3.fa.done; bwa index -b 200000000 $SHARED/morexv3.fa; touch $SHARED/morexv3.fa.indexed; }",
+    "fastq-dump -X 5000000 --split-3 $DATA/barley-tu1117/ERR12685498",
+    "AdapterRemoval --trimns --trimqualities --minlength 30 --collapse --minalignmentlength 10 --seed 7 --basename trimmed --file1 ERR12685498_1.fastq --file2 ERR12685498_2.fastq",
+    "cat trimmed.collapsed trimmed.collapsed.truncated > merged.fastq; rm trimmed.*",
+    "bwa mem -t 12 -R '@RG\\tID:reads\\tSM:reads\\tLB:reads' $SHARED/morexv3.fa merged.fastq | samtools view -u -F 4 -q 25 - | samtools sort -@ 4 -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+    "cp $SHARED/morexv3.fa reference.fa; cp $SHARED/morexv3.fa.fai reference.fa.fai; find . -name '*.fastq' -delete; rm sorted.bam",
+]
 
 [[input]]
 id = "wolf-bgiseq"
 datasets = ["tumat-wolf-bgiseq", "canfam31"]
-description = "Ancient wolf sequenced on BGISEQ-500"
-make = ["$PREPARE map trim canfam31 tumat-wolf-bgiseq/ERR1994764.fastq.gz"]
+description = "Ancient wolf sequenced on BGISEQ-500, mapped with bwa mem"
+make = [
+    "[ -e $SHARED/canfam31.fa.indexed ] || { mkdir -p $SHARED; gunzip -c $DATA/canfam31/canfam31.fna.gz > $SHARED/canfam31.fa; samtools faidx $SHARED/canfam31.fa; touch $SHARED/canfam31.fa.done; bwa index -b 200000000 $SHARED/canfam31.fa; touch $SHARED/canfam31.fa.indexed; }",
+    "bwa mem -t 12 -R '@RG\\tID:reads\\tSM:reads\\tLB:reads' $SHARED/canfam31.fa $DATA/tumat-wolf-bgiseq/ERR1994764.fastq.gz | samtools view -u -F 4 -q 25 - | samtools sort -@ 4 -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+    "cp $SHARED/canfam31.fa reference.fa; cp $SHARED/canfam31.fa.fai reference.fa.fai; find . -name '*.fastq' -delete; rm sorted.bam",
+]
 
 [[input]]
 id = "wolf-hiseq"
 datasets = ["tumat-wolf-bgiseq", "canfam31"]
-description = "The same wolf on Illumina HiSeq 2500"
-make = ["$PREPARE map trim canfam31 tumat-wolf-bgiseq/ERR1994755.fastq.gz"]
+description = "The same wolf on Illumina HiSeq 2500, mapped with bwa mem"
+make = [
+    "[ -e $SHARED/canfam31.fa.indexed ] || { mkdir -p $SHARED; gunzip -c $DATA/canfam31/canfam31.fna.gz > $SHARED/canfam31.fa; samtools faidx $SHARED/canfam31.fa; touch $SHARED/canfam31.fa.done; bwa index -b 200000000 $SHARED/canfam31.fa; touch $SHARED/canfam31.fa.indexed; }",
+    "bwa mem -t 12 -R '@RG\\tID:reads\\tSM:reads\\tLB:reads' $SHARED/canfam31.fa $DATA/tumat-wolf-bgiseq/ERR1994755.fastq.gz | samtools view -u -F 4 -q 25 - | samtools sort -@ 4 -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+    "cp $SHARED/canfam31.fa reference.fa; cp $SHARED/canfam31.fa.fai reference.fa.fai; find . -name '*.fastq' -delete; rm sorted.bam",
+]
 
 [[input]]
 id = "gretzinger-i20653"
