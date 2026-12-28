@@ -725,7 +725,7 @@ const SCALED: [&str; 4] = [
 const THREADS_ON: &str = "motala12-10m";
 const THREADED: [&str; 4] = ["t1-profile", "t1-legacy", "t1-metadmg", "t1-pmdshodh"];
 /// Of one sample, so that nothing but the size differs.
-const SIZES: [&str; 2] = ["motala12-1m", "motala12-10m"];
+const SIZES: [&str; 3] = ["motala12-100k", "motala12-1m", "motala12-10m"];
 
 /// Every chart with its file name. One without data is left out.
 #[allow(clippy::cast_precision_loss)]
@@ -821,7 +821,7 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
         .iter()
         .filter_map(|input| {
             let n = reads(input)?;
-            Some((n, format!("{:.0} million", n / 1e6)))
+            Some((n, format!("{:.1} million", n / 1e6)))
         })
         .collect();
     if series.len() > 1 && ticks.len() > 1 {
@@ -963,7 +963,7 @@ mod tests {
             },
             inputs: BTreeMap::from([
                 ("tu7".to_owned(), Described { reads: 21_321 }),
-                ("motala12".to_owned(), Described { reads: 94_818_734 }),
+                ("motala12-10m".to_owned(), Described { reads: 94_818_734 }),
             ]),
             measurements: vec![
                 measurement("t1-legacy", "tu7", 1, &[2.0, 1.0, 3.0]),
@@ -973,13 +973,13 @@ mod tests {
                 measurement("t1-bam2prof", "tu7", 1, &[7.0]),
                 measurement("t1-mapdamage", "tu7", 1, &[]),
                 collated,
-                measurement("t1-legacy", "motala12", 1, &[100.0]),
-                measurement("t1-damageprofiler", "motala12", 1, &[500.0]),
-                measurement("t1-legacy", "motala12", 4, &[25.0]),
+                measurement("t1-legacy", "motala12-10m", 1, &[100.0]),
+                measurement("t1-damageprofiler", "motala12-10m", 1, &[500.0]),
+                measurement("t1-legacy", "motala12-10m", 4, &[25.0]),
             ],
             comparisons: vec![
                 comparison("t1-damageprofiler", "tu7", 0.0),
-                comparison("t1-damageprofiler", "motala12", 0.0),
+                comparison("t1-damageprofiler", "motala12-10m", 0.0),
                 comparison("t1-damageprofiler-0.4.9", "tu7", 1.0),
                 comparison("t1-metadmg", "tu7", 0.0),
             ],
@@ -1019,14 +1019,14 @@ mod tests {
     #[test]
     fn threads_and_sizes() {
         let results = results();
-        let table = threads(&results, "motala12");
+        let table = threads(&results, "motala12-10m");
         assert_eq!(
             table.lines().last().unwrap(),
             "| `t1-legacy` | damageprofiler-rs | 1.7 min |  | 25.0 s |  |  | 4.0× |"
         );
         let table = sizes(
             &results,
-            &["tu7", "motala12"],
+            &["tu7", "motala12-10m"],
             &["t1-damageprofiler", "t1-mapdamage"],
         );
         assert!(table.contains("| 21,321 reads | 94,818,734 reads |"));
