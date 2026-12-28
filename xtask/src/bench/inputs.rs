@@ -321,4 +321,21 @@ mod tests {
         );
         assert_eq!(of("tu7", &same), of("tu7", &motala));
     }
+
+    /// What was found on an input that has been made anew since says nothing.
+    #[test]
+    fn a_result_belongs_to_its_recipe() {
+        let root = std::env::temp_dir().join(format!("xtask-verified-{}", std::process::id()));
+        let places = Places::new(&root);
+        fs::create_dir_all(folder(&places, "x")).unwrap();
+        assert!(verified(&places, "x", "1").unwrap().is_none());
+        fs::write(
+            folder(&places, "x").join("verified.json"),
+            r#"{"recipe":"1","same":true,"detail":"d"}"#,
+        )
+        .unwrap();
+        assert!(verified(&places, "x", "1").unwrap().unwrap().same);
+        assert!(verified(&places, "x", "2").unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

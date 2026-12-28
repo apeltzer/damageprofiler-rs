@@ -849,6 +849,21 @@ mod tests {
             (found.changed, found.only_theirs, found.only_ours),
             (0, 1, 0)
         );
+        let found = lined_up(&[a, b], &[a, "x\t0\t1\t5\tx", "y\t0\t1\t5\tx"]);
+        assert_eq!((found.only_theirs, found.only_ours), (1, 2));
+        assert!((found.result().0 - 1.0).abs() < 1e-12);
+        let found = lined_up(&[a, b, c, d], &[a]);
+        assert_eq!(
+            (found.changed, found.only_theirs, found.only_ours),
+            (0, 3, 0)
+        );
+        assert_eq!(found.theirs, 4);
+        // Crossed: the nearer one is taken.
+        let found = lined_up(&[a, c, d, b], &[b, a, c, d]);
+        assert_eq!(
+            (found.changed, found.only_theirs, found.only_ours),
+            (0, 1, 1)
+        );
         // The same name on the other strand is another read.
         let found = lined_up(&[a], &["a\t16\t1\t5\tx"]);
         assert_eq!(
@@ -891,6 +906,109 @@ mod tests {
         let (difference, detail) = largest_difference(&many, &other).unwrap();
         assert!((difference - 0.05).abs() < 1e-12);
         assert!(detail.contains("5' position 7 of all"), "{detail}");
+    }
+
+    /// Files of both sides, in folders of their own.
+    fn compared(check: Check, files: &[(&str, &str, &str)]) -> Result<(f64, String)> {
+        static NUMBER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("xtask-compare-{}-{number}", std::process::id()));
+        for (side, name, text) in files {
+            let path = root.join(side).join("out").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let found = Pair {
+            theirs: &root.join("theirs"),
+            ours: &root.join("ours"),
+            programs: &Programs {
+                variables: BTreeMap::new(),
+            },
+        }
+        .compare(check, "x");
+        fs::remove_dir_all(root).unwrap();
+        found
+    }
+
+    #[test]
+    fn files_that_differ_are_found() {
+        let names: Vec<String> = (0..10).map(|n| format!("chr1/{n}.txt")).collect();
+        let mut files: Vec<(&str, &str, &str)> = Vec::new();
+        for name in &names {
+            files.push(("theirs", name, "a"));
+            files.push(("ours", name, "a"));
+        }
+        files.push(("theirs", "plot.pdf", "a"));
+        assert_eq!(compared(Check::Damageprofiler, &files).unwrap().0, 0.0);
+        files[1].2 = "b";
+        let (number, detail) = compared(Check::Damageprofiler, &files).unwrap();
+        assert_eq!(number, 1.0);
+        assert_eq!(detail, "1 of 10 files differ: chr1/0.txt");
+        // One that is not there.
+        files.remove(3);
+        assert_eq!(compared(Check::Damageprofiler, &files).unwrap().0, 2.0);
+        assert!(compared(Check::Damageprofiler, &files[..4]).is_err());
+
+        let ours = "compat/pmdtools/deamination.txt";
+        let mut files = [
+            ("theirs", "deamination.txt", "z\t1\n\n"),
+            ("ours", ours, "# x\nz\t1\n"),
+        ];
+        assert_eq!(compared(Check::Pmdtools, &files).unwrap().0, 0.0);
+        files[1].2 = "z\t2\n";
+        assert_eq!(compared(Check::Pmdtools, &files).unwrap().0, 1.0);
+        files[0].2 = "";
+        assert!(compared(Check::Pmdtools, &files).is_err());
+    }
+
+    #[test]
+    fn scores_belong_to_the_same_reads() {
+        let ours = "read\tflag\tscore\na\t0\t1.0\nb\t0\tNA\nc\t0\t3.0\nd\t0\t2.0\n";
+        let with = |theirs: &str| {
+            compared(
+                Check::Scores,
+                &[
+                    ("ours", "scores.tsv", ours),
+                    ("theirs", "scores.txt", theirs),
+                ],
+            )
+        };
+        let all = "a\tPMD: 2\nb\tPMD: 0\nc\tPMD: 6\nd\tPMD: 4\n";
+        assert!(with(all).unwrap().0.abs() < 1e-12);
+        assert!(with(&all.replace("c\t", "e\t")).is_err());
+        assert!(with(&(all.to_owned() + "f\tPMD: 1\n")).is_err());
+        assert!(with(&all.replace("d\tPMD: 4\n", "")).is_err());
+    }
+
+    #[test]
+    fn a_comparison_is_kept_once() {
+        let root = std::env::temp_dir().join(format!("xtask-kept-{}", std::process::id()));
+        fs::create_dir_all(root.join("benchmarks/results")).unwrap();
+        let one = |command: &str, threads, difference| Comparison {
+            command: command.into(),
+            input: "i".into(),
+            threads,
+            difference,
+            allowed: 0.5,
+            detail: "x".into(),
+        };
+        assert!(one("a", 1, 0.5).passes() && !one("a", 1, 0.6).passes());
+        assert!(one("a", 1, 0.6).line().starts_with("DIFFERS"));
+        assert!(!one("a", 1, f64::NAN).passes());
+        for new in [
+            one("b", 1, 0.1),
+            one("a", 4, 0.2),
+            one("a", 1, 0.3),
+            one("b", 1, 0.4),
+        ] {
+            keep(&root, new).unwrap();
+        }
+        assert_eq!(
+            load(&root).unwrap(),
+            [one("a", 1, 0.3), one("a", 4, 0.2), one("b", 1, 0.4)]
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
