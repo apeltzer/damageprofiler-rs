@@ -292,6 +292,12 @@ description = "About 1 million reads of motala12, chosen at random"
 make = ["$PREPARE subsample motala12 1000000"]
 
 [[input]]
+id = "motala12-100k"
+from = "motala12"
+description = "About 100,000 reads of motala12, chosen at random"
+make = ["$PREPARE subsample motala12 100000"]
+
+[[input]]
 id = "motala12-10m-cram"
 from = "motala12-10m"
 description = "motala12-10m as CRAM 3.0, under the name reads.bam"

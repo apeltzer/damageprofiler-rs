@@ -483,7 +483,7 @@ As built with M7-01 ([decision record](docs/decisions/0039-benchmark-manifest.md
 
 As built with M7-02 ([decision record](docs/decisions/0040-benchmark-harness.md)): `cargo xtask bench run` times the commands. A first run warms the cache and decides the repeats: five under 10 minutes, three up to 30, none beyond, and a run is stopped after 90.
 
-As built with M7-03 ([decision record](docs/decisions/0041-benchmark-inputs.md)): `cargo xtask bench prepare` makes 20 inputs from public data with pinned tools; [benchmarks/inputs.md](benchmarks/inputs.md) lists them with their checksums. `--verify` compares DamageProfiler 1.1 with `legacy` on each. Loschbour, the largest file of the paper, is left out as too large (50.7 GB), and so is a replicated file: the stream of `cargo xtask scale` covers more than 2^31 records. Timed inputs have up to 10 million reads. MALT, strobealign, mapAD and circularmapper have no input.
+As built with M7-03 ([decision record](docs/decisions/0041-benchmark-inputs.md)): `cargo xtask bench prepare` makes 21 inputs from public data with pinned tools; [benchmarks/inputs.md](benchmarks/inputs.md) lists them with their checksums. `--verify` compares DamageProfiler 1.1 with `legacy` on each. Loschbour, the largest file of the paper, is left out as too large (50.7 GB), and so is a replicated file: the stream of `cargo xtask scale` covers more than 2^31 records. Timed inputs have up to 10 million reads. MALT, strobealign, mapAD and circularmapper have no input.
 
 ### Reporting
 
