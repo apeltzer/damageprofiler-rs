@@ -43,10 +43,10 @@ One line per set of reads and parameter:
 | `stratum` | `all`, or the name of the group |
 | `reads` | Its reads |
 | `parameter` | The name from the table above |
-| `estimate` | The most likely value; `NA` if the data say nothing of it, such as `lambda` without damage |
+| `estimate` | The most likely value; `NA` if the data say nothing of it, such as `lambda` without damage ([too little data](#too-little-data)) |
 | `lower`, `upper` | The 95% confidence interval; `inf` if `rho` or `theta` has no upper limit |
 
-Numbers have six significant digits. A group without reads has no lines, and a warning counts such groups.
+Numbers have six significant digits. A value less than 0.000001 from the end of what is possible is given as that end, and so is a `rho` below 0.00001 or above 100,000.
 
 ## `decay.tsv`
 
@@ -57,7 +57,7 @@ One line per set of reads, with a simpler curve that needs fewer reads: the freq
 | `stratum`, `reads` | As in `fit.tsv` |
 | `covered`, `damaged` | The reference bases that can show the damage of the library, `C` at the 5' end and `G` at the 3' end for a double-stranded one, and how many do |
 | `amplitude`, `amplitude_lower`, `amplitude_upper` | How much more frequent damage is at the first base than far from the end, with its 95% confidence interval |
-| `decay`, … | The share of that which is lost from one position to the next; `NA` where the amplitude is 0 |
+| `decay`, … | The share of that which is lost from one position to the next; `NA` if its interval is 0 to 1, as where the amplitude is 0 |
 | `background`, … | The frequency far from the ends |
 | `constant` | The frequency if it is the same at every position |
 | `statistic` | Twice the difference of the log-likelihoods of the curve and the constant |
@@ -65,6 +65,23 @@ One line per set of reads, with a simpler curve that needs fewer reads: the freq
 | `q_value` | The p-value adjusted for the number of groups after Benjamini and Hochberg; `NA` for all reads, which are no group |
 
 Groups below a q-value of 0.05 have at most about 5% false findings among them. With very many reads even a small bias at the ends is significant, so look at the amplitude first. And a bias of the first base that is not damage passes for it: if `decay` is near 1 and the library was not treated with UDG, check in `frequencies.tsv` that the other substitutions, such as `A>T`, are not as frequent at position 1. One modern genome of the test data is such a case. `fit.json` has the same under `decay`. See [decision 0030](decisions/0030-exponential-decay.md), also for how it compares with PyDamage.
+
+## Too little data
+
+`fit` has no least number of reads. Every set of reads has all its lines in `fit.tsv` and `decay.tsv` however few it has, and the intervals say what the numbers are worth. Too little data is no error: the exit code is 0, and messages count the sets concerned.
+
+| Case | What is written |
+| --- | --- |
+| The data exclude no value of a parameter: its 95% interval is all that is possible (0 to 1, or 0 to `inf`) | `NA` as the estimate, beside that interval. The same holds for the amplitude, decay and background in `decay.tsv` |
+| No base was counted at the fitted positions, such as in a file without reads | `NA` for every estimate and for the test, beside the full intervals. No lines in `posterior.tsv` and `correction.tsv`, and no files of mapDamage for `--emit`, since only the priors would speak |
+| No reference base that can show damage, such as in a few reads without `C` and `G` | `NA` for the test and its curve; the group does not count for the q-values of the others. `theta` can still be fitted |
+| `profile` had no `-r`, and the reads cover not all four bases | As without a base for the damage model, since HKY85 needs their shares; `decay.tsv` is not affected. `--jukes-cantor` fits all the same. That a reference file lacks a base is an error |
+| No `C>T` and `G>A` at some position | The nick frequencies are fixed, as with `--nicks fixed` |
+| A posterior distribution of a parameter that is `NA` in `fit.tsv` | It is written, but shows mostly the prior. For `delta_s` and `lambda` that is any value from 0 to 1 |
+
+**A large p-value is no proof that there is no damage.** With few reads look at `amplitude_upper`, the most damage that the data allow. The test is on the safe side for any number of reads: without decay, about 2% of p-values or fewer were below 0.05 in simulations with 1 to 400 reads per position.
+
+See [decision 0032](decisions/0032-too-little-data.md).
 
 ## The posterior distribution: `--mcmc`
 
@@ -105,11 +122,11 @@ With `--mcmc`, `fit` also draws from the posterior distribution of the parameter
 
 ## `fit.json`
 
-The same numbers, with `null` for `NA` and `inf`, the settings, and for each set of reads the log-likelihood and the nick frequencies that were used. The layout has `format_version` 0.1: it can still change before the first release.
+The same numbers, with `null` for `NA` and `inf` (an estimate of `null` is `inf` if its lower end is above 0, and otherwise `NA`), the settings, and for each set of reads the log-likelihood and the nick frequencies that were used. The layout has `format_version` 0.1: it can still change before the first release.
 
 ## Reading the numbers
 
-- **Look at the interval first.** With little damage, `delta_s` and `lambda` can have intervals from 0 to 1, and their estimates then mean nothing.
+- **Look at the interval first.** With little damage, those of `delta_s` and `lambda` can be nearly 0 to 1, and their estimates then mean little. If they are 0 to 1, there is no estimate.
 - **The intervals are for reads that follow the model.** They take the nick frequencies as known and the reads as alike. With millions of reads they are very narrow, and what the model leaves out is larger.
 - **For a sample far from its reference** and many reads, `theta` and `lambda` come out slightly too low, as they do in mapDamage: with 1% of the bases different, by 2% and 1% of their values. The intervals do not include that ([decision 0031](decisions/0031-validation-of-the-fits.md)).
 - **After UDG treatment** the estimates describe the damage that is left; the model knows no treatment.
@@ -117,4 +134,4 @@ The same numbers, with `null` for `NA` and `inf`, the settings, and for each set
 
 ## Exit codes
 
-0 on success, also when there was nothing to fit. 1 for an error on the command line, also more positions than the run counted. 2 for a file that is missing or no summary file of `profile`, or a reference without all four bases. 3 for a summary file of another format version.
+0 on success, also when there was [too little to fit](#too-little-data). 1 for an error on the command line, also more positions than the run counted. 2 for a file that is missing or no summary file of `profile`, or a reference without all four bases. 3 for a summary file of another format version.

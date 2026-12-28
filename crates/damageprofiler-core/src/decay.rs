@@ -36,6 +36,17 @@ pub struct Interval {
     pub upper: f64,
 }
 
+impl Interval {
+    /// All that is possible: what is known without data.
+    pub const ANY: (f64, f64) = (0.0, 1.0);
+
+    /// The value, unless the interval is all that is possible. Then the data
+    /// say nothing of it.
+    pub fn known(self) -> Option<f64> {
+        ((self.lower, self.upper) != Self::ANY).then_some(self.value)
+    }
+}
+
 /// The result of [`fit`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decay {
@@ -596,6 +607,15 @@ mod tests {
             assert_eq!(found.background.value, found.constant, "{counts:?}");
             assert_eq!((found.decay.lower, found.decay.upper), (0.0, 1.0));
         }
+        // Without a base at the end, damage there could be anything. One
+        // unchanged base excludes that it is certain.
+        let elsewhere = fit(&rows(&[(0, 0), (1, 0), (1, 0)])).unwrap();
+        assert_eq!(elsewhere.amplitude.known(), None);
+        assert_eq!(elsewhere.decay.known(), None);
+        assert_eq!(elsewhere.background.known(), Some(0.0));
+        let one = fit(&rows(&[(1, 0), (1, 0)])).unwrap();
+        assert_eq!(one.amplitude.known(), Some(0.0));
+        assert!((one.amplitude.upper - 0.853_5).abs() < 1e-4, "{one:?}");
         assert_eq!(fit(&[]), None);
         assert_eq!(fit(&rows(&[(0, 0), (0, 0)])), None);
     }
@@ -610,7 +630,15 @@ mod tests {
             state = state.wrapping_mul(0xda94_2042_e4dd_58b5);
             (state >> 75) as f64 / (1_u64 << 53) as f64
         };
-        for (n, p) in [(20, 0.02), (100, 0.02), (400, 0.3)] {
+        for (n, p) in [
+            (1, 0.1),
+            (2, 0.3),
+            (3, 0.02),
+            (5, 0.1),
+            (20, 0.02),
+            (100, 0.02),
+            (400, 0.3),
+        ] {
             let runs = 2_000;
             let mut below = [0; 2];
             for _ in 0..runs {
@@ -632,8 +660,8 @@ mod tests {
             }
             let shares = below.map(|count| f64::from(count) / f64::from(runs));
             assert!(shares[0] < 0.05 && shares[1] < 0.01, "{n} {p}: {shares:?}");
-            // But not useless either.
-            assert!(shares[0] > 0.005, "{n} {p}: {shares:?}");
+            // But not useless either, with more than a handful.
+            assert!(n < 20 || shares[0] > 0.005, "{n} {p}: {shares:?}");
         }
     }
 

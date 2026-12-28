@@ -575,7 +575,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M5-04 Correction-probability table from joint posterior draws; the posterior-predictive plot, which needs the same probabilities
 - [x] M5-05 Exponential-decay fit per stratum, likelihood-ratio test, q-values across strata
 - [x] M5-06 Validation: parameter recovery on gargammel simulations; agreement with mapDamage, ngsBriggs, PyDamage, metaDMG
-- [ ] M5-07 Defined behaviour and output when data are insufficient
+- [x] M5-07 Defined behaviour and output when data are insufficient
 
 ### M6: read-level operations
 
