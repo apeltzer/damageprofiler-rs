@@ -354,13 +354,14 @@ make = ["$PREPARE map single hs37d5 gretzinger-i20653/ERR10036263"]
 # ---------------------------------------------------------------------------
 # Tasks
 #
-# Each has the inputs it is timed on. `try` is the small one the commands are
+# Each has the inputs it is timed on. T4 to T7 have 10 million reads of Motala12
+# instead of all, because some originals need hours for all. `try` is the small one the commands are
 # checked on.
 # ---------------------------------------------------------------------------
 
 [tasks.T1]
 title = "Damage profile, tables only"
-inputs = ["tu7", "jk2134", "jorgen533", "motala12", "loschbour", "hg00096-chr20", "barley-tu1117"]
+inputs = ["tu7", "jk2134", "jorgen533", "motala12", "hg00096-chr20", "barley-tu1117"]
 try = "jk2067-chr20-21"
 
 [tasks.T2]
@@ -375,22 +376,22 @@ try = "jk2067-chr20-21"
 
 [tasks.T4]
 title = "Estimating the damage model"
-inputs = ["jorgen533", "motala12"]
+inputs = ["jorgen533", "motala12-10m"]
 try = "jk2067-chr20-21"
 
 [tasks.T5]
 title = "Rescaling base qualities"
-inputs = ["jorgen533", "motala12"]
+inputs = ["jorgen533", "motala12-10m"]
 try = "jk2067-chr20-21"
 
 [tasks.T6]
 title = "Scoring reads for damage and filtering by score"
-inputs = ["jorgen533", "motala12", "hg00096-chr20"]
+inputs = ["jorgen533", "motala12-10m", "hg00096-chr20"]
 try = "jk2067-chr20-21"
 
 [tasks.T7]
 title = "Trimming and masking the ends of reads"
-inputs = ["jorgen533", "motala12", "hg00096-chr20"]
+inputs = ["jorgen533", "motala12-10m", "hg00096-chr20"]
 try = "jk2067-chr20-21"
 
 # ---------------------------------------------------------------------------

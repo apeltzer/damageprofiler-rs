@@ -1,9 +1,10 @@
 //! `cargo xtask bench prepare`: makes the inputs of the benchmark, by the
 //! recipes of the manifest and `benchmarks/prepare.sh`, and describes them.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,20 @@ pub(super) struct Description {
     /// SHA-256 of the records as SAM, without header: a BAM file of another
     /// machine can differ in its header and compression.
     records_sha256: String,
+}
+
+/// What the report needs of an input, from the record.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct Described {
+    pub(super) reads: u64,
+}
+
+const DESCRIBED: &str = "benchmarks/inputs.json";
+
+pub(super) fn described(root: &Path) -> Result<BTreeMap<String, Described>> {
+    let text = fs::read_to_string(root.join(DESCRIBED))
+        .context("run `cargo xtask bench prepare --record` first")?;
+    Ok(serde_json::from_str(&text)?)
 }
 
 fn find<'a>(manifest: &'a Manifest, id: &str) -> Result<&'a Input> {
@@ -229,7 +244,15 @@ pub fn prepare(ids: &[String], write_record: bool, with_verify: bool) -> Result<
     }
     if write_record {
         fs::write(root.join("benchmarks/inputs.md"), record(&found))?;
-        println!("wrote benchmarks/inputs.md");
+        let described: BTreeMap<&str, Described> = found
+            .iter()
+            .map(|(input, d, _)| (input.id.as_str(), Described { reads: d.reads }))
+            .collect();
+        fs::write(
+            root.join(DESCRIBED),
+            serde_json::to_string_pretty(&described)? + "\n",
+        )?;
+        println!("wrote benchmarks/inputs.md and {DESCRIBED}");
     }
     ensure!(
         differ == 0,
