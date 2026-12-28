@@ -5,16 +5,19 @@
 #   cargo xtask bench setup    install and build every tool, and check its version
 #   cargo xtask bench list     show the commands
 #   cargo xtask bench try      run every command once on a small input
-#
-# Nothing here is a result. Timing is M7-02 and M7-04.
+#   cargo xtask bench run      time commands, into benchmarks/results
 
 [settings]
-# hyperfine: one run to warm the page cache, then these.
-warmup = 1
+# Every command first runs once by itself, which also warms the page cache. How
+# long that takes decides how often hyperfine runs it afterwards.
 runs = 5
-# For a command that takes longer than `long_minutes`.
-long_minutes = 30
+# From `long_minutes` on.
+long_minutes = 10
 long_runs = 3
+# From `single_minutes` on, the first run is the only one.
+single_minutes = 30
+# A run is stopped after this long, and reported as such.
+limit_minutes = 90
 # The headline comparison is single-threaded.
 threads = 1
 # The series on threads (M7-05), for the tools whose commands take {threads}.

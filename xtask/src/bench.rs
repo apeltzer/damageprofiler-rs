@@ -3,7 +3,7 @@
 //!
 //! `check` validates it against the pinned versions, `setup` installs the
 //! original tools as native programs, and `try` runs every command once on a
-//! small input. Nothing is timed here.
+//! small input. `measure` times them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -16,6 +16,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::{data, differential, golden};
+
+mod measure;
+
+pub use measure::{Options, run};
 
 /// Our own entry under `[tools]`: the release build of this repository.
 const OURS: &str = "damageprofiler-rs";
@@ -40,10 +44,11 @@ struct Manifest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
-    warmup: u32,
     runs: u32,
     long_minutes: u32,
     long_runs: u32,
+    single_minutes: u32,
+    limit_minutes: u32,
     threads: u32,
     thread_series: Vec<u32>,
 }
@@ -227,12 +232,14 @@ fn is_plain(path: &str) -> bool {
 fn validate(manifest: &Manifest, known: &Known) -> Result<()> {
     let settings = &manifest.settings;
     ensure!(
-        settings.runs >= settings.long_runs && settings.long_runs > 0 && settings.long_minutes > 0,
-        "settings: a long command has at least one run, and at most `runs`"
+        settings.runs >= settings.long_runs && settings.long_runs > 1,
+        "settings: a long command runs more than once, and at most `runs` times"
     );
     ensure!(
-        settings.warmup > 0,
-        "settings: at least one run warms the page cache"
+        0 < settings.long_minutes
+            && settings.long_minutes < settings.single_minutes
+            && settings.single_minutes < settings.limit_minutes,
+        "settings: `long_minutes`, `single_minutes` and `limit_minutes` have to grow"
     );
     ensure!(
         settings.threads == 1,
@@ -932,13 +939,7 @@ fn try_one(
     folder: &Path,
     threads: u32,
 ) -> Result<Option<String>> {
-    if folder.exists() {
-        fs::remove_dir_all(folder)?;
-    }
-    fs::create_dir_all(folder.join("out"))?;
-    for name in ["reads.bam", "reference.fa", "reference.fa.fai"] {
-        differential::link(&input.join(name), &folder.join(name))?;
-    }
+    make_folder(input, folder)?;
     for (number, line) in command.lines().enumerate() {
         let line = with_threads(line, threads);
         let output = programs.shell(&command.tool, &line, folder).output()?;
@@ -954,13 +955,30 @@ fn try_one(
             )));
         }
     }
+    Ok(missing_outputs(command, folder))
+}
+
+/// A new folder for a command, with the input and an empty `out`.
+fn make_folder(input: &Path, folder: &Path) -> Result<()> {
+    if folder.exists() {
+        fs::remove_dir_all(folder)?;
+    }
+    fs::create_dir_all(folder.join("out"))?;
+    for name in ["reads.bam", "reference.fa", "reference.fa.fai"] {
+        differential::link(&input.join(name), &folder.join(name))?;
+    }
+    Ok(())
+}
+
+/// What is wrong with the outputs of a command, if anything.
+fn missing_outputs(command: &Step, folder: &Path) -> Option<String> {
     let missing: Vec<&str> = command
         .outputs
         .iter()
         .filter(|o| !is_written(&folder.join("out").join(o)))
         .map(String::as_str)
         .collect();
-    Ok((!missing.is_empty()).then(|| format!("did not write {}", missing.join(", "))))
+    (!missing.is_empty()).then(|| format!("did not write {}", missing.join(", ")))
 }
 
 pub fn try_all(filter: Option<&str>, input: Option<&str>, write_record: bool) -> Result<()> {

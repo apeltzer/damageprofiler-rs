@@ -481,6 +481,8 @@ Tools do different things, so they are compared per task, each against the tools
 
 As built with M7-01 ([decision record](docs/decisions/0039-benchmark-manifest.md)): `benchmarks/manifest.toml` names tools, inputs and commands, and `cargo xtask bench` checks it, installs the tools and tries every command. All originals run natively, so no container is timed. The JVM uses more than one core beside the one thread of DamageProfiler, so processor time is reported next to wall time.
 
+As built with M7-02 ([decision record](docs/decisions/0040-benchmark-harness.md)): `cargo xtask bench run` times the commands. A first run warms the cache and decides the repeats: five under 10 minutes, three up to 30, none beyond, and a run is stopped after 90.
+
 ### Reporting
 
 `docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. All numbers come from one machine, an Apple M3 Max with 16 cores and 64 GB running macOS (OP-14). The report says so at the top, and says that no Linux timing exists.
@@ -592,7 +594,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 ### M7: benchmark
 
 - [x] M7-01 Benchmark manifest: datasets, tool versions, locked native environments for the original tools, commands per task
-- [ ] M7-02 Harness: hyperfine, hardware capture, machine-readable results
+- [x] M7-02 Harness: hyperfine, hardware capture, machine-readable results
 - [ ] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset; a differential run against DamageProfiler 1.1 for each prepared file (the rows of the matrix that M1-11 could not cover)
 - [ ] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
 - [ ] M7-05 Thread and size scaling
