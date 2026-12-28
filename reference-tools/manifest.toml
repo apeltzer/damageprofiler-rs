@@ -103,6 +103,19 @@ platform = "linux/amd64"
 command = ["pmdshodh"]
 ignore = []
 
+# Fits an exponential decay to the damage of each reference and tests it; the
+# decay of `fit` is held against it (M5-05).
+[tools.pydamage]
+version = "1.0"
+image = "quay.io/biocontainers/pydamage"
+tag = "1.0--pyhdfd78af_0"
+digest = "sha256:eaa2f0e7cb7548a55137541c611248571dbf26bcc3369915919c02157f450fe5"
+platform = "linux/amd64"
+command = ["pydamage"]
+ignore = []
+# numba keeps what it compiled there.
+environment = { HOME = "/tmp" }
+
 # Downstream of DamageProfiler: `cargo xtask differential` runs it on the output of
 # the Java tool and of this tool and compares what it parsed.
 [tools.multiqc]

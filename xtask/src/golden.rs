@@ -42,6 +42,10 @@ pub(crate) struct Tool {
     /// that contain timestamps or are outside the equivalence rules.
     #[serde(default)]
     pub(crate) ignore: Vec<String>,
+    /// Variables of the environment the tool needs, such as a `HOME` that can
+    /// be written to.
+    #[serde(default)]
+    pub(crate) environment: BTreeMap<String, String>,
 }
 
 /// `case.toml`.
@@ -72,6 +76,10 @@ struct Case {
     /// to the stored number and at least to 1. For numbers whose last digits
     /// depend on the processor; without it the bytes have to be the same.
     tolerance: Option<f64>,
+    /// The tool writes the lines after the first in an order that changes from
+    /// run to run. They are sorted before they are stored or compared.
+    #[serde(default)]
+    unordered: bool,
 }
 
 /// An input file and the path it gets in the working directory.
@@ -131,8 +139,11 @@ pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
             .get(&case.tool)
             .with_context(|| format!("{name}: tool `{}` is not in the manifest", case.tool))?;
 
-        let result = run_case(&root, &dir, &name, &case, tool)
+        let mut result = run_case(&root, &dir, &name, &case, tool)
             .with_context(|| format!("running case {name}"))?;
+        if case.unordered {
+            sort_lines(&mut result.outputs);
+        }
 
         if check {
             let stored = read_tree(&dir.join("expected"))?;
@@ -186,6 +197,9 @@ pub(crate) fn docker(tool: &Tool) -> Command {
         .args(["--platform", &tool.platform]);
     if let Some(user) = host_user() {
         docker.args(["--user", &user]);
+    }
+    for (name, value) in &tool.environment {
+        docker.args(["--env", &format!("{name}={value}")]);
     }
     docker
 }
@@ -251,6 +265,17 @@ fn same_line(stored: &[u8], now: &[u8], tolerance: Option<f64>) -> bool {
                     _ => false,
                 }
         })
+}
+
+/// Sorts the lines of every file after its first line.
+fn sort_lines(outputs: &mut Outputs) {
+    for content in outputs.values_mut() {
+        let mut lines: Vec<&[u8]> = content.split_inclusive(|byte| *byte == b'\n').collect();
+        if let Some(rows) = lines.get_mut(1..) {
+            rows.sort_unstable();
+        }
+        *content = lines.concat();
+    }
 }
 
 /// How the files a tool wrote now differ from the stored ones, one line per file.
@@ -558,6 +583,17 @@ mod tests {
             differences(&stored, &shorter, None),
             ["a.txt: line 3 was `z` and is (the file ends)"]
         );
+    }
+
+    #[test]
+    fn sorting_keeps_the_header_first() {
+        let mut outputs = Outputs::from([
+            ("a.csv".to_string(), b"name,x\nb,1\na,2\n".to_vec()),
+            ("empty".to_string(), Vec::new()),
+        ]);
+        sort_lines(&mut outputs);
+        assert_eq!(outputs["a.csv"], b"name,x\na,2\nb,1\n");
+        assert!(outputs["empty"].is_empty());
     }
 
     #[test]

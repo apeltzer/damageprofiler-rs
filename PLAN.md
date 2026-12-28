@@ -573,7 +573,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M5-02 Deterministic maximum-likelihood fit with intervals
 - [x] M5-03 Seeded MCMC with mapDamage-style output files and options
 - [x] M5-04 Correction-probability table from joint posterior draws; the posterior-predictive plot, which needs the same probabilities
-- [ ] M5-05 Exponential-decay fit per stratum, likelihood-ratio test, q-values across strata
+- [x] M5-05 Exponential-decay fit per stratum, likelihood-ratio test, q-values across strata
 - [ ] M5-06 Validation: parameter recovery on gargammel simulations; agreement with mapDamage, ngsBriggs, PyDamage, metaDMG
 - [ ] M5-07 Defined behaviour and output when data are insufficient
 

@@ -1,0 +1,32 @@
+{
+  "description": "PyDamage 1.0 analyze on 14 contigs with known damage (tests/fixtures/make_decay.py), over the first 12 positions.",
+  "tool": "pydamage",
+  "tool_version": "1.0",
+  "image": "quay.io/biocontainers/pydamage@sha256:eaa2f0e7cb7548a55137541c611248571dbf26bcc3369915919c02157f450fe5 (1.0--pyhdfd78af_0)",
+  "platform": "linux/amd64",
+  "runtime": null,
+  "command": [
+    "pydamage",
+    "--outdir",
+    "out",
+    "analyze",
+    "-w",
+    "12",
+    "-p",
+    "1",
+    "-f",
+    "decay.bam"
+  ],
+  "inputs_sha256": {
+    "decay.bam": "8035b1b08eacb0b08999afa2290131631f21374a176f6856637c10fd1d0e129e",
+    "decay.bam.bai": "e46258ab2180c42f557c00aa6f35addb0d9a40822ee3c8275a2ba176d75db259"
+  },
+  "exit_code": 0,
+  "files_written": [
+    "pydamage_results.csv"
+  ],
+  "files_stored": [
+    "pydamage_results.csv"
+  ],
+  "generated_utc": "2026-12-28T09:00:23Z"
+}

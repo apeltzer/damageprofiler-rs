@@ -1,0 +1,6 @@
+tool = "pydamage"
+description = "PyDamage 1.0 analyze on 14 contigs with known damage (tests/fixtures/make_decay.py), over the first 12 positions."
+inputs = ["../../../fixtures/decay/decay.bam", "../../../fixtures/decay/decay.bam.bai"]
+args = ["--outdir", "out", "analyze", "-w", "12", "-p", "1", "-f", "decay.bam"]
+output_dir = "out"
+unordered = true

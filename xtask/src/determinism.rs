@@ -375,6 +375,10 @@ fn fit_runs(root: &Path, binary: &Path) -> Result<Vec<Run>> {
         ),
         ("modern", &["-i", "tests/fixtures/kinds/modern.bam"]),
         ("two_refs", &["-i", "tests/fixtures/two_refs.sam"]),
+        (
+            "decay",
+            &["-i", "tests/fixtures/decay/decay.bam", "--by", "reference"],
+        ),
     ] {
         let folder = format!("target/determinism/fit/{name}");
         let status = Command::new(binary)
