@@ -19,8 +19,8 @@ These are named here so the credit exists before the code does. Each entry gets 
 
 | Tool | Planned use |
 | --- | --- |
-| [metaDMG](https://github.com/metaDMG-dev/metaDMG-cpp) | Beta-binomial damage fit |
-| [ngsBriggs](https://github.com/RAHenriksen/ngsBriggs) | Maximum-likelihood estimation of the Briggs parameters |
+| [metaDMG](https://github.com/metaDMG-dev/metaDMG-cpp) | Beta-binomial damage fit. Version 0.5.4 was run for comparison (M5-06) |
+| [ngsBriggs](https://github.com/RAHenriksen/ngsBriggs) | Maximum-likelihood estimation of the Briggs parameters. Commit `a1239ff` was run for comparison (M5-06) |
 | [bamUtil trimBam](https://github.com/statgen/bamUtil) | End trimming behaviour |
 | [pmd-mask](https://github.com/MaelLefeuvre/pmd-mask) | Frequency-threshold masking |
 

@@ -111,6 +111,7 @@ The same numbers, with `null` for `NA` and `inf`, the settings, and for each set
 
 - **Look at the interval first.** With little damage, `delta_s` and `lambda` can have intervals from 0 to 1, and their estimates then mean nothing.
 - **The intervals are for reads that follow the model.** They take the nick frequencies as known and the reads as alike. With millions of reads they are very narrow, and what the model leaves out is larger.
+- **For a sample far from its reference** and many reads, `theta` and `lambda` come out slightly too low, as they do in mapDamage: with 1% of the bases different, by 2% and 1% of their values. The intervals do not include that ([decision 0031](decisions/0031-validation-of-the-fits.md)).
 - **After UDG treatment** the estimates describe the damage that is left; the model knows no treatment.
 - **Other numbers than mapDamage's are expected with HKY85.** mapDamage uses the transpose of the matrix of substitutions. On real data that moves `theta` and `rho` by 5 to 27%, and on a sample after full UDG treatment `delta_s` by 49% and `lambda` by 29% ([decision 0027](decisions/0027-maximum-likelihood.md#the-effect-of-mapdamages-transposed-matrix)). With `--jukes-cantor` the matrices are the same. mapDamage also counts deleted bases as unchanged ([D-38 to D-40](deviations.md#the-damage-model)).
 

@@ -116,6 +116,17 @@ ignore = []
 # numba keeps what it compiled there.
 environment = { HOME = "/tmp" }
 
+# Fits the same decay with a beta-binomial likelihood. `tests/validation/fits`
+# runs it on simulated reads (M5-06). It has no golden case.
+[tools.metadmg]
+version = "0.5.4"
+image = "quay.io/biocontainers/metadmg"
+tag = "0.5.4--h68bad1c_0"
+digest = "sha256:8fa33582cbd9dc1c4b43cc748a2b785db9277ec29a3a0b4bfb698348fdc3f146"
+platform = "linux/amd64"
+command = ["metaDMG-cpp"]
+ignore = []
+
 # Downstream of DamageProfiler: `cargo xtask differential` runs it on the output of
 # the Java tool and of this tool and compares what it parsed.
 [tools.multiqc]
