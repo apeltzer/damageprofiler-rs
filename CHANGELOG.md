@@ -63,6 +63,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `trim` masks the ends of reads, or soft-clips them with `--soft-clip`, by lengths, by the UDG treatment, or as far as `profile` saw damage above a frequency. `--only-damage` masks only bases that damage can have changed. The `MD` and `NM` tags stay right, and reads of pairs are trimmed at the ends of their fragment. `--compat bamutil-1.0.15` gives the reads of bamUtil's `trimBam` ([docs/trim-output.md](docs/trim-output.md), [decision 0036](docs/decisions/0036-trim.md)).
 - `profile --score-output` and `--score-table` write the PMD scores of all reads in the same pass, the same files as those of `score` ([docs/profile-output.md](docs/profile-output.md#scores-in-the-same-pass), [decision 0037](docs/decisions/0037-one-pass.md)).
 - `cargo xtask differential` also compares reads and their scores on real data: `score` with PMDtools 0.60 and pmdshodh 0.4.2, and `trim` with bamUtil 1.0.15. `tests/validation/pmd-mask` compares `trim --only-damage` with pmd-mask 0.3.2. New deviations are D-64 to D-67 ([decision 0038](docs/decisions/0038-differential-reads.md)).
+- Benchmark manifest `benchmarks/manifest.toml`: 46 commands of 12 tools for the seven tasks of the plan, each command of an original tool with its counterpart here. `cargo xtask bench setup` installs the originals as native programs for macOS on Apple silicon, from a lock file and pinned sources, and `cargo xtask bench try` runs every command once. Nothing is timed yet.
 
 ### Fixed
 

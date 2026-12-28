@@ -793,7 +793,7 @@ fn run_logged(mut command: Command, logs: &Path, label: &str) -> Result<Option<i
     Ok(output.status.code())
 }
 
-fn sha256(path: &Path) -> Result<String> {
+pub(crate) fn sha256(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 20];

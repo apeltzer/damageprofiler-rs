@@ -1,0 +1,75 @@
+# The original tools as native programs for macOS on Apple silicon, for the
+# benchmark. `pixi.lock` next to this file fixes every package with its checksum.
+# `cargo xtask bench setup` installs them into data/cache/benchmarks.
+#
+# The versions are those of reference-tools/manifest.toml, whose containers hold
+# the same programs for amd64 Linux; `cargo xtask bench check` compares them. To
+# change something here, run `pixi lock` in this folder with the pixi that
+# benchmarks/manifest.toml names.
+
+[workspace]
+name = "damageprofiler-rs-benchmarks"
+channels = ["conda-forge", "bioconda"]
+platforms = ["osx-arm64"]
+channel-priority = "strict"
+
+[feature.damageprofiler.dependencies]
+damageprofiler = "==1.1"
+openjdk = "11.*"
+
+[feature.damageprofiler-049.dependencies]
+damageprofiler = "==0.4.9"
+openjdk = "8.*"
+
+# R 4.4 and Python 3.12, as in the container. The package does not ask for gam:
+# without it mapDamage leaves its statistics out and still ends without an error.
+[feature.mapdamage.dependencies]
+mapdamage2 = "==2.2.3"
+python = "3.12.*"
+r-base = "4.4.*"
+r-gam = "*"
+
+[feature.pmdtools.dependencies]
+pmdtools = "==0.60"
+python = "3.9.*"
+samtools = "==1.25"
+
+[feature.pmdshodh.dependencies]
+pmdshodh = "==0.4.2"
+
+[feature.metadmg.dependencies]
+metadmg = "==0.5.4"
+samtools = "==1.25"
+
+[feature.pydamage.dependencies]
+pydamage = "==1.0"
+samtools = "==1.25"
+
+[feature.bamutil.dependencies]
+bamutil = "==1.0.15"
+
+# Compiler and libraries for the tools that have no package for this platform:
+# bam2prof, ngsBriggs and pmd-mask. They run in this environment too.
+[feature.built.dependencies]
+bzip2 = "*"
+c-compiler = "*"
+clangxx = "19.*"
+cxx-compiler = "*"
+gsl = "2.7.*"
+htslib = "==1.25"
+libcurl = "*"
+make = "*"
+samtools = "==1.25"
+xz = "*"
+zlib = "*"
+
+[environments]
+damageprofiler = { features = ["damageprofiler"], no-default-feature = true }
+damageprofiler-049 = { features = ["damageprofiler-049"], no-default-feature = true }
+mapdamage = { features = ["mapdamage"], no-default-feature = true }
+pmdtools = { features = ["pmdtools"], no-default-feature = true }
+pmdshodh = { features = ["pmdshodh"], no-default-feature = true }
+metadmg = { features = ["metadmg"], no-default-feature = true }
+pydamage = { features = ["pydamage"], no-default-feature = true }
+bamutil = { features = ["bamutil"], no-default-feature = true }
+built = { features = ["built"], no-default-feature = true }
