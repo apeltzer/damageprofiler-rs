@@ -769,7 +769,11 @@ fn invoked_as_damageprofiler() {
     }
     fs::create_dir_all(&work).expect("working directory");
     let program = work.join(format!("damageprofiler{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(assert_cmd::cargo::cargo_bin("damageprofiler-rs"), &program).expect("binary copied");
+    // A link and not a copy: Linux does not start a file that is open for
+    // writing, and a program that another test starts meanwhile can hold a copy
+    // open a moment longer than it takes to write.
+    fs::hard_link(assert_cmd::cargo::cargo_bin("damageprofiler-rs"), &program)
+        .expect("binary linked");
     fs::copy(
         repository().join("tests/fixtures/basic.sam"),
         work.join("basic.sam"),
@@ -780,7 +784,7 @@ fn invoked_as_damageprofiler() {
         .args(["-i", "basic.sam", "-o", "out"])
         .current_dir(&work)
         .output()
-        .expect("the copy runs");
+        .expect("the program runs");
     assert!(
         output.status.success(),
         "{}",
