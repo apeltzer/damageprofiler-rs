@@ -1,6 +1,7 @@
 //! `fit`: the parameters of the damage model from the summary file of
 //! `profile`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -657,4 +658,209 @@ fn one_end_can_be_fitted_alone() {
         ],
     );
     assert_eq!(output.status.code(), Some(1));
+}
+
+/// The rows of `decay.tsv` by group, each by column; NaN for `NA`.
+fn decays(directory: &Path) -> BTreeMap<String, BTreeMap<String, f64>> {
+    let text = fs::read_to_string(directory.join("fit/decay.tsv")).expect("decay.tsv");
+    let mut lines = text.lines().map(|line| line.split('\t'));
+    let header: Vec<&str> = lines.next().expect("a header").skip(1).collect();
+    lines
+        .map(|mut fields| {
+            let name = fields.next().expect("a name").to_owned();
+            let numbers = fields.map(|field| match field {
+                "NA" => f64::NAN,
+                field => field.parse().expect("a number"),
+            });
+            let columns = header.iter().map(|&column| column.to_owned());
+            (name, columns.zip(numbers).collect())
+        })
+        .collect()
+}
+
+/// PyDamage 1.0 fits the same curve to the 5' end, by least squares and not by
+/// maximum likelihood, and tests it with the likelihoods of its fits
+/// (`tests/golden/pydamage`). Its numbers have three decimals.
+#[test]
+fn the_decay_is_that_of_pydamage() {
+    let directory = work("decay-against-pydamage");
+    let reads = fixture("decay/decay.bam");
+    profile(
+        &directory,
+        &["-i", &reads, "--by", "reference", "--window", "30"],
+    );
+    for positions in ["12", "30"] {
+        fit(&directory, &["--ends", "5p", "--positions", positions]);
+        let ours = decays(&directory);
+        let path = format!("../golden/pydamage/decay-w{positions}/expected/pydamage_results.csv");
+        let theirs = fs::read_to_string(fixture(&path)).expect("the table of PyDamage");
+        let mut lines = theirs.lines().map(|line| line.split(','));
+        let header: Vec<&str> = lines.next().expect("a header").collect();
+        let mut seen = 0;
+        for fields in lines {
+            let fields: BTreeMap<&str, &str> = header.iter().copied().zip(fields).collect();
+            let theirs = |column: &str| -> f64 { fields[column].parse().expect("a number") };
+            let name = fields["reference"];
+            let ours = &ours[name];
+            let what = format!("{name}, {positions} positions: {ours:?} {fields:?}");
+            assert_eq!(ours["reads"], theirs("nb_reads_aligned"), "{what}");
+            // A higher likelihood of the curve gives a lower p-value, but for
+            // the constant, which is fitted by least squares there too.
+            let p = theirs("pvalue") - ours["p_value"];
+            assert!((-0.002..0.02).contains(&p), "{what}");
+            assert!((ours["q_value"] - theirs("qvalue")).abs() < 0.04, "{what}");
+            assert_eq!(ours["q_value"] < 0.05, theirs("qvalue") < 0.05, "{what}");
+            assert!(
+                (ours["constant"] - theirs("null_model_p0")).abs() < 0.01,
+                "{what}"
+            );
+            // Least squares give the positions other weights, so its estimates
+            // have errors of their own, which it reports as `stdev`.
+            if ours["amplitude_lower"] > 0.0 {
+                let within = |name: &str, value: f64, error: f64| {
+                    let lower = ours[&format!("{name}_lower")] - 2.0 * error;
+                    let upper = ours[&format!("{name}_upper")] + 2.0 * error;
+                    assert!(lower <= value && value <= upper, "{name} {what}");
+                };
+                let [near, far, decay] = ["pmax", "pmin", "p"].map(|name| {
+                    let column = format!("damage_model_{name}");
+                    (theirs(&column), theirs(&format!("{column}_stdev")))
+                });
+                within("amplitude", near.0 - far.0, near.1);
+                within("decay", decay.0, decay.1);
+                within("background", far.0, far.1);
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 13);
+        assert_eq!(ours.len(), 14, "and all reads");
+    }
+}
+
+/// `tests/fixtures/make_decay.py` has the numbers the reads were drawn with.
+#[test]
+fn the_decay_is_that_of_the_simulation() {
+    let directory = work("decay-of-the-simulation");
+    let reads = fixture("decay/decay.bam");
+    profile(&directory, &["-i", &reads, "--by", "reference"]);
+    fit(&directory, &["--threads", "3"]);
+    let ours = decays(&directory);
+    for (name, amplitude, decay, background) in [
+        ("strong_400", 0.4, 0.3, 0.01),
+        ("medium_300", 0.2, 0.3, 0.01),
+        ("weak_300", 0.08, 0.4, 0.01),
+        ("slow_200", 0.3, 0.1, 0.0),
+        ("steep_200", 0.3, 0.9, 0.01),
+        ("strong_40", 0.4, 0.3, 0.01),
+    ] {
+        let row = &ours[name];
+        assert!(row["q_value"] < 0.001, "{name} {row:?}");
+        for (what, value) in [
+            ("amplitude", amplitude),
+            ("decay", decay),
+            ("background", background),
+        ] {
+            let (lower, upper) = (format!("{what}_lower"), format!("{what}_upper"));
+            assert!(
+                row[&lower] <= value && value <= row[&upper],
+                "{name} {what} {row:?}"
+            );
+        }
+    }
+    for name in [
+        "none_400",
+        "none_200",
+        "none_40",
+        "none_10",
+        "clean_100",
+        "rising",
+    ] {
+        assert!(ours[name]["p_value"] > 0.05, "{name}");
+        assert_eq!(ours[name]["amplitude_lower"], 0.0, "{name}");
+        // Without an amplitude there is nothing that could decay.
+        let none = ours[name]["amplitude"] == 0.0;
+        assert_eq!(ours[name]["decay"].is_nan(), none, "{name}");
+    }
+    // All reads are tested, but not among the groups.
+    assert!(ours["all"]["p_value"] < 1e-50 && ours["all"]["q_value"].is_nan());
+    let smallest = ours["strong_400"].clone();
+    assert!((smallest["q_value"] / smallest["p_value"] - 13.0).abs() < 1e-3);
+
+    // The same in fit.json, with null for NA.
+    let document = json(&directory);
+    for stratum in document["strata"].as_array().expect("a list") {
+        let name = stratum["name"].as_str().expect("a name");
+        let (row, decay) = (&ours[name], &stratum["decay"]);
+        let same = |value: &Value, expected: f64| match value.as_f64() {
+            Some(value) => assert!((value - expected).abs() <= 1e-9 * expected, "{name}"),
+            None => assert!(value.is_null() && expected.is_nan(), "{name}"),
+        };
+        for column in [
+            "covered",
+            "damaged",
+            "constant",
+            "statistic",
+            "p_value",
+            "q_value",
+        ] {
+            same(&decay[column], row[column]);
+        }
+        for column in ["amplitude", "decay", "background"] {
+            same(&decay[column]["estimate"], row[column]);
+            same(&decay[column]["lower"], row[&format!("{column}_lower")]);
+            same(&decay[column]["upper"], row[&format!("{column}_upper")]);
+        }
+    }
+}
+
+/// The substitutions of the decay are the damage of the kind of library.
+#[test]
+fn the_decay_follows_the_library_and_the_ends() {
+    let directory = work("decay-of-a-library");
+    let reads = fixture("library.sam");
+    for library in [
+        ["ds", "none"],
+        ["ss", "none"],
+        ["ds", "half"],
+        ["ds", "full"],
+    ] {
+        profile(
+            &directory,
+            &[
+                "-i",
+                &reads,
+                "--library",
+                library[0],
+                "--treatment",
+                library[1],
+            ],
+        );
+        let text = fs::read_to_string(directory.join("run/damageprofiler-rs.json")).expect("a run");
+        let run: Value = serde_json::from_str(&text).expect("JSON");
+        let first = |end: &str| {
+            let value = &run["strata"][0]["deamination"][end]["frequencies"][0];
+            value
+                .as_f64()
+                .unwrap_or_else(|| panic!("a frequency: {}", run["strata"][0]["deamination"]))
+        };
+        for end in ["5p", "3p"] {
+            fit(
+                &directory,
+                &[
+                    "--ends",
+                    end,
+                    "--positions",
+                    "1",
+                    "--nicks",
+                    if library[0] == "ss" {
+                        "smoothed"
+                    } else {
+                        "raw"
+                    },
+                ],
+            );
+            let constant = decays(&directory)["all"]["constant"];
+            assert!((constant - first(end)).abs() < 1e-5, "{library:?} {end}");
+        }
+    }
 }

@@ -21,7 +21,8 @@ use damageprofiler_core::briggs::{
     Composition, Data, Estimate, Fit, FitOptions, Model, NickModel, Smoother, fit, pairs_from,
 };
 use damageprofiler_core::counts::{Counts, End};
-use damageprofiler_core::library::{Strandedness, Treatment};
+use damageprofiler_core::decay::{self, Decay, q_values};
+use damageprofiler_core::library::{Library, Strandedness, Treatment};
 use damageprofiler_core::mapdamage;
 use damageprofiler_core::plot::{self, chain::Trace};
 use serde_json::{Value, json};
@@ -58,6 +59,14 @@ enum Ends {
 }
 
 impl Ends {
+    const fn list(self) -> &'static [End] {
+        match self {
+            Self::Both => &[End::Five, End::Three],
+            Self::Five => &[End::Five],
+            Self::Three => &[End::Three],
+        }
+    }
+
     const fn name(self) -> &'static str {
         match self {
             Self::Both => "both",
@@ -86,7 +95,7 @@ pub struct Options {
     #[arg(short, long, value_name = "FILE")]
     input: PathBuf,
 
-    /// Directory for fit.tsv and fit.json; it is created if it does not exist
+    /// Directory for fit.tsv, decay.tsv and fit.json; it is created if it does not exist
     #[arg(short, long, value_name = "DIR")]
     outdir: PathBuf,
 
@@ -193,15 +202,37 @@ fn json_number(value: f64) -> Value {
         .map_or(Value::Null, Value::from)
 }
 
+/// A probability with six significant digits, short also if it is very small.
+fn probability(value: f64) -> String {
+    if value == 0.0 || value >= 1e-4 {
+        number(value)
+    } else {
+        let rounded: f64 = format!("{value:.5e}").parse().expect("a number");
+        format!("{rounded:e}")
+    }
+}
+
+/// How often the bases that show the damage of the library were covered and
+/// damaged at the fitted positions, those of the 5' end first.
+fn damage_rows(counts: &Counts, library: Library, ends: Ends, positions: u32) -> Vec<decay::Row> {
+    ends.list()
+        .iter()
+        .flat_map(|&end| (0..positions).map(move |distance| (end, distance)))
+        .map(|(end, distance)| {
+            let (covered, damaged) = library.counted(counts, end, distance);
+            decay::Row {
+                distance,
+                covered,
+                damaged,
+            }
+        })
+        .collect()
+}
+
 /// The bases A, C, G and T under the reads at the fitted positions.
 fn bases_under_reads(counts: &Counts, ends: Ends, positions: u32) -> [u64; 4] {
     let mut bases = [0; 4];
-    let ends = match ends {
-        Ends::Both => &[End::Five, End::Three][..],
-        Ends::Five => &[End::Five],
-        Ends::Three => &[End::Three],
-    };
-    for &end in ends {
+    for &end in ends.list() {
         for pairs in pairs_from(counts, end, positions) {
             for (sum, row) in bases.iter_mut().zip(pairs) {
                 *sum += row.iter().sum::<u64>();
@@ -217,6 +248,9 @@ struct Fitted {
     reads: u64,
     fell_back: bool,
     fit: Option<Fit>,
+    /// The reference bases that show damage under the reads, and how many do.
+    damage: (u64, u64),
+    decay: Option<Decay>,
     posterior: Option<Posterior>,
 }
 
@@ -468,11 +502,16 @@ fn run(options: &Options) -> Result<(), Failure> {
                 posterior = Some(Posterior::new(&model, chain, keep.then_some(options.seed)));
             }
         }
+        let rows = damage_rows(counts, library, options.ends, positions);
         Ok(Fitted {
             stratum: stratum.to_owned(),
             reads,
             fell_back,
             fit: result,
+            damage: rows.iter().fold((0, 0), |sum, row| {
+                (sum.0 + row.covered, sum.1 + row.damaged)
+            }),
+            decay: decay::fit(&rows),
             posterior,
         })
     };
@@ -499,15 +538,32 @@ fn run(options: &Options) -> Result<(), Failure> {
         Ends::Both | Ends::Five => positions as usize,
         Ends::Three => 0,
     };
+    let mut decays = String::from(
+        "stratum\treads\tcovered\tdamaged\tamplitude\tamplitude_lower\tamplitude_upper\t\
+         decay\tdecay_lower\tdecay_upper\tbackground\tbackground_lower\tbackground_upper\t\
+         constant\tstatistic\tp_value\tq_value\n",
+    );
+    // All reads are no finding of their own next to the groups.
+    let p_values: Vec<Option<f64>> = fitted
+        .iter()
+        .skip(1)
+        .map(|group| group.decay.map(|decay| decay.p_value))
+        .collect();
+    let q_values = std::iter::once(None).chain(q_values(&p_values));
     let mut few = 0;
     let mut strata = Vec::new();
-    for Fitted {
-        stratum,
-        reads,
-        fell_back,
-        fit,
-        posterior,
-    } in &fitted
+    for (
+        Fitted {
+            stratum,
+            reads,
+            fell_back,
+            fit,
+            damage,
+            decay,
+            posterior,
+        },
+        q_value,
+    ) in fitted.iter().zip(q_values)
     {
         let estimates = fit.as_ref().map_or(&[][..], |fit| &fit.estimates);
         for Estimate {
@@ -546,7 +602,58 @@ fn run(options: &Options) -> Result<(), Failure> {
             "nicks": if *fell_back { "fixed" } else { nicks },
             "log_likelihood": fit.as_ref().map(|fit| fit.log_likelihood),
             "parameters": parameters,
+            "decay": Value::Null,
         });
+        if let Some(decay) = decay {
+            // Without an amplitude, any decay is as good.
+            let falls_off = decay.amplitude.value > 0.0;
+            let intervals = [
+                ("amplitude", decay.amplitude, true),
+                ("decay", decay.decay, falls_off),
+                ("background", decay.background, true),
+            ];
+            write!(decays, "{stratum}\t{reads}\t{}\t{}", damage.0, damage.1)
+                .expect("writing to a string");
+            let mut object = serde_json::Map::new();
+            object.insert("covered".to_owned(), damage.0.into());
+            object.insert("damaged".to_owned(), damage.1.into());
+            for (name, interval, known) in intervals {
+                let value = known.then_some(interval.value);
+                write!(
+                    decays,
+                    "\t{}\t{}\t{}",
+                    value.map_or_else(|| "NA".to_owned(), number),
+                    number(interval.lower),
+                    number(interval.upper)
+                )
+                .expect("writing to a string");
+                object.insert(
+                    name.to_owned(),
+                    json!({
+                        "estimate": value.map_or(Value::Null, json_number),
+                        "lower": json_number(interval.lower),
+                        "upper": json_number(interval.upper),
+                    }),
+                );
+            }
+            writeln!(
+                decays,
+                "\t{}\t{}\t{}\t{}",
+                number(decay.constant),
+                number(decay.statistic),
+                probability(decay.p_value),
+                q_value.map_or_else(|| "NA".to_owned(), probability)
+            )
+            .expect("writing to a string");
+            object.insert("constant".to_owned(), json_number(decay.constant));
+            object.insert("statistic".to_owned(), json_number(decay.statistic));
+            object.insert("p_value".to_owned(), json_number(decay.p_value));
+            object.insert(
+                "q_value".to_owned(),
+                q_value.map_or(Value::Null, json_number),
+            );
+            stratum_json["decay"] = Value::Object(object);
+        }
         if let Some(posterior) = posterior {
             let mut object = serde_json::Map::new();
             for row in &posterior.rows {
@@ -639,6 +746,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     let json = serde_json::to_string_pretty(&document).expect("written to a string") + "\n";
     let mut files = vec![
         (options.outdir.join("fit.tsv"), table.into_bytes()),
+        (options.outdir.join("decay.tsv"), decays.into_bytes()),
         (options.outdir.join("fit.json"), json.into_bytes()),
     ];
     if options.mcmc {

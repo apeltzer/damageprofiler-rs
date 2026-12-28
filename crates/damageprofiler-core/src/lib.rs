@@ -28,6 +28,7 @@
 
 pub mod briggs;
 pub mod counts;
+pub mod decay;
 pub mod filter;
 pub mod grouping;
 pub mod histogram;

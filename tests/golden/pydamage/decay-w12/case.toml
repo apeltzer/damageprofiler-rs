@@ -1,0 +1,12 @@
+tool = "pydamage"
+description = "PyDamage 1.0 analyze on 14 contigs with known damage (tests/fixtures/make_decay.py), over the first 12 positions."
+inputs = ["../../../fixtures/decay/decay.bam", "../../../fixtures/decay/decay.bam.bai"]
+args = ["--outdir", "out", "analyze", "-w", "12", "-p", "1", "-f", "decay.bam"]
+output_dir = "out"
+unordered = true
+# The errors of a decay that the data do not determine, on contigs without damage.
+unsteady_columns = [
+    "damage_model_p_stdev",
+    "damage_model_pmin_stdev",
+    "damage_model_pmax_stdev",
+]

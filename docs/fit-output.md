@@ -9,7 +9,7 @@ damageprofiler-rs fit -i results/damageprofiler-rs.json -o results/ \
     [--emit mapdamage-2.2.3]
 ```
 
-fits the damage model of Briggs et al. (2007), in the formulation of mapDamage 2.2.3, to the counts of a run of `profile`, and writes `fit.tsv` and `fit.json`. It fits all reads and each group of `--by`. The alignment file is not needed. `-i -` reads the summary file from standard input.
+fits the damage model of Briggs et al. (2007), in the formulation of mapDamage 2.2.3, to the counts of a run of `profile`, and writes `fit.tsv` and `fit.json`. In `decay.tsv` it says whether the damage falls off from the ends at all, with a test for each group. It fits all reads and each group of `--by`. The alignment file is not needed. `-i -` reads the summary file from standard input.
 
 The fit finds the parameters under which the counts are most likely. Nothing is random: the same file gives the same output on every platform.
 
@@ -47,6 +47,24 @@ One line per set of reads and parameter:
 | `lower`, `upper` | The 95% confidence interval; `inf` if `rho` or `theta` has no upper limit |
 
 Numbers have six significant digits. A group without reads has no lines, and a warning counts such groups.
+
+## `decay.tsv`
+
+One line per set of reads, with a simpler curve that needs fewer reads: the frequency of damage at a position is `background + amplitude * (1 - decay)^(position - 1)`. It is fitted to both ends together, or to that of `--ends`, over the same positions as the damage model. It suits many small groups, such as the references of a metagenome (`profile --by reference`).
+
+| Column | What it holds |
+| --- | --- |
+| `stratum`, `reads` | As in `fit.tsv` |
+| `covered`, `damaged` | The reference bases that can show the damage of the library, `C` at the 5' end and `G` at the 3' end for a double-stranded one, and how many do |
+| `amplitude`, `amplitude_lower`, `amplitude_upper` | How much more frequent damage is at the first base than far from the end, with its 95% confidence interval |
+| `decay`, … | The share of that which is lost from one position to the next; `NA` where the amplitude is 0 |
+| `background`, … | The frequency far from the ends |
+| `constant` | The frequency if it is the same at every position |
+| `statistic` | Twice the difference of the log-likelihoods of the curve and the constant |
+| `p_value` | How likely such a statistic is without decay (chi-squared, two degrees of freedom; on the safe side) |
+| `q_value` | The p-value adjusted for the number of groups after Benjamini and Hochberg; `NA` for all reads, which are no group |
+
+Groups below a q-value of 0.05 have at most about 5% false findings among them. With very many reads even a small bias at the ends is significant, so look at the amplitude first. And a bias of the first base that is not damage passes for it: if `decay` is near 1 and the library was not treated with UDG, check in `frequencies.tsv` that the other substitutions, such as `A>T`, are not as frequent at position 1. One modern genome of the test data is such a case. `fit.json` has the same under `decay`. See [decision 0030](decisions/0030-exponential-decay.md), also for how it compares with PyDamage.
 
 ## The posterior distribution: `--mcmc`
 
