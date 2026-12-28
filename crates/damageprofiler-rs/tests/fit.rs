@@ -864,3 +864,115 @@ fn the_decay_follows_the_library_and_the_ends() {
         }
     }
 }
+
+/// A table of `tests/validation/fits`, each row by the names of the columns.
+fn validation(name: &str) -> Vec<BTreeMap<String, String>> {
+    let path = fixture("../validation/fits").to_owned() + "/" + name;
+    let text = fs::read_to_string(path).expect("a table");
+    let mut lines = text.lines().map(|line| line.split('\t').map(str::to_owned));
+    let header: Vec<String> = lines.next().expect("a header").collect();
+    lines
+        .map(|fields| header.iter().cloned().zip(fields).collect())
+        .collect()
+}
+
+/// The rate at which 1% of the bases differ after Jukes and Cantor:
+/// -ln(1 - 0.01 / 0.75).
+const THETA: f64 = 0.013_423_020_332_140_661;
+
+/// Reads that gargammel 1.3.1 damaged with known parameters, and what
+/// mapDamage 2.2.3, ngsBriggs, metaDMG 0.5.4 and PyDamage 1.0 make of them
+/// (`tests/validation/fits/run.sh`).
+#[test]
+fn the_parameters_of_gargammel_are_found_and_other_tools_agree() {
+    let recorded = validation("results.tsv");
+    // Estimate, lower and upper end; NaN where a tool gives none.
+    let theirs = |scenario: &str, tool: &str, parameter: &str| -> [f64; 3] {
+        let row = recorded
+            .iter()
+            .find(|row| {
+                row["scenario"] == scenario && row["tool"] == tool && row["parameter"] == parameter
+            })
+            .unwrap_or_else(|| panic!("{scenario} {tool} {parameter}"));
+        ["estimate", "lower", "upper"].map(|column| row[column].parse().unwrap_or(f64::NAN))
+    };
+    let scenarios = validation("scenarios.tsv");
+    assert_eq!(scenarios.len(), 6);
+    let check = |scenario: &BTreeMap<String, String>| {
+        let name = scenario["name"].as_str();
+        let number = |column: &str| -> f64 { scenario[column].parse().expect("a number") };
+        let directory = work(&format!("validation-{name}"));
+        fs::create_dir_all(directory.join("run")).expect("directory made");
+        fs::copy(
+            fixture(&format!("../validation/fits/{name}.json")),
+            directory.join("run/damageprofiler-rs.json"),
+        )
+        .expect("a copy");
+        fit(&directory, &["--jukes-cantor", "--mcmc"]);
+        let damaged = number("delta_s") > 0.0;
+        assert_eq!(scenario["differ"], "0.01", "which THETA belongs to");
+        for (group, parameter, [estimate, lower, upper]) in rows(&directory) {
+            assert_eq!(group, "all");
+            let truth = if parameter == "theta" {
+                THETA
+            } else {
+                number(&parameter)
+            };
+            let what = format!("{name} {parameter}: {estimate} [{lower}, {upper}], not {truth}");
+            if parameter == "theta" {
+                // The nick frequencies of mapDamage's model leave too little
+                // for it, by about 2% here, which is more than the interval
+                // with 100,000 reads allows for (decision 0031).
+                let far = (estimate - truth).abs();
+                assert!(far < 0.0006 || (lower <= truth && truth <= upper), "{what}");
+            } else {
+                assert!(lower <= truth && truth <= upper, "{what}");
+            }
+            if damaged && number("reads") >= 100_000.0 {
+                // The tolerance of the plan (OP-11).
+                assert!((estimate - truth).abs() < 0.01, "{what}");
+            }
+            if damaged && parameter != "theta" {
+                let [_, low, high] = theirs(name, "ngsbriggs", &parameter);
+                assert!(
+                    lower <= high && low <= upper,
+                    "ngsBriggs: {what} {low} {high}"
+                );
+            }
+        }
+        // One run of each chain, 50,000 draws.
+        for (parameter, numbers) in posterior(&directory) {
+            let [mean, ..] = theirs(name, "mapdamage", &parameter);
+            let (ours, sd) = (numbers[0], numbers[1]);
+            assert!(
+                (ours - mean).abs() < 0.25 * sd,
+                "{name} {parameter}: {ours} {mean} {sd}"
+            );
+        }
+        let decay = &decays(&directory)["all"];
+        for (parameter, tolerance) in [("amplitude", 0.015), ("decay", 0.05), ("background", 0.01)]
+        {
+            let ours = decay[parameter];
+            let [metadmg, ..] = theirs(name, "metadmg", parameter);
+            assert!(
+                (ours - metadmg).abs() < 0.002,
+                "{name} {parameter}: {ours} {metadmg}"
+            );
+            // Least squares, and the 5' end alone.
+            let [pydamage, ..] = theirs(name, "pydamage", parameter);
+            assert!(
+                !damaged || (ours - pydamage).abs() < tolerance,
+                "{name} {parameter}: {ours} {pydamage}"
+            );
+        }
+        let [p_value, ..] = theirs(name, "pydamage", "p_value");
+        assert_eq!(decay["p_value"] < 0.05, damaged, "{name}");
+        assert_eq!(p_value < 0.05, damaged, "{name}");
+    };
+    // A thread for each, since the chains take a while.
+    std::thread::scope(|scope| {
+        for scenario in &scenarios {
+            scope.spawn(|| check(scenario));
+        }
+    });
+}
