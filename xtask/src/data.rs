@@ -67,7 +67,7 @@ enum Tier {
 #[serde(rename_all = "kebab-case")]
 enum State {
     Ready,
-    NeedsMapping,
+    NeedsPreparation,
 }
 
 #[derive(Deserialize)]
@@ -197,7 +197,7 @@ fn validate(manifest: &Manifest) -> Result<()> {
             );
         }
         match (d.state, &d.preparation) {
-            (State::NeedsMapping, None) => bail!("{id}: raw reads need a `preparation`"),
+            (State::NeedsPreparation, None) => bail!("{id}: raw reads need a `preparation`"),
             (State::Ready, Some(_)) => bail!("{id}: a ready dataset has no `preparation`"),
             _ => {}
         }
@@ -313,7 +313,7 @@ fn list(manifest: &Manifest) {
         let state = if d.state == State::Ready {
             "ready"
         } else {
-            "needs-mapping"
+            "needs-preparation"
         };
         let bytes = d.file.iter().map(|f| f.bytes).sum();
         println!(

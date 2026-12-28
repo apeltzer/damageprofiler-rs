@@ -190,9 +190,9 @@ sha256 = "af11ac0324b9b1796f0fcd6bd7ff6459c55ef65b2e6e0bed6c6ef8baeb6ffb70"
 # Inputs
 #
 # Every input is a folder with reads.bam, sorted by coordinate and without
-# unmapped reads, and reference.fa with its index. `make` writes both, from the
-# files under $DATA/<dataset>/; samtools 1.25 is there. An input without `make`
-# is made by M7-03, and `open` says what is missing.
+# unmapped reads, and reference.fa with its index. `make` writes both; $DATA is
+# the folder of the downloads, and $PREPARE is benchmarks/prepare.sh. An input
+# `from` another one is made after it.
 # ---------------------------------------------------------------------------
 
 [[input]]
@@ -217,45 +217,138 @@ make = [
 
 [[input]]
 id = "tu7"
-datasets = ["tu7"]
-description = "The paper's file 1: cave bear, mitochondrial capture"
-open = "mapping by the recipe paper-eager"
+datasets = ["tu7", "cave-bear-mt"]
+description = "The paper's file 1: cave bear, mitochondrial capture, merged pairs"
+make = ["$PREPARE map merge cave-bear-mt tu7/SRR9164693_1.fastq.gz tu7/SRR9164693_2.fastq.gz"]
 
 [[input]]
 id = "jk2134"
-datasets = ["jk2134"]
+datasets = ["jk2134", "human-mt"]
 description = "The paper's file 2: Egyptian mummy, human mitochondrial genome"
-open = "mapping by the recipe paper-eager"
+make = ["$PREPARE map single human-mt jk2134/ERR1654402.fastq.gz"]
+
+[[input]]
+id = "jk2134-bowtie2"
+datasets = ["jk2134", "human-mt"]
+description = "The reads of jk2134 mapped with bowtie2, as in the paper's comparison of mappers"
+make = [
+    "grep -v '^$' $DATA/human-mt/NC_012920.1.fa > reference.fa",
+    "samtools faidx reference.fa",
+    "bowtie2-build -q reference.fa index && bowtie2 --end-to-end --very-sensitive --rg-id reads --rg SM:reads --rg LB:reads -x index -U $DATA/jk2134/ERR1654402.fastq.gz | samtools view -u -F 4 -q 26 - | samtools sort -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+]
+
+[[input]]
+id = "jk2134-bwa-mem"
+datasets = ["jk2134", "human-mt"]
+description = "The reads of jk2134 mapped with bwa mem, as in the paper's comparison of mappers"
+make = [
+    "grep -v '^$' $DATA/human-mt/NC_012920.1.fa > reference.fa",
+    "samtools faidx reference.fa",
+    "bwa index reference.fa && bwa mem -R '@RG\\tID:reads\\tSM:reads\\tLB:reads' reference.fa $DATA/jk2134/ERR1654402.fastq.gz | samtools view -u -F 4 -q 26 - | samtools sort -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+]
+
+[[input]]
+id = "jk2134-minimap2"
+datasets = ["jk2134", "human-mt"]
+description = "The reads of jk2134 mapped with minimap2, which writes = and X, as in the paper's comparison of mappers"
+make = [
+    "grep -v '^$' $DATA/human-mt/NC_012920.1.fa > reference.fa",
+    "samtools faidx reference.fa",
+    "minimap2 --MD --eqx -ax sr -R '@RG\\tID:reads\\tSM:reads\\tLB:reads' reference.fa $DATA/jk2134/ERR1654402.fastq.gz | samtools view -u -F 4 -q 26 - | samtools sort -o sorted.bam -",
+    "picard MarkDuplicates -INPUT sorted.bam -OUTPUT reads.bam -METRICS_FILE duplicates.txt -REMOVE_DUPLICATES true -VALIDATION_STRINGENCY LENIENT -QUIET true",
+]
 
 [[input]]
 id = "jorgen533"
-datasets = ["jorgen533"]
-description = "The paper's file 3: Mycobacterium leprae, a small bacterial genome"
-open = "mapping by the recipe paper-eager"
+datasets = ["jorgen533", "m-leprae"]
+description = "The paper's file 3: Mycobacterium leprae, a bacterial genome, library without UDG, merged pairs"
+make = ["$PREPARE map merge m-leprae jorgen533/ERR1884000"]
+
+[[input]]
+id = "jorgen533-udg"
+datasets = ["jorgen533", "m-leprae"]
+description = "The same individual, library with full UDG treatment, merged pairs"
+make = ["$PREPARE map merge m-leprae jorgen533/ERR1884001"]
 
 [[input]]
 id = "motala12"
-datasets = ["motala12"]
-description = "The paper's file 4: Mesolithic human, 94.8 million reads"
-open = "download, and the reference its header names"
+datasets = ["motala12", "hs37d5"]
+description = "The paper's file 4: Mesolithic human, 94.8 million reads, as mapped by its authors"
+make = ["$PREPARE archive hs37d5 motala12/ERR577498"]
+
+[[input]]
+id = "motala12-10m"
+from = "motala12"
+description = "About 10 million reads of motala12, chosen at random"
+make = ["$PREPARE subsample motala12 10000000"]
+
+[[input]]
+id = "motala12-1m"
+from = "motala12"
+description = "About 1 million reads of motala12, chosen at random"
+make = ["$PREPARE subsample motala12 1000000"]
+
+[[input]]
+id = "motala12-10m-cram"
+from = "motala12-10m"
+description = "motala12-10m as CRAM 3.0, under the name reads.bam"
+make = ["$PREPARE cram motala12-10m"]
 
 [[input]]
 id = "loschbour"
-datasets = ["loschbour"]
-description = "The paper's file 5: Mesolithic human, 869.7 million reads"
-open = "download, and the reference its header names"
+datasets = ["loschbour", "hs37d5"]
+description = "The paper's file 5: Mesolithic human, 869.7 million reads, as mapped by its authors"
+make = ["$PREPARE archive hs37d5 loschbour/ERR577490"]
 
 [[input]]
 id = "calculus-b61"
-datasets = ["calculus-b61"]
+datasets = ["calculus-b61", "oral-species"]
 description = "Dental calculus, mapped to the genomes of eight oral species: a metagenome with several references"
-open = "mapping by the recipe metagenome-species-list"
+make = ["$PREPARE map trim oral-species calculus-b61/SRR957739"]
+
+[[input]]
+id = "post6-udg-half"
+datasets = ["post6-udg-half", "y-pestis"]
+description = "Yersinia pestis, UDG-half, single-end, four-colour chemistry"
+make = ["$PREPARE map trim y-pestis post6-udg-half/ERR2112569"]
+
+[[input]]
+id = "post6-two-colour"
+datasets = ["post6-udg-half-two-colour", "y-pestis"]
+description = "The same individual and treatment on two-colour chemistry, merged pairs"
+make = ["$PREPARE map merge y-pestis post6-udg-half-two-colour/ERR2112549"]
+
+[[input]]
+id = "post6-two-colour-pairs"
+datasets = ["post6-udg-half-two-colour", "y-pestis"]
+description = "The same reads as unmerged pairs"
+make = ["$PREPARE map pairs y-pestis post6-udg-half-two-colour/ERR2112549"]
 
 [[input]]
 id = "barley-tu1117"
-datasets = ["barley-tu1117"]
-description = "Archaeological barley: a plant genome of several gigabases"
-open = "mapping by the recipe paper-eager; the assembly"
+datasets = ["barley-tu1117", "morexv3"]
+description = "Archaeological barley, merged pairs: a plant genome of 4.2 gigabases with chromosomes beyond 512 megabases"
+make = ["$PREPARE map merge morexv3 barley-tu1117/ERR12685498"]
+
+[[input]]
+id = "wolf-bgiseq"
+datasets = ["tumat-wolf-bgiseq", "canfam31"]
+description = "Ancient wolf sequenced on BGISEQ-500"
+make = ["$PREPARE map single canfam31 tumat-wolf-bgiseq/ERR1994764.fastq.gz"]
+
+[[input]]
+id = "wolf-hiseq"
+datasets = ["tumat-wolf-bgiseq", "canfam31"]
+description = "The same wolf on Illumina HiSeq 2500"
+make = ["$PREPARE map single canfam31 tumat-wolf-bgiseq/ERR1994755.fastq.gz"]
+
+[[input]]
+id = "gretzinger-i20653"
+datasets = ["gretzinger-i20653", "hs37d5"]
+description = "Early medieval human, single-stranded library, enriched for sites of the nuclear genome"
+make = ["$PREPARE map single hs37d5 gretzinger-i20653/ERR10036263"]
 
 # ---------------------------------------------------------------------------
 # Tasks

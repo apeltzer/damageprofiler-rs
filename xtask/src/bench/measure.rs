@@ -460,14 +460,9 @@ fn cases<'a>(
 ) -> Result<Vec<(&'a Step, &'a str, u32)>> {
     let threads = options.threads.unwrap_or(manifest.settings.threads);
     ensure!(threads > 0, "at least one thread is needed");
-    let can_be_made = |id: &str| {
-        manifest
-            .input
-            .iter()
-            .any(|i| i.id == id && i.make.is_some())
-    };
+    let is_there = |id: &str| manifest.input.iter().any(|i| i.id == id);
     for id in &options.inputs {
-        ensure!(can_be_made(id), "there is no input `{id}` that can be made");
+        ensure!(is_there(id), "there is no input `{id}`");
     }
     let mut cases = Vec::new();
     for command in &manifest.command {
@@ -479,12 +474,7 @@ fn cases<'a>(
         }
         if options.inputs.is_empty() {
             let inputs = &manifest.tasks[&command.task].inputs;
-            cases.extend(
-                inputs
-                    .iter()
-                    .filter(|id| can_be_made(id))
-                    .map(|id| (command, id.as_str(), threads)),
-            );
+            cases.extend(inputs.iter().map(|id| (command, id.as_str(), threads)));
         } else {
             cases.extend(
                 options

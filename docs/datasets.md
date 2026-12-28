@@ -19,7 +19,7 @@ Downloads go to `data/cache/datasets/<id>/`, which git ignores. A file that is a
 | Medium | Downloaded, 17 kB to 318 MB per file, ready to use | Differential tests against the original tools on real data; the small benchmark |
 | Large | Downloaded on demand, up to 51 GB | The benchmark of M7 and the tests that need scale |
 
-Eight of the ten large datasets are raw reads and have to be mapped before use. The manifest marks them `needs-mapping` and names the recipe, which follows the commands of the DamageProfiler paper's supplement. Mapping, and the checksums of the mapped files, are part of M7-03.
+Eight of the ten large datasets are raw reads and have to be mapped before use. The manifest marks them `needs-preparation` and names the recipe, which follows the commands of the DamageProfiler paper's supplement. Mapping, and the checksums of the mapped files, are part of M7-03.
 
 ## Which dataset covers which part of the matrix
 
