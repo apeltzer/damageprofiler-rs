@@ -69,6 +69,19 @@ pub trait Counter: Send {
     /// of the input goes into `ordered`.
     fn count(&mut self, record: &Record, ordered: &mut Self::Ordered) -> Result<(), Self::Error>;
 
+    /// Decodes the record at `index` of `raw` into `record` and counts it. A
+    /// counter that needs more of a record than [`Record`] has gets it here.
+    fn take<R: RawRecords>(
+        &mut self,
+        raw: &R,
+        index: usize,
+        record: &mut Record,
+        ordered: &mut Self::Ordered,
+    ) -> Result<(), Stop<Self::Error>> {
+        raw.decode(index, record).map_err(Stop::Read)?;
+        self.count(record, ordered).map_err(Stop::Count)
+    }
+
     /// How many records this counter has counted towards the limit of
     /// [`run_up_to`]. The number never goes down, and one record adds at most
     /// one to it. A counter that leaves it at zero is never stopped by a
@@ -241,8 +254,7 @@ fn count_batch<R: RawRecords, C: Counter>(
         if !counter.wants(raw, index) {
             continue;
         }
-        raw.decode(index, record).map_err(Stop::Read)?;
-        counter.count(record, &mut ordered).map_err(Stop::Count)?;
+        counter.take(raw, index, record, &mut ordered)?;
     }
     let counted = counter.counted() - before;
     debug_assert!(counted <= raw.len() as u64, "a record counts once");
@@ -543,6 +555,10 @@ mod tests {
         fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError> {
             record.clone_from(&self[index]);
             Ok(())
+        }
+
+        fn whole(&self, _: usize, _: &mut crate::sink::WholeRecord) -> Result<(), ReadError> {
+            unimplemented!("the pool counts records")
         }
     }
 

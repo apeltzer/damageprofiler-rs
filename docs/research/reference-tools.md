@@ -569,12 +569,15 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 | Which reads are counted | **New** (D-31, D-33). Every read with an `MD` tag, whatever its flags: duplicates, secondary alignments and reads that failed QC too. Left out are reads without an `MD` tag, reads with `H`, `P` or `N` in the CIGAR (with the message `cigar found: … PMDtools only supports cigar operations M, I, S and D`) and reads with fewer than two base qualities | `pmdtools/edges-flags-*`, `pmdtools/edges-left-out-*` |
 | Letters other than `A`, `C`, `G`, `T` | **New** (D-32). The reverse complement keeps `A`, `C`, `G`, `T`, `N`, `Y`, `R` and `-` and drops every other letter, so the bases of a reverse read after a `K` move up one place. A base `N` of the read or the reference is not counted | `pmdtools/edges-iupac`, `pmdtools/edges-iupac-n` |
 | How Python writes the numbers | **New.** `str(round(x, 5))` and `str(round(x, 4))` round the exact value of the float with ties to the even digit (`round(0.015625, 5)` is `0.01562`), and `repr` gives the fewest digits that read back as the number, the even one of two equally near (79057/131072 is `0.6031570434570312`), in positional notation for decimal exponents from -4 to 15 and in scientific with two exponent digits otherwise (`7e-05`); 16,888 fractions recorded, see [decision 0020](../decisions/0020-pmdtools-files.md) | `python/number-formatting` |
+| The score with `--ss`, `--CpG` and `--UDGhalf` | Confirmed as read from the source: `--ss` adds two terms for each reference `C`; with `--UDGhalf` it takes the first base in any context, not the last | `pmdtools/scores-ds-*`, `pmdtools/scores-ss-*` |
+| `UDG` in the line | **New** (D-46). Without a treatment option, a read whose line has the text `UDG`, and not `noUDG`, is scored by the rules of `--EcoliCpG` for reference `C`, a read group `sample_UDG` included | `pmdtools/scores-ds-none` |
+| `MD` tags without `0` separators | Confirmed: after a deletion the letters that follow are taken for deleted bases (D-48); two letters in a row are read as two substitutions | `pmdtools/scores-ds-none` |
 
 ### Still to verify
 
 - **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
 - **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, downsampling.
-- **PMDtools 0.60**: the single-stranded, CpG and UDG-half modes of the score, MD tags without `0` separators, the options that are broken upstream other than `--first`.
+- **PMDtools 0.60**: the options that are broken upstream other than `--first`.
 
 ## 9. The DamageProfiler paper's supplement
 

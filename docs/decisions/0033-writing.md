@@ -5,7 +5,7 @@
 | Status | Accepted on 2026-12-28 |
 | Issue | M6-01 |
 | Question | How `score`, `rescale` and `trim` write the reads they change, without changing anything else |
-| Code | [`sink.rs`](../../crates/damageprofiler-core/src/sink.rs), [`tags.rs`](../../crates/damageprofiler-core/src/tags.rs), [`program.rs`](../../crates/damageprofiler-core/src/program.rs); `RawBatch::whole` and `AlignmentFile::header_text` in [`source.rs`](../../crates/damageprofiler-core/src/source.rs) |
+| Code | [`sink.rs`](../../crates/damageprofiler-core/src/sink.rs), [`tags.rs`](../../crates/damageprofiler-core/src/tags.rs), [`program.rs`](../../crates/damageprofiler-core/src/program.rs); `RawRecords::whole` and `AlignmentFile::header_text` in [`source.rs`](../../crates/damageprofiler-core/src/source.rs) |
 
 ## Decided
 

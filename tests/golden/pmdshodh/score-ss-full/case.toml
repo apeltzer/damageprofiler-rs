@@ -1,0 +1,5 @@
+tool = "pmdshodh"
+description = "The scores of reads of a single-stranded library, treatment full: one term for each reference C, with the damage of both ends."
+inputs = ["../../../fixtures/pmdtools_edges_plain.sam"]
+args = ["score", "--quiet", "--library", "ss", "--treatment", "full", "pmdtools_edges_plain.sam", "-o", "/dev/stdout"]
+stdout_file = "scores.tsv"

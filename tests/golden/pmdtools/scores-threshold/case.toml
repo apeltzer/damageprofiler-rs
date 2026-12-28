@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "The reads with a score of 1 or more and below 4.4, with their scores."
+inputs = []
+args = ["--writesamfield", "--threshold=1", "--upperthreshold=4.4"]
+stdin = "../../../fixtures/pmdtools_scores.sam"
+stdout_file = "scored.sam"

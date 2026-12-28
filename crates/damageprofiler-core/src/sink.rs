@@ -2,7 +2,7 @@
 //!
 //! A program that changes a few things of each read has to leave the rest as
 //! it was. So a record is read with all its optional fields
-//! ([`RawBatch::whole`](crate::source::RawBatch::whole)), and the header is
+//! ([`RawRecords::whole`](crate::source::RawRecords::whole)), and the header is
 //! kept as text, to which only a `@PG` line is added
 //! ([`add_program`](crate::program::add_program)).
 //!
@@ -394,7 +394,7 @@ fn name_of(record: &Record) -> &[u8] {
 }
 
 /// Adds a record as a line of SAM text.
-fn sam_line(whole: &WholeRecord, references: &[Vec<u8>], line: &mut Vec<u8>) {
+pub(crate) fn sam_line(whole: &WholeRecord, references: &[Vec<u8>], line: &mut Vec<u8>) {
     let record = &whole.record;
     let number = |line: &mut Vec<u8>, number: i64| {
         line.extend_from_slice(number.to_string().as_bytes());

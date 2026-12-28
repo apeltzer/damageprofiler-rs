@@ -1,0 +1,6 @@
+tool = "pmdtools"
+description = "The scores with --ss and --CpG."
+inputs = []
+args = ["--writesamfield", "--threshold=-1000", "--ss", "--CpG"]
+stdin = "../../../fixtures/pmdtools_scores.sam"
+stdout_file = "scored.sam"

@@ -220,6 +220,19 @@ pub trait RawRecords: Default + Send {
     ///
     /// If `index` is not below [`len`](RawRecords::len).
     fn decode(&self, index: usize, record: &mut Record) -> Result<(), ReadError>;
+
+    /// Decodes the record at `index` with all its optional fields, to be
+    /// written again.
+    ///
+    /// A record of a CRAM file gets `MD` and `NM`, if it is stored without
+    /// them and the reference was given, and an unmapped read the mapping
+    /// quality 0, as samtools has it.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is not below [`len`](RawRecords::len), or if the batch is of
+    /// a CRAM file and [`AlignmentFile::keep_tags`] was not called.
+    fn whole(&self, index: usize, whole: &mut WholeRecord) -> Result<(), ReadError>;
 }
 
 /// How much goes into one batch of [`RecordSource::read_raw`].
@@ -831,21 +844,8 @@ impl RawRecords for RawBatch {
             record_error(self.first + index as u64, source)
         })
     }
-}
 
-impl RawBatch {
-    /// Decodes the record at `index` with all its optional fields, to be
-    /// written again.
-    ///
-    /// A record of a CRAM file gets `MD` and `NM`, if it is stored without
-    /// them and the reference was given, and an unmapped read the mapping
-    /// quality 0, as samtools has it.
-    ///
-    /// # Panics
-    ///
-    /// If `index` is not below the number of records, or if the batch is of a
-    /// CRAM file and [`AlignmentFile::keep_tags`] was not called.
-    pub fn whole(&self, index: usize, whole: &mut WholeRecord) -> Result<(), ReadError> {
+    fn whole(&self, index: usize, whole: &mut WholeRecord) -> Result<(), ReadError> {
         self.decode(index, &mut whole.record)?;
         let tags = &mut whole.tags;
         tags.clear();
@@ -1440,7 +1440,7 @@ impl AlignmentFile {
     }
 
     /// Has the records of a CRAM file keep all their optional fields, for
-    /// [`RawBatch::whole`]. To be called before the first record is read. For
+    /// [`RawRecords::whole`]. To be called before the first record is read. For
     /// SAM and BAM this does nothing.
     pub fn keep_tags(&mut self) {
         if let Format::Cram(containers) = &mut self.format {
