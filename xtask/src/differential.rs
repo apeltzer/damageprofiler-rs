@@ -16,6 +16,12 @@
 //! differs; how many rows differ, and by how much at most, goes into the
 //! record.
 //!
+//! A run that `writes` reads or scores compares those instead: `score` with
+//! PMDtools and pmdshodh, and `trim` with `trimBam` of bamUtil. Reads are
+//! compared as SAM lines without the header, with their optional fields in
+//! order; scores by read, flags, the score to three decimals and the number
+//! of bases it comes from.
+//!
 //! The runs are named in `tests/differential/runs.toml`. The original runs in the
 //! container pinned in `reference-tools/manifest.toml`; this tool is built from
 //! the working tree. Afterwards MultiQC, pinned the same way, reads both sets of
@@ -49,6 +55,13 @@ const ORIGINAL: &str = "damageprofiler";
 /// The other original tools a run can name.
 const MAPDAMAGE: &str = "mapdamage";
 const PMDTOOLS: &str = "pmdtools";
+const PMDSHODH: &str = "pmdshodh";
+const BAMUTIL: &str = "bamutil";
+/// What a run can write to be compared read by read ([`Run::writes`]).
+const READS: &str = "reads.sam";
+const SCORES: &str = "scores.tsv";
+/// In the arguments of an original, the file it writes.
+const OUT: &str = "{out}";
 /// Files of an original tool that this tool does not write yet: the tool, the
 /// file and the issue that adds it. They are not compared. None since M4-03
 /// added `dnacomp.txt`.
@@ -106,6 +119,10 @@ struct Run {
     /// `args`.
     #[serde(default)]
     ours: Vec<String>,
+    /// `reads.sam` or `scores.tsv`, if the run compares reads or their scores.
+    /// The original writes the file where its arguments have `{out}`, or to
+    /// standard output if they have none; this tool gets `-o` or `--table`.
+    writes: Option<String>,
     /// Identifier of the registered deviation this run shows, if any; for
     /// PMDtools, the deviations by which its table differs.
     deviation: Option<String>,
@@ -141,7 +158,7 @@ impl Run {
     /// run that holds its table: `--platypus` writes `platypus.txt`,
     /// `--deamination` `deamination.txt`.
     fn pmdtools_file(&self) -> Option<String> {
-        (self.original == PMDTOOLS).then(|| {
+        (self.original == PMDTOOLS && self.writes.is_none()).then(|| {
             let file = if self.args.iter().any(|arg| arg == "--platypus") {
                 "platypus.txt"
             } else {
@@ -149,6 +166,22 @@ impl Run {
             };
             format!("compat/pmdtools/{file}")
         })
+    }
+
+    /// Whether a deviation of the run says that its one file differs, and not
+    /// that this tool writes more folders.
+    fn may_differ(&self) -> bool {
+        self.original == PMDTOOLS || self.writes.is_some()
+    }
+
+    /// The options that name the output of this tool.
+    fn our_output(&self) -> [String; 2] {
+        let folder = output_folder(self);
+        match self.writes.as_deref() {
+            Some(SCORES) => ["--table".to_owned(), format!("{folder}/{SCORES}")],
+            Some(file) => ["-o".to_owned(), format!("{folder}/{file}")],
+            None => ["-o".to_owned(), folder],
+        }
     }
 
     /// The folder below the output folder of the run where mapDamage's
@@ -195,6 +228,51 @@ fn comparable_table(name: &str, bytes: &[u8]) -> Vec<u8> {
     lines.concat().into_bytes()
 }
 
+/// Reads or scores as they are compared, one line for each read.
+fn comparable_reads(name: &str, bytes: &[u8]) -> Result<Vec<u8>> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::with_capacity(text.len());
+    if name.ends_with(SCORES) {
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
+        let column = |names: [&str; 2]| {
+            header
+                .iter()
+                .position(|column| names.contains(column))
+                .with_context(|| format!("{name} has no column {}", names.join(" or ")))
+        };
+        let columns = [
+            column(["read", "read_name"])?,
+            column(["flag"; 2])?,
+            column(["score", "pmds"])?,
+            column(["sites", "n_sites"])?,
+        ];
+        for line in lines {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [read, flag, score, sites] =
+                columns.map(|column| fields.get(column).copied().unwrap_or_default());
+            // pmdshodh has no line for a read without a score.
+            if score == "NA" {
+                continue;
+            }
+            let score: f64 = score.parse().with_context(|| format!("{name}: {line}"))?;
+            // Without the sign of a zero.
+            let score = format!("{score:.3}").replace("-0.000", "0.000");
+            out.push_str(&format!("{read}\t{flag}\t{score}\t{sites}\n"));
+        }
+    } else {
+        for line in text.lines().filter(|line| !line.starts_with('@')) {
+            let mut fields: Vec<&str> = line.split('\t').collect();
+            if let Some(tags) = fields.get_mut(11..) {
+                tags.sort_unstable();
+            }
+            out.push_str(&fields.join("\t"));
+            out.push('\n');
+        }
+    }
+    Ok(out.into_bytes())
+}
+
 /// How the files of two output folders relate.
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Comparison {
@@ -237,7 +315,7 @@ impl Comparison {
         if self.compared() == 0 {
             problems.push("the original tool wrote no file to compare".to_string());
         }
-        let stated_difference = run.original == PMDTOOLS && run.deviation.is_some();
+        let stated_difference = run.may_differ() && run.deviation.is_some();
         if stated_difference && self.different.is_empty() && self.compared() > 0 {
             problems.push(format!(
                 "stated to differ by {}, but the same",
@@ -413,11 +491,18 @@ fn validate(
         );
         let output =
             |arg: &String| ["-o", "--output", "--outdir", "-d", "--folder"].contains(&arg.as_str());
+        let next_is_out = |at: usize| run.args.get(at + 1).is_some_and(|next| next == OUT);
         ensure!(
-            !run.args.iter().chain(&run.ours).any(output),
+            !run.ours.iter().any(output)
+                && !run
+                    .args
+                    .iter()
+                    .enumerate()
+                    .any(|(at, arg)| output(arg) && !next_is_out(at)),
             "run `{name}`: the output folder is set by the harness"
         );
         match run.original.as_str() {
+            _ if run.writes.is_some() => validate_reads(run)?,
             ORIGINAL => ensure!(
                 run.ours.is_empty(),
                 "run `{name}`: `ours` is for an original other than DamageProfiler 1.1, \
@@ -505,10 +590,52 @@ fn validate(
             known(input, &made).with_context(|| format!("run `{name}`"))?;
         }
         ensure!(
-            run.original == PMDTOOLS || run.deviation.is_some() != run.only_ours.is_empty(),
+            run.may_differ() || run.deviation.is_some() != run.only_ours.is_empty(),
             "run `{name}`: `deviation` and `only_ours` go together"
         );
     }
+    Ok(())
+}
+
+/// Checks a run that compares reads or scores.
+fn validate_reads(run: &Run) -> Result<()> {
+    let name = &run.name;
+    let writes = run.writes.as_deref().unwrap_or_default();
+    ensure!(
+        [READS, SCORES].contains(&writes),
+        "run `{name}`: `writes` is {READS} or {SCORES}"
+    );
+    let command = match run.original.as_str() {
+        PMDTOOLS | PMDSHODH => "score",
+        BAMUTIL => "trim",
+        other => bail!("run `{name}`: `{other}` writes no reads to compare"),
+    };
+    ensure!(
+        run.ours.first().is_some_and(|first| first == command),
+        "run `{name}`: `ours` has to run `{command}`"
+    );
+    let ours = |option: &str, value: &str| {
+        run.ours
+            .windows(2)
+            .any(|pair| pair[0] == option && pair[1] == value)
+    };
+    ensure!(
+        writes == SCORES || ours("--output-format", "sam"),
+        "run `{name}`: `ours` has to write SAM with `--output-format sam`"
+    );
+    ensure!(
+        run.args.iter().filter(|arg| *arg == OUT).count() <= 1,
+        "run `{name}`: `{OUT}` is there more than once"
+    );
+    let input = run.stdin.as_ref().or_else(|| inputs(&run.args).next());
+    ensure!(
+        input.is_some_and(|input| ours("-i", input)),
+        "run `{name}`: `ours` has to read the input of the original with -i"
+    );
+    ensure!(
+        run.only_ours.is_empty(),
+        "run `{name}`: `only_ours` is for DamageProfiler 1.1"
+    );
     Ok(())
 }
 
@@ -792,6 +919,7 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
     // PMDtools writes its table to standard output.
     let pmdtools = run.pmdtools_file();
     let original_output = match (&tables, &pmdtools) {
+        _ if run.writes.is_some() => Vec::new(),
         (Some(tables), _) => vec!["-d".to_owned(), format!("{folder}/{tables}")],
         (None, Some(_)) => Vec::new(),
         (None, None) => vec!["-o".to_owned(), folder.clone()],
@@ -803,8 +931,20 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
         .arg(format!("{}:/work/out", work.original.display()))
         .arg(golden::image(original))
         .args(&original.command)
-        .args(&run.args)
+        .args(run.args.iter().map(|arg| match &run.writes {
+            Some(file) if arg == OUT => format!("{folder}/{file}"),
+            _ => arg.clone(),
+        }))
         .args(&original_output);
+    if run.writes.is_some() {
+        for place in [
+            &work.original,
+            &work.ours.join("out"),
+            &work.threaded.join("out"),
+        ] {
+            fs::create_dir_all(place.join(&run.name))?;
+        }
+    }
     if let Some(stdin) = &run.stdin {
         let path = work.host(root, stdin);
         docker.stdin(fs::File::open(&path).with_context(|| format!("opening {stdin}"))?);
@@ -813,7 +953,11 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
     let started = Instant::now();
     let original_code = run_logged(docker, &work.logs, &label)?;
     let original_seconds = started.elapsed().as_secs_f64();
-    if let Some(file) = &pmdtools {
+    let to_stdout = run
+        .writes
+        .as_ref()
+        .filter(|_| !run.args.iter().any(|arg| arg == OUT));
+    if let Some(file) = pmdtools.as_ref().or(to_stdout) {
         let target = work.original.join(&run.name).join(file);
         fs::create_dir_all(target.parent().expect("a file in a folder"))?;
         fs::copy(work.logs.join(format!("{label}.stdout")), &target)?;
@@ -822,7 +966,7 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
     let mut ours = Command::new(binary);
     ours.current_dir(&work.ours)
         .args(run.our_args())
-        .args(["-o", &folder])
+        .args(run.our_output())
         .stdin(Stdio::null());
     let started = Instant::now();
     let our_code = run_logged(ours, &work.logs, &format!("{}.ours", run.name))?;
@@ -835,7 +979,8 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
     threaded
         .current_dir(&work.threaded)
         .args(run.our_args())
-        .args(["-o", &folder, "--threads", &THREADS.to_string()])
+        .args(run.our_output())
+        .args(["--threads", &THREADS.to_string()])
         .stdin(Stdio::null());
     let threaded_code = run_logged(threaded, &work.logs, &format!("{}.ours-threads", run.name))?;
     let threaded_stderr =
@@ -853,7 +998,14 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
             .collect()
     };
     let mut original_files = golden::read_tree(&work.original.join(&run.name))?;
-    let all_ours = golden::read_tree(&work.ours.join(&folder))?;
+    let mut all_ours = golden::read_tree(&work.ours.join(&folder))?;
+    if run.writes.is_some() {
+        for files in [&mut original_files, &mut all_ours] {
+            for (name, bytes) in files.iter_mut() {
+                *bytes = comparable_reads(name, bytes)?;
+            }
+        }
+    }
     // A folder that only this tool writes, as the run states (D-11), has
     // plots that the original tool does not have either.
     let (original_plots, mut our_plots) = (plots(&original_files), plots(&all_ours));
@@ -892,8 +1044,21 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
     let comparison = Comparison::of(&original_files, &our_files);
     let rows = pmdtools
         .as_ref()
+        .or(run.writes.as_ref())
         .filter(|file| comparison.different.contains(file))
-        .map(|file| rows_that_differ(&original_files[file], &our_files[file]));
+        .map(|file| {
+            let (original, ours) = (&original_files[file], &our_files[file]);
+            if run.writes.is_some() {
+                reads_that_differ(original, ours)
+            } else {
+                rows_that_differ(original, ours)
+            }
+        });
+    // What is left of a file of reads is one line for each.
+    let compared_reads = run.writes.as_ref().map(|file| {
+        let lines = |bytes: &Vec<u8>| bytes.iter().filter(|byte| **byte == b'\n').count();
+        original_files.get(file).map_or(0, lines) as u64
+    });
 
     let mut problems = Vec::new();
     if original_code != Some(0) {
@@ -903,6 +1068,9 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
         problems.push(format!("this tool ended with {our_code:?}"));
     }
     problems.extend(comparison.verdict(run));
+    if compared_reads == Some(0) {
+        problems.push("the original tool wrote no read".to_owned());
+    }
     if run.original == ORIGINAL
         && original_code == Some(0)
         && our_code == Some(0)
@@ -912,7 +1080,12 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
             "the plot files have other names: {original_plots:?} and {our_plots:?}"
         ));
     }
-    let threaded_files = golden::read_tree(&work.threaded.join(&folder))?;
+    let mut threaded_files = golden::read_tree(&work.threaded.join(&folder))?;
+    if run.writes.is_some() {
+        for (name, bytes) in &mut threaded_files {
+            *bytes = comparable_reads(name, bytes)?;
+        }
+    }
     if threaded_code != our_code {
         problems.push(format!(
             "with {THREADS} threads this tool ended with {threaded_code:?}"
@@ -933,11 +1106,48 @@ fn execute(run: &Run, original: &Tool, binary: &Path, work: &Work, root: &Path) 
         comparison,
         not_yet,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
-        reads: reads_counted(&stderr),
+        reads: compared_reads.or_else(|| reads_counted(&stderr)),
         rows,
         original_seconds,
         our_seconds,
     })
+}
+
+/// How two files of reads or scores differ, as [`comparable_reads`] gives
+/// them: the lines of the longer one that the other does not have, its lines,
+/// and the largest difference between two scores of the same read, 0 for
+/// files without scores.
+fn reads_that_differ(original: &[u8], ours: &[u8]) -> (usize, usize, f64) {
+    let (original, ours) = (
+        String::from_utf8_lossy(original),
+        String::from_utf8_lossy(ours),
+    );
+    let count = |text: &str| {
+        let mut lines: BTreeMap<String, usize> = BTreeMap::new();
+        for line in text.lines() {
+            *lines.entry(line.to_owned()).or_default() += 1;
+        }
+        lines
+    };
+    let (a, b) = (count(&original), count(&ours));
+    let missing = |from: &BTreeMap<String, usize>, of: &BTreeMap<String, usize>| -> usize {
+        of.iter()
+            .map(|(line, n)| n.saturating_sub(from.get(line).copied().unwrap_or(0)))
+            .sum()
+    };
+    let differing = missing(&a, &b).max(missing(&b, &a));
+    let total = original.lines().count().max(ours.lines().count());
+    let largest = original
+        .lines()
+        .zip(ours.lines())
+        .filter_map(|(a, b)| {
+            let (a, b): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+            // The four columns of the scores of one read.
+            (a.len() == 4 && b.len() == 4 && a[..2] == b[..2])
+                .then(|| Some((a[2].parse::<f64>().ok()? - b[2].parse::<f64>().ok()?).abs()))?
+        })
+        .fold(0.0, f64::max);
+    (differing, total, largest)
 }
 
 /// How two tables of PMDtools differ: the rows after the header that differ,
@@ -1256,6 +1466,8 @@ fn tool_name(key: &str) -> &str {
         ORIGINAL => "DamageProfiler",
         MAPDAMAGE => "mapDamage",
         PMDTOOLS => "PMDtools",
+        PMDSHODH => "pmdshodh",
+        BAMUTIL => "bamUtil",
         other => other,
     }
 }
@@ -1304,6 +1516,8 @@ fn record(
     let (dp_runs, dp_files, dp_name) = against(ORIGINAL);
     let (md_runs, md_files, md_name) = against(MAPDAMAGE);
     let (pm_runs, pm_files, pm_name) = against(PMDTOOLS);
+    let (ps_runs, ps_files, ps_name) = against(PMDSHODH);
+    let (bu_runs, bu_files, bu_name) = against(BAMUTIL);
 
     let mut text = String::new();
     writeln!(text, "# Differential runs on real data\n")?;
@@ -1313,12 +1527,12 @@ fn record(
     )?;
     writeln!(
         text,
-        "Each run gives an original tool and this tool the same input, in directories where the input has the same path, and compares the files the original writes, byte for byte. Against {dp_name}, `damageprofiler-rs legacy` gets the same arguments, and every file DamageProfiler writes is compared except its log and its plots. Against {md_name}, `damageprofiler-rs profile` writes mapDamage's tables with `--emit mapdamage-2.2.3`, and mapDamage is told to write into the folder where `profile` puts them; the tables are compared without their first line, which names the program, and the rows of `lgdistribution.txt` in the order of strand and length, since mapDamage writes them in the order it first saw them. Its plots and its log are not compared. Against {pm_name}, which reads SAM on standard input and writes one table to standard output, `profile` gets the same SAM file and writes PMDtools' files with `--emit pmdtools-0.60`, and the table is compared with the file of the same name; a run can state deviations of PMDtools by which that file differs, and the record says by how much. The datasets are those of [data/datasets.toml](../../data/datasets.toml).\n"
+        "Each run gives an original tool and this tool the same input, in directories where the input has the same path, and compares the files the original writes, byte for byte. Against {dp_name}, `damageprofiler-rs legacy` gets the same arguments, and every file DamageProfiler writes is compared except its log and its plots. Against {md_name}, `damageprofiler-rs profile` writes mapDamage's tables with `--emit mapdamage-2.2.3`, and mapDamage is told to write into the folder where `profile` puts them; the tables are compared without their first line, which names the program, and the rows of `lgdistribution.txt` in the order of strand and length, since mapDamage writes them in the order it first saw them. Its plots and its log are not compared. Against {pm_name}, which reads SAM on standard input and writes one table to standard output, `profile` gets the same SAM file and writes PMDtools' files with `--emit pmdtools-0.60`, and the table is compared with the file of the same name; a run can state deviations of PMDtools by which that file differs, and the record says by how much. Some runs compare reads or their PMD scores: those of {pm_name} and {ps_name} with those of `score`, and those of `trimBam` of {bu_name} with those of `trim`. Reads are compared in every field and tag, with the tags in the order of their names and without the header; scores to three decimals, with the number of bases they come from. The datasets are those of [data/datasets.toml](../../data/datasets.toml).\n"
     )?;
     writeln!(text, "## Result\n")?;
     writeln!(
         text,
-        "- {} runs, {files} files of the original tools compared, **{identical} identical**: {dp_runs} runs against {dp_name} with {dp_files} files, {md_runs} against {md_name} with {md_files} files, {pm_runs} against {pm_name} with {pm_files} files. The runs counted {} reads together; a file that several runs use counts in each.",
+        "- {} runs, {files} files of the original tools compared, **{identical} identical**: {dp_runs} runs against {dp_name} with {dp_files} files, {md_runs} against {md_name} with {md_files} files, {pm_runs} against {pm_name} with {pm_files} files, {ps_runs} against {ps_name} with {ps_files}, {bu_runs} against {bu_name} with {bu_files}. The runs counted or compared {} reads together; a file that several runs use counts in each.",
         runs.len(),
         grouped(reads)
     )?;
@@ -1338,6 +1552,27 @@ fn record(
     }
     for (run, outcome) in runs {
         if let (Some(deviation), Some((differing, rows, largest)), Some(file)) =
+            (&run.deviation, outcome.rows, &run.writes)
+        {
+            writeln!(
+                text,
+                "- `{}` shows the registered {} {deviation} ([docs/deviations.md](../../docs/deviations.md)): {} of the {} reads of `{file}` {}{}.",
+                run.name,
+                if deviation.contains(',') {
+                    "deviations"
+                } else {
+                    "deviation"
+                },
+                grouped(differing as u64),
+                grouped(rows as u64),
+                if differing == 1 { "differs" } else { "differ" },
+                if file == SCORES {
+                    format!(", their scores by at most {largest:.3}")
+                } else {
+                    String::new()
+                }
+            )?;
+        } else if let (Some(deviation), Some((differing, rows, largest)), Some(file)) =
             (&run.deviation, outcome.rows, run.pmdtools_file())
         {
             writeln!(
@@ -1413,6 +1648,12 @@ fn record(
     if pm_runs > 0 {
         text.push_str(&pinned("PMDtools", &tools[PMDTOOLS]));
     }
+    if ps_runs > 0 {
+        text.push_str(&pinned("pmdshodh", &tools[PMDSHODH]));
+    }
+    if bu_runs > 0 {
+        text.push_str(&pinned("bamUtil", &tools[BAMUTIL]));
+    }
     text.push_str(&pinned(
         "samtools, for the derived inputs",
         &tools["samtools"],
@@ -1428,11 +1669,11 @@ fn record(
     writeln!(text, "\n## Runs\n")?;
     writeln!(
         text,
-        "The command of DamageProfiler 1.1 is `damageprofiler` followed by its arguments below and `-o out/<run>`, and that of this tool `damageprofiler-rs legacy` followed by the same. The command of mapDamage 2.2.3 is `mapDamage` followed by its arguments and `-d out/<run>/compat/mapdamage/results_<input>`, where `<input>` is the name of the input without its extension, and that of this tool `damageprofiler-rs` followed by its arguments and `-o out/<run>`. The command of PMDtools 0.60 is `pmdtools` followed by its arguments, with `< input` on standard input, and its standard output is `out/<run>/compat/pmdtools/deamination.txt`, or `platypus.txt` with `--platypus`.\n"
+        "The command of DamageProfiler 1.1 is `damageprofiler` followed by its arguments below and `-o out/<run>`, and that of this tool `damageprofiler-rs legacy` followed by the same. The command of mapDamage 2.2.3 is `mapDamage` followed by its arguments and `-d out/<run>/compat/mapdamage/results_<input>`, where `<input>` is the name of the input without its extension, and that of this tool `damageprofiler-rs` followed by its arguments and `-o out/<run>`. The command of PMDtools 0.60 is `pmdtools` followed by its arguments, with `< input` on standard input, and its standard output is `out/<run>/compat/pmdtools/deamination.txt`, or `platypus.txt` with `--platypus`. In a run that compares reads or scores, the output is `out/<run>/reads.sam` or `out/<run>/scores.tsv`: for the original in place of `{{out}}`, or its standard output, and for this tool with `-o` or `--table`.\n"
     )?;
     writeln!(
         text,
-        "| Run | What it covers | Original | Its arguments | Arguments of this tool | Reads counted | Files compared | Identical |\n| --- | --- | --- | --- | --- | ---: | ---: | ---: |"
+        "| Run | What it covers | Original | Its arguments | Arguments of this tool | Reads | Files compared | Identical |\n| --- | --- | --- | --- | --- | ---: | ---: | ---: |"
     )?;
     let code = |line: String| format!("`{}`", line.replace('|', "\\|"));
     for (run, outcome) in runs {
@@ -1631,7 +1872,12 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
             outcome.our_seconds
         );
         if let Some((differing, rows, largest)) = outcome.rows {
-            println!("          {differing} of {rows} rows differ, by at most {largest:.5}");
+            let what = if run.writes.is_some() {
+                "reads"
+            } else {
+                "rows"
+            };
+            println!("          {differing} of {rows} {what} differ, by at most {largest:.5}");
         }
         if let Some(problem) = &outcome.problem {
             println!("          {problem}");
@@ -1643,7 +1889,9 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     let plain: Vec<&Run> = runs
         .iter()
         .copied()
-        .filter(|run| run.deviation.is_none() && run.original != PMDTOOLS)
+        .filter(|run| {
+            run.deviation.is_none() && [ORIGINAL, MAPDAMAGE].contains(&run.original.as_str())
+        })
         .collect();
     let downstream = if plain.is_empty() {
         // MultiQC has nothing to read that both tools are expected to write alike.
@@ -1659,8 +1907,8 @@ pub fn run(filter: Option<&str>, write_record: bool) -> Result<()> {
     match &downstream.problem {
         None if plain.is_empty() => {
             println!(
-                "skipped   MultiQC: every chosen run has a registered deviation or is one \
-                 against PMDtools"
+                "skipped   MultiQC: no chosen run against DamageProfiler or mapDamage without a \
+                 registered deviation"
             );
         }
         None => println!(
@@ -1754,6 +2002,7 @@ mod tests {
             covers: "c".into(),
             original: ORIGINAL.into(),
             args: vec!["-i".into(), "data/a/b.bam".into()],
+            writes: None,
             stdin: None,
             ours: Vec::new(),
             deviation: (!only_ours.is_empty()).then(|| "D-11".to_string()),
@@ -1999,6 +2248,74 @@ mod tests {
             Some("compat/mapdamage/results_JK2782.mapped")
         );
         assert_eq!(run.our_args()[..2], ["legacy", "--no-stats"]);
+    }
+
+    #[test]
+    fn reads_are_compared_whatever_the_order_of_their_tags() {
+        let one = "@HD\tVN:1.6\nr\t0\tc\t1\t9\t2M\t*\t0\t0\tAC\tII\tNM:i:0\tMD:Z:2\n";
+        let other = "@PG\tID:x\nr\t0\tc\t1\t9\t2M\t*\t0\t0\tAC\tII\tMD:Z:2\tNM:i:0\n";
+        let of = |text: &str| comparable_reads("x/reads.sam", text.as_bytes()).unwrap();
+        assert_eq!(of(one), of(other));
+        assert_ne!(of(one), of(&other.replace("AC", "AN")));
+        assert_ne!(of(one), of(&other.replace("MD:Z:2", "MD:Z:1A")));
+        // Reads without tags stay as they are.
+        assert_eq!(of("r\t4\t*\n"), b"r\t4\t*\n");
+    }
+
+    #[test]
+    fn scores_are_compared_to_three_decimals() {
+        let of = |text: &str| comparable_reads("scores.tsv", text.as_bytes());
+        let ours = of(
+            "read\tflag\treference\tposition\tscore\tsites\na\t0\tc\t1\t1.235\t4\nb\t4\t*\t0\tNA\t0\nc\t0\tc\t1\t-0.0\t0\n",
+        );
+        let theirs = of("read_name\tflag\tpmds\tn_sites\na\t0\t1.23456\t4\nc\t0\t0\t0\n");
+        let ours = ours.unwrap();
+        assert_eq!(ours, theirs.unwrap());
+        assert_eq!(ours, b"a\t0\t1.235\t4\nc\t0\t0.000\t0\n");
+        assert!(of("read\tflag\n").is_err());
+    }
+
+    #[test]
+    fn the_reads_that_differ_are_counted() {
+        let a = b"a\t0\t1.000\t4\nb\t0\t2.000\t4\nc\t0\t3.000\t4\n";
+        let b = b"a\t0\t1.000\t4\nb\t0\t2.500\t4\nc\t0\t3.000\t5\n";
+        assert_eq!(reads_that_differ(a, a), (0, 3, 0.0));
+        assert_eq!(reads_that_differ(a, b), (2, 3, 0.5));
+        // A read that one of them does not have, also if it is there twice.
+        assert_eq!(reads_that_differ(b"x\nx\n", b"x\n"), (1, 2, 0.0));
+        assert_eq!(reads_that_differ(b"", b"x\n"), (1, 1, 0.0));
+    }
+
+    #[test]
+    fn a_run_that_compares_reads_is_checked() {
+        let text = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
+        let good = || {
+            let mut run = a_run(&[]);
+            run.deviation = None;
+            run.original = BAMUTIL.into();
+            run.writes = Some(READS.into());
+            run.args = text(&["data/a.bam", OUT, "2"]);
+            run.ours = text(&["trim", "-i", "data/a.bam", "--output-format", "sam"]);
+            run
+        };
+        validate_reads(&good()).unwrap();
+        assert_eq!(
+            good().our_output()[1],
+            format!("{}/reads.sam", output_folder(&good()))
+        );
+        let mistakes: [fn(&mut Run); 6] = [
+            |run| run.writes = Some("reads.bam".into()),
+            |run| run.original = MAPDAMAGE.into(),
+            |run| run.ours[0] = "score".into(),
+            |run| run.ours[2] = "data/b.bam".into(),
+            |run| run.ours[4] = "bam".into(),
+            |run| run.args.push(OUT.into()),
+        ];
+        for (number, mistake) in mistakes.iter().enumerate() {
+            let mut run = good();
+            mistake(&mut run);
+            assert!(validate_reads(&run).is_err(), "{number}");
+        }
     }
 
     #[test]

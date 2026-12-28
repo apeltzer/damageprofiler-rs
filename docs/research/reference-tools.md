@@ -159,7 +159,7 @@ MultiQC's `mapdamage` module also matches `3pGtoA_freq.txt`, `5pCtoT_freq.txt` a
 ### What reads mapDamage's `misincorporation.txt`
 
 - gargammel 1.3.1, `mapDamage2prof` and `deamSim -mapdamage` (each with its own copy of the parser, in `src/mapDamage2prof.cpp` and `src/deamSim.cpp`): skips exactly three lines, takes the fourth for the column names and requires the twelve after the ninth to be substitutions such as `G>A`. A table of mapDamage's `-Q` has a fourth comment line, and both stop with `Parsing error for misincorporation file … wrong header field` (M4-10).
-- pmd-mask 0.3.2 (`src/misincorporation/mod.rs`): reads it as tab-separated with a line of column names, skips lines that begin with `#`, and uses `Chr`, `End`, `Std`, `Pos`, `C`, `G`, `C>T` and `G>A`. Not run (M4-10).
+- pmd-mask 0.3.2 (`src/misincorporation/mod.rs`): reads it as tab-separated with a line of column names, skips lines that begin with `#`, and uses `Chr`, `End`, `Std`, `Pos`, `C`, `G`, `C>T` and `G>A`. Run with M6-06: it makes the same of the tables of this tool and of mapDamage.
 
 ### Bugs in the released 1.1
 
