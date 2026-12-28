@@ -83,7 +83,11 @@ damageprofiler-rs score -i sample.bam -o ancient.bam --threshold 3
 damageprofiler-rs score -i sample.bam --table scores.tsv --library ss --treatment half
 ```
 
-`--compat pmdtools-0.60` gives the scores of PMDtools 0.60 with its slips.
+`--compat pmdtools-0.60` gives the scores of PMDtools 0.60 with its slips. `profile` can write the same files in its own pass ([docs/profile-output.md](docs/profile-output.md#scores-in-the-same-pass)):
+
+```sh
+damageprofiler-rs profile -i sample.bam -o results/ --score-output scored.bam --score-table scores.tsv
+```
 
 `rescale` lowers the base qualities of `C>T` and `G>A` by how likely they are damage, as mapDamage does with `--rescale` ([docs/rescale-output.md](docs/rescale-output.md)):
 

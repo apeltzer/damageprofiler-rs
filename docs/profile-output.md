@@ -530,7 +530,30 @@ Which reads are counted is decided as for the other files: the [filters](#filter
 
 Where they differ from PMDtools' files, [docs/deviations.md](deviations.md#pmdtools-060) says so, D-27 to D-33: the CpG context of a base next to the ends of the read, a deletion or an insertion, read bases after a deletion in a clipped read, reads without `MD` tags, letters other than `A`, `C`, `G`, `T`, `N`, `Y` and `R`, and flags. `--first` fails in PMDtools 0.60; `first.txt` is what it computes. The cases under `tests/golden/pmdtools/` were recorded from the pinned PMDtools and are compared by `tests/pmdtools.rs`, and `cargo xtask differential` compares runs on real data ([tests/differential/record.md](../tests/differential/record.md)).
 
-Not written: PMDtools' PMD scores, its filtering of reads by them and its other outputs.
+Not written: PMDtools' other outputs. The PMD scores of the reads come from [`score`](score-output.md), or from [the same pass](#scores-in-the-same-pass).
+
+## Scores in the same pass
+
+```sh
+damageprofiler-rs profile -i sample.bam -o results/ --score-output scored.bam --score-table scores.tsv
+```
+
+writes what [`score`](score-output.md) writes, while the input is read once. The files of the profile and those of the scores are the same as from two runs; only the command line in the `@PG` line of the reads differs.
+
+| `profile` | `score` |
+| --- | --- |
+| `--score-output`, `--score-table` | `--output`, `--table` |
+| `--score-output-format` | `--output-format` |
+| `--score-threshold`, `--score-upper-threshold` | `--threshold`, `--upper-threshold` |
+| `--score-no-tag` | `--no-tag` |
+| `-r`, `--library`, `--treatment`, `--min-baseq`, `--threads` | the same; they hold for the profile and the scores |
+
+- **Every read of the input is scored and written**, whichever are counted: the [filters](#filters), `--references`, `--regions` and `--subsample` are for the profile only. The whole input is read, also if it has an [index](#the-index). `--max-reads` ends the pass early and cannot be combined with scores.
+- **Every read that is chosen is counted**, whatever its score. For a profile of the reads above a threshold, run `profile` on the file that holds them.
+- `--mask-bed` does not change the scores.
+- An input that `score` cannot work on ends the run, also if `profile` alone would leave the read out: a mapped read without an `MD` tag needs `-r`.
+- For the scores of PMDtools, with its slips, use `score --compat pmdtools-0.60`.
+- If the run ends with an error, the files of the scores may be incomplete, and none of the profile is written.
 
 ## Exit codes
 

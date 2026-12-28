@@ -75,6 +75,7 @@ use crate::library::{Library, Strandedness, Treatment};
 use crate::mapdamage::MapDamage;
 use crate::mask::{Mask, MaskedBases, Masking};
 use crate::pairs::{FragmentEnd, Mate, Pairs, fragment_flanks, fragment_length};
+use crate::pass::PassError;
 use crate::pattern::{Pattern, PatternCheck, Sites};
 use crate::plot::{Curve, DamagePlot, Drawing, Ends, Histogram, Kind, Panel, Style, reads_text};
 use crate::pmdtools::Pmdtools;
@@ -85,6 +86,7 @@ use crate::resolve::{
     Composition, Compositions, Origin, ReferenceResolver, ResolveError, composition,
 };
 use crate::sampling::{Sampling, Subsample};
+use crate::score;
 use crate::selection::{Place, Selection};
 use crate::source::{Header, RawRecords, ReadError, RecordSource};
 use crate::statistics::Summary;
@@ -195,6 +197,9 @@ impl SkipReason {
 /// Why counting stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
+    /// The reads could not be scored or written in the same pass.
+    #[error(transparent)]
+    Score(#[from] PassError),
     /// The input could not be read.
     #[error(transparent)]
     Read(#[from] ReadError),
@@ -794,6 +799,34 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     emit: Emit,
     threads: Threads,
 ) -> Result<Profile, ProfileError> {
+    count_and_score(
+        source, reference, window, by, sampling, selection, mask, filter, emit, None, threads,
+    )
+    .map(|(profile, _)| profile)
+}
+
+/// [`count_selected`], and in the same pass the scores of `scores`, if any
+/// are asked for, as [`score::score`] gives them: for every record that
+/// `source` hands out, whatever is counted. The mask does not change them.
+///
+/// # Panics
+///
+/// If reads are scored with a limit on the reads that are counted, which
+/// would end the pass before every read has its score.
+#[allow(clippy::too_many_arguments)]
+pub fn count_and_score<S: RecordSource + ?Sized>(
+    source: &mut S,
+    reference: Option<&dyn ReferenceProvider>,
+    window: Window,
+    by: &By,
+    sampling: &Sampling,
+    selection: Option<&Selection>,
+    mask: Option<&Mask>,
+    filter: &ReadFilter,
+    emit: Emit,
+    scores: Option<score::Work<'_>>,
+    threads: Threads,
+) -> Result<(Profile, Option<score::Totals>), ProfileError> {
     let header = source.header().clone();
     let around = if reference.is_some() {
         window.around
@@ -827,50 +860,56 @@ pub fn count_selected<S: RecordSource + ?Sized>(
     let mut examples = Vec::new();
     let stratifier = (!by.is_empty()).then(|| Stratifier::new(&header, by));
     let shared = Shared::new(threads);
-    let counters = pool::run_up_to(
-        source,
-        threads,
-        sampling.max_reads.map(NonZero::get),
-        || ProfileCounter {
-            resolver: match &compositions {
-                Some(compositions) => ReferenceResolver::new(&header, reference)
-                    .with_flanks(wanted)
-                    .with_compositions(compositions),
-                None => ReferenceResolver::new(&header, reference).with_flanks(wanted),
-            },
-            sums: Profile {
-                mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
-                pmdtools: profile.pmdtools.as_ref().map(Pmdtools::empty_like),
-                pairs,
-                ..Profile::new(window, around)
-            },
-            groups: stratifier
-                .as_ref()
-                .map(|stratifier| (stratifier, shared.local())),
-            subsample: sampling.subsample,
-            selection,
-            mask,
-            masked: MaskedBases::default(),
-            filter: *filter,
-            used: 0,
-            flanked: around > 0,
-            sequences: if around > 0 {
-                vec![false; header.references.len()]
-            } else {
-                Vec::new()
-            },
-            five: Vec::new(),
-            three: Vec::new(),
+    let counter = || ProfileCounter {
+        resolver: match &compositions {
+            Some(compositions) => ReferenceResolver::new(&header, reference)
+                .with_flanks(wanted)
+                .with_compositions(compositions),
+            None => ReferenceResolver::new(&header, reference).with_flanks(wanted),
         },
-        |batch: Vec<String>| {
-            let room = EXAMPLES - examples.len();
-            examples.extend(batch.into_iter().take(room));
+        sums: Profile {
+            mapdamage: profile.mapdamage.as_ref().map(MapDamage::empty_like),
+            pmdtools: profile.pmdtools.as_ref().map(Pmdtools::empty_like),
+            pairs,
+            ..Profile::new(window, around)
         },
-    )
-    .map_err(|stop| match stop {
-        Stop::Read(error) => ProfileError::Read(error),
-        Stop::Count(error) => error,
-    })?;
+        groups: stratifier
+            .as_ref()
+            .map(|stratifier| (stratifier, shared.local())),
+        subsample: sampling.subsample,
+        selection,
+        mask,
+        masked: MaskedBases::default(),
+        filter: *filter,
+        used: 0,
+        flanked: around > 0,
+        sequences: if around > 0 {
+            vec![false; header.references.len()]
+        } else {
+            Vec::new()
+        },
+        five: Vec::new(),
+        three: Vec::new(),
+    };
+    let in_order = |batch: Vec<String>| {
+        let room = EXAMPLES - examples.len();
+        examples.extend(batch.into_iter().take(room));
+    };
+    let most = sampling.max_reads.map(NonZero::get);
+    let (counters, totals) = match scores {
+        None => pool::run_up_to(source, threads, most, counter, in_order)
+            .map(|counters| (counters, None))
+            .map_err(|stop| match stop {
+                Stop::Read(error) => ProfileError::Read(error),
+                Stop::Count(error) => error,
+            })?,
+        Some(work) => {
+            assert!(most.is_none(), "every read is scored");
+            let (counters, totals) =
+                score::score_beside(source, reference, work, threads, counter, in_order)?;
+            (counters, Some(totals))
+        }
+    };
     let mut locals = Vec::new();
     let mut sequences = vec![
         false;
@@ -906,7 +945,7 @@ pub fn count_selected<S: RecordSource + ?Sized>(
             });
         }
     }
-    Ok(profile)
+    Ok((profile, totals))
 }
 
 /// The bases of the sequences marked in `sequences`, as far as the reference

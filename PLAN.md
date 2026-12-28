@@ -187,6 +187,7 @@ Options specific to `profile`:
 | --- | --- |
 | Counting | `--window` (positions per end), `--around` (flanking reference bases), `--by reference,sample,library,read-group`, `--min-reads-per-stratum` |
 | Output | `-o/--outdir`, `--emit dp-1.1,mapdamage-2.2.3,pmdtools-0.60` (repeatable), `--no-plots`, `--no-report`, `--plot-positions`, `--ymax`, `--title` |
+| Scores in the same pass | `--score-output`, `--score-table`, `--score-output-format`, `--score-threshold`, `--score-upper-threshold`, `--score-no-tag`, as built in M6-05 ([decision record](docs/decisions/0037-one-pass.md)) |
 
 `legacy` accepts exactly the Java 1.1 flags: `-i -o -r -t -s -sf -l -title -yaxis_dp_max -color_c_t -color_g_a -color_insertions -color_deletions -color_other -only_merged -sslib -h -v`. The Java flags are single-dash with multi-character names, which a standard Rust argument parser does not accept, so `legacy` reads its arguments itself. Running with no arguments, which starts the Java GUI, prints an error that points to the original tool.
 
@@ -583,7 +584,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M6-02 `score`: PMD score, `DS` tag, table, filter; library and CpG modes; `pmdtools-0.60` mode
 - [x] M6-03 `rescale`: mapDamage algorithm and `MR` tag; byte comparison on mapDamage's fixture and on real data
 - [x] M6-04 `trim`: mask or soft-clip per end with library presets; frequency-threshold masking
-- [ ] M6-05 Profile, score and write in one pass
+- [x] M6-05 Profile, score and write in one pass
 - [ ] M6-06 Differential tests against PMDtools, pmdshodh, bamUtil trimBam, pmd-mask
 
 ### M7: benchmark
