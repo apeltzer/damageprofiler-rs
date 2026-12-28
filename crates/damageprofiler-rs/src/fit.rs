@@ -14,6 +14,9 @@ use clap::{Args, ValueEnum};
 use damageprofiler_core::briggs::mcmc::{
     Chain, ChainOptions, iterations_csv, quantile, sample, summarise, summary_csv,
 };
+use damageprofiler_core::briggs::predict::{
+    Correction, Predictions, correction, correction_csv, predictions,
+};
 use damageprofiler_core::briggs::{
     Composition, Data, Estimate, Fit, FitOptions, Model, NickModel, Smoother, fit, pairs_from,
 };
@@ -68,7 +71,8 @@ impl Ends {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Format {
     /// Stats_out_MCMC_iter.csv, Stats_out_MCMC_iter_summ_stat.csv,
-    /// Stats_out_MCMC_trace.pdf and Stats_out_MCMC_hist.pdf of mapDamage
+    /// Stats_out_MCMC_correct_prob.csv, and the plots Stats_out_MCMC_trace.pdf,
+    /// Stats_out_MCMC_hist.pdf and Stats_out_MCMC_post_pred.pdf of mapDamage
     /// 2.2.3, of all reads, in compat/mapdamage/results_<input name>/
     #[value(name = "mapdamage-2.2.3")]
     MapDamage,
@@ -115,7 +119,8 @@ pub struct Options {
     threads: u32,
 
     /// Also draw from the posterior distribution of the parameters, with the
-    /// Markov chain and the priors of mapDamage, and write posterior.tsv
+    /// Markov chain and the priors of mapDamage, and write posterior.tsv and
+    /// correction.tsv
     #[arg(long, help_heading = "Posterior distribution")]
     mcmc: bool,
 
@@ -226,12 +231,17 @@ struct Row {
 
 struct Posterior {
     rows: Vec<Row>,
-    /// The draws, kept for the files of mapDamage alone.
-    chain: Option<Chain>,
+    /// How likely a substitution is damage, at each position.
+    correction: Vec<Correction>,
+    /// The draws and what they predict, for the files of mapDamage alone.
+    kept: Option<(Chain, Vec<Predictions>)>,
 }
 
+/// Draws of which the posterior-predictive plot is made, as in mapDamage.
+const PREDICTED: usize = 10_000;
+
 impl Posterior {
-    fn new(chain: Chain, keep: bool) -> Self {
+    fn new(model: &Model, chain: Chain, keep: Option<u64>) -> Self {
         let rows = chain
             .parameters
             .iter()
@@ -255,7 +265,11 @@ impl Posterior {
             .collect();
         Self {
             rows,
-            chain: keep.then_some(chain),
+            correction: correction(model, &chain),
+            kept: keep.map(|seed| {
+                let predicted = predictions(model, &chain, PREDICTED, seed);
+                (chain, predicted)
+            }),
         }
     }
 }
@@ -291,7 +305,13 @@ fn on_threads<T: Send>(n: usize, threads: u32, work: impl Fn(usize) -> T + Sync)
 }
 
 /// The files of mapDamage, by name.
-fn mapdamage_files(chain: &Chain, input: &str) -> Vec<(&'static str, Vec<u8>)> {
+fn mapdamage_files(
+    chain: &Chain,
+    correction: &[Correction],
+    predicted: &[Predictions],
+    five_prime: usize,
+    input: &str,
+) -> Vec<(&'static str, Vec<u8>)> {
     let columns = chain.columns();
     let traces: Vec<Trace<'_>> = columns
         .iter()
@@ -299,6 +319,8 @@ fn mapdamage_files(chain: &Chain, input: &str) -> Vec<(&'static str, Vec<u8>)> {
         .collect();
     let trace = plot::chain::traces("Draws from the posterior distribution", input, &traces);
     let histogram = plot::chain::histograms("Posterior distribution", input, &traces);
+    let prediction =
+        plot::predictive::predictive("Posterior prediction", input, predicted, five_prime);
     vec![
         (
             "Stats_out_MCMC_iter.csv",
@@ -315,6 +337,14 @@ fn mapdamage_files(chain: &Chain, input: &str) -> Vec<(&'static str, Vec<u8>)> {
         (
             "Stats_out_MCMC_hist.pdf",
             plot::pdf("Posterior distribution", &[&histogram]),
+        ),
+        (
+            "Stats_out_MCMC_post_pred.pdf",
+            plot::pdf("Posterior prediction", &[&prediction]),
+        ),
+        (
+            "Stats_out_MCMC_correct_prob.csv",
+            correction_csv(correction, five_prime).into_bytes(),
         ),
     ]
 }
@@ -435,7 +465,7 @@ fn run(options: &Options) -> Result<(), Failure> {
             if let (Some(chain_options), Some(fit)) = (&chain_options, &result) {
                 let chain = sample(&model, fit, fit_options, chain_options);
                 let keep = options.emit.is_some() && stratum == "all";
-                posterior = Some(Posterior::new(chain, keep));
+                posterior = Some(Posterior::new(&model, chain, keep.then_some(options.seed)));
             }
         }
         Ok(Fitted {
@@ -463,6 +493,12 @@ fn run(options: &Options) -> Result<(), Failure> {
     let mut draws = String::from(
         "stratum\treads\tparameter\tmean\tsd\tmedian\tlower\tupper\teffective_draws\tacceptance\n",
     );
+    let mut corrections = String::from("stratum\tend\tposition\tC>T\tG>A\n");
+    // Of the rows of the data, those of the 5' end come first.
+    let five_prime = match options.ends {
+        Ends::Both | Ends::Five => positions as usize,
+        Ends::Three => 0,
+    };
     let mut few = 0;
     let mut strata = Vec::new();
     for Fitted {
@@ -542,6 +578,32 @@ fn run(options: &Options) -> Result<(), Failure> {
                     .any(|row| row.effective_draws < FEW_DRAWS),
             );
             stratum_json["posterior"] = Value::Object(object);
+            let (five, three) = posterior.correction.split_at(five_prime);
+            let three: Vec<Correction> = three.iter().rev().copied().collect();
+            let mut by_end = serde_json::Map::new();
+            for (end, rows) in [("5p", five), ("3p", &three[..])] {
+                if rows.is_empty() {
+                    continue;
+                }
+                for (index, row) in rows.iter().enumerate() {
+                    writeln!(
+                        corrections,
+                        "{stratum}\t{end}\t{}\t{}\t{}",
+                        index + 1,
+                        number(row.c_to_t),
+                        number(row.g_to_a)
+                    )
+                    .expect("writing to a string");
+                }
+                let of = |value: fn(&Correction) -> f64| -> Vec<Value> {
+                    rows.iter().map(|row| json_number(value(row))).collect()
+                };
+                by_end.insert(
+                    end.to_owned(),
+                    json!({"C>T": of(|row| row.c_to_t), "G>A": of(|row| row.g_to_a)}),
+                );
+            }
+            stratum_json["correction"] = Value::Object(by_end);
         }
         strata.push(stratum_json);
     }
@@ -581,14 +643,26 @@ fn run(options: &Options) -> Result<(), Failure> {
     ];
     if options.mcmc {
         files.push((options.outdir.join("posterior.tsv"), draws.into_bytes()));
+        files.push((
+            options.outdir.join("correction.tsv"),
+            corrections.into_bytes(),
+        ));
     }
-    if let Some(chain) = fitted[0].posterior.as_ref().and_then(|p| p.chain.as_ref()) {
+    if let Some(posterior) = &fitted[0].posterior
+        && let Some((chain, predicted)) = &posterior.kept
+    {
         let folder = options
             .outdir
             .join("compat")
             .join("mapdamage")
             .join(mapdamage::folder(summary.input()));
-        for (name, content) in mapdamage_files(chain, summary.input()) {
+        for (name, content) in mapdamage_files(
+            chain,
+            &posterior.correction,
+            predicted,
+            five_prime,
+            summary.input(),
+        ) {
             files.push((folder.join(name), content));
         }
     }
