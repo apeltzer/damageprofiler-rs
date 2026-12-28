@@ -1,20 +1,19 @@
 //! One pass that gives every read its PMD score ([`crate::pmd`]) and writes
 //! the reads with it, a table of the scores, or both.
 
-use std::fmt;
-use std::io::{self, Write};
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::pass::{self, Batch, PassError, Skipped};
 use crate::pmd::{Pmdtools, Score, Scorer, names_udg};
-use crate::pool::{self, Counter, Stop, Threads};
+use crate::pool::{Counter, Stop, Threads};
 use crate::python_format;
 use crate::record::Record;
-use crate::reference::{ReferenceError, ReferenceProvider};
-use crate::resolve::{Origin, ReferenceResolver, ResolveError};
-use crate::sink::{AlignmentWriter, WholeRecord, WriteError, sam_line};
-use crate::source::{Header, RawRecords, ReadError, RecordSource};
+use crate::reference::ReferenceProvider;
+use crate::resolve::{Origin, ReferenceResolver};
+use crate::sink::{AlignmentWriter, WholeRecord, sam_line};
+use crate::source::{Header, RawRecords, RecordSource};
 use crate::tags::Tags;
-use crate::view::WalkError;
 
 /// The name of the tag that holds the score, as PMDtools has it.
 pub const TAG: [u8; 2] = *b"DS";
@@ -61,55 +60,6 @@ impl Settings {
     }
 }
 
-/// Why a read has no score.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unscored {
-    /// It is not mapped.
-    Unmapped,
-    /// It has no bases or no CIGAR string.
-    NoAlignment,
-    /// It has no base qualities.
-    NoQualities,
-    /// Its `MD` tag does not fit it, and there is no reference.
-    MdUnusable,
-    /// It runs past the end of its reference sequence.
-    PastReferenceEnd,
-    /// It is not placed on a reference sequence of the header.
-    Unplaced,
-    /// PMDtools 0.60 leaves it out, or ends with an error at it.
-    Pmdtools,
-}
-
-impl Unscored {
-    /// All reasons.
-    pub const ALL: [Self; 7] = [
-        Self::Unmapped,
-        Self::NoAlignment,
-        Self::NoQualities,
-        Self::MdUnusable,
-        Self::PastReferenceEnd,
-        Self::Unplaced,
-        Self::Pmdtools,
-    ];
-}
-
-impl fmt::Display for Unscored {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Unmapped => "not mapped",
-            Self::NoAlignment => "no bases or no CIGAR string",
-            Self::NoQualities => "no base qualities",
-            Self::MdUnusable => "an MD tag that does not fit the read",
-            Self::PastReferenceEnd => "past the end of the reference sequence",
-            Self::Unplaced => "not placed on a reference sequence",
-            Self::Pmdtools => {
-                "left out by PMDtools: no MD tag or one that does not fit, hard clips, padding, \
-                 skipped regions, or fewer than two base qualities"
-            }
-        })
-    }
-}
-
 /// What a run did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
@@ -117,8 +67,8 @@ pub struct Totals {
     pub records: u64,
     /// Those that are written, if any are.
     pub kept: u64,
-    /// Reads without a score by reason, in the order of [`Unscored::ALL`].
-    pub unscored: [u64; Unscored::ALL.len()],
+    /// Reads without a score by reason, in the order of [`Skipped::ALL`].
+    pub unscored: [u64; Skipped::ALL.len()],
     /// Reads whose `MD` tag gives other bases than the reference.
     pub md_differs: u64,
 }
@@ -137,51 +87,6 @@ impl Totals {
         }
         self.md_differs += other.md_differs;
     }
-}
-
-/// Why a run stopped.
-#[derive(Debug, thiserror::Error)]
-pub enum ScoreError {
-    /// The input could not be read.
-    #[error(transparent)]
-    Read(#[from] ReadError),
-    /// A read has no `MD` tag and no reference was given.
-    #[error("read {0}: it has no MD tag; give the reference the reads were aligned to")]
-    NoMd(String),
-    /// The reference could not be read, or lacks the sequence of a read.
-    #[error("read {read}: {source}")]
-    Reference {
-        /// The name of the read.
-        read: String,
-        /// What went wrong.
-        #[source]
-        source: ReferenceError,
-    },
-    /// A record contradicts itself.
-    #[error("read {read}: {source}")]
-    Record {
-        /// The name of the read.
-        read: String,
-        /// What went wrong.
-        #[source]
-        source: WalkError,
-    },
-    /// The reads could not be written.
-    #[error(transparent)]
-    Write(#[from] WriteError),
-    /// The table could not be written.
-    #[error("cannot write the table: {0}")]
-    Table(io::Error),
-    /// Writing failed; the reason is with the writer.
-    #[error("writing failed")]
-    Stopped,
-}
-
-/// What a batch gives: the reads to write and the lines of the table.
-#[derive(Default)]
-struct Batch {
-    reads: Vec<WholeRecord>,
-    lines: Vec<u8>,
 }
 
 struct ScoreCounter<'a> {
@@ -207,43 +112,24 @@ fn md_of(tags: &Tags) -> Option<&[u8]> {
 }
 
 impl ScoreCounter<'_> {
-    fn native(&mut self, record: &Record) -> Result<Result<Score, Unscored>, ScoreError> {
-        let read = || record.to_string();
-        if record.flags.is_unmapped() {
-            return Ok(Err(Unscored::Unmapped));
-        }
-        if record.sequence.is_empty() || record.cigar.is_empty() {
-            return Ok(Err(Unscored::NoAlignment));
-        }
-        if record.qualities.is_empty() {
-            return Ok(Err(Unscored::NoQualities));
-        }
-        let (aligned, origin) = match self.resolver.native(record) {
-            Ok(resolved) => resolved,
-            Err(ResolveError::NoMd) => return Err(ScoreError::NoMd(read())),
-            Err(ResolveError::Md(_) | ResolveError::Unusable { .. }) => {
-                return Ok(Err(Unscored::MdUnusable));
-            }
-            Err(ResolveError::PastTheEnd { .. }) => return Ok(Err(Unscored::PastReferenceEnd)),
-            Err(ResolveError::Unplaced) => return Ok(Err(Unscored::Unplaced)),
-            Err(ResolveError::Reference(source)) => {
-                let read = read();
-                return Err(ScoreError::Reference { read, source });
-            }
+    fn native(&mut self, record: &Record) -> Result<Result<Score, Skipped>, PassError> {
+        let (aligned, origin) = match pass::bases_under(&mut self.resolver, record)? {
+            Ok(found) => found,
+            Err(reason) => return Ok(Err(reason)),
         };
         if origin == (Origin::ReferenceOverMd { differs: true }) {
             self.totals.md_differs += 1;
         }
         match self.settings.scorer.score(record, &aligned) {
-            Ok(score) => Ok(score.ok_or(Unscored::NoQualities)),
-            Err(source) => {
-                let read = read();
-                Err(ScoreError::Record { read, source })
-            }
+            Ok(score) => Ok(score.ok_or(Skipped::NoQualities)),
+            Err(source) => Err(PassError::Record {
+                read: record.to_string(),
+                source,
+            }),
         }
     }
 
-    fn pmdtools(&mut self, whole: &WholeRecord) -> Result<Score, Unscored> {
+    fn pmdtools(&mut self, whole: &WholeRecord) -> Result<Score, Skipped> {
         self.line.clear();
         sam_line(whole, self.references, &mut self.line);
         md_of(&whole.tags)
@@ -252,7 +138,7 @@ impl ScoreCounter<'_> {
                 self.pmdtools
                     .score(&self.settings.scorer, &whole.record, md, udg)
             })
-            .ok_or(Unscored::Pmdtools)
+            .ok_or(Skipped::Pmdtools)
     }
 
     /// Counts a read with its score, adds its line to the table, and says
@@ -260,7 +146,7 @@ impl ScoreCounter<'_> {
     fn note(
         &mut self,
         record: &Record,
-        score: Result<Score, Unscored>,
+        score: Result<Score, Skipped>,
         lines: &mut Vec<u8>,
     ) -> bool {
         self.totals.records += 1;
@@ -298,10 +184,10 @@ fn text(score: Score) -> String {
 
 impl Counter for ScoreCounter<'_> {
     type Ordered = Batch;
-    type Error = ScoreError;
+    type Error = PassError;
 
     /// Where only the table is written and the optional fields are not needed.
-    fn count(&mut self, record: &Record, batch: &mut Batch) -> Result<(), ScoreError> {
+    fn count(&mut self, record: &Record, batch: &mut Batch) -> Result<(), PassError> {
         let score = self.native(record)?;
         self.note(record, score, &mut batch.lines);
         Ok(())
@@ -313,9 +199,9 @@ impl Counter for ScoreCounter<'_> {
         index: usize,
         record: &mut Record,
         batch: &mut Batch,
-    ) -> Result<(), Stop<ScoreError>> {
+    ) -> Result<(), Stop<PassError>> {
         if self.stop.load(Ordering::Relaxed) {
-            return Err(Stop::Count(ScoreError::Stopped));
+            return Err(Stop::Count(PassError::Stopped));
         }
         let pmdtools = self.settings.rules == Rules::Pmdtools;
         if !self.writes && !pmdtools {
@@ -354,9 +240,9 @@ pub fn score<S: RecordSource + ?Sized>(
     reference: Option<&dyn ReferenceProvider>,
     settings: &Settings,
     threads: Threads,
-    mut reads: Option<AlignmentWriter>,
+    reads: Option<AlignmentWriter>,
     mut table: Option<&mut dyn Write>,
-) -> Result<Totals, ScoreError> {
+) -> Result<Totals, PassError> {
     let header = source.header().clone();
     let references: Vec<Vec<u8>> = header
         .references
@@ -365,62 +251,23 @@ pub fn score<S: RecordSource + ?Sized>(
         .collect();
     let stop = AtomicBool::new(false);
     let (writes, lists) = (reads.is_some(), table.is_some());
-    let mut failed = None;
     if let Some(table) = &mut table {
         table
             .write_all(COLUMNS.as_bytes())
-            .map_err(ScoreError::Table)?;
+            .map_err(PassError::Table)?;
     }
-    let counters = pool::run(
-        source,
-        threads,
-        || ScoreCounter {
-            settings,
-            header: &header,
-            references: &references,
-            resolver: ReferenceResolver::new(&header, reference),
-            pmdtools: Pmdtools::default(),
-            writes,
-            lists,
-            stop: &stop,
-            totals: Totals::default(),
-            line: Vec::new(),
-        },
-        |batch: Batch| {
-            if failed.is_some() {
-                return;
-            }
-            let written = match &mut table {
-                Some(table) => table.write_all(&batch.lines).map_err(ScoreError::Table),
-                None => Ok(()),
-            }
-            .and_then(|()| match &mut reads {
-                Some(writer) => batch
-                    .reads
-                    .iter()
-                    .try_for_each(|read| writer.write(read))
-                    .map_err(ScoreError::Write),
-                None => Ok(()),
-            });
-            if let Err(error) = written {
-                stop.store(true, Ordering::Relaxed);
-                failed = Some(error);
-            }
-        },
-    );
-    if let Some(error) = failed {
-        return Err(error);
-    }
-    let counters = counters.map_err(|stop| match stop {
-        Stop::Read(error) => ScoreError::Read(error),
-        Stop::Count(error) => error,
+    let counters = pass::run(source, threads, reads, table, &stop, || ScoreCounter {
+        settings,
+        header: &header,
+        references: &references,
+        resolver: ReferenceResolver::new(&header, reference),
+        pmdtools: Pmdtools::default(),
+        writes,
+        lists,
+        stop: &stop,
+        totals: Totals::default(),
+        line: Vec::new(),
     })?;
-    if let Some(writer) = reads {
-        writer.finish()?;
-    }
-    if let Some(table) = table {
-        table.flush().map_err(ScoreError::Table)?;
-    }
     let mut totals = Totals::default();
     for counter in &counters {
         totals.add(&counter.totals);
@@ -430,6 +277,8 @@ pub fn score<S: RecordSource + ?Sized>(
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+
     use super::*;
     use crate::library::Library;
     use crate::source::{AlignmentFile, BatchSize};
@@ -481,6 +330,28 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    /// What is still in a buffer at the end can fail as well.
+    #[test]
+    fn a_table_that_cannot_be_finished_is_an_error() {
+        struct Unfinished;
+        impl Write for Unfinished {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::Error::other("no space left"))
+            }
+        }
+        let sam: &[u8] = b"@SQ\tSN:a\tLN:9\n";
+        let mut input = AlignmentFile::from_reader(sam).expect("a header");
+        let settings = settings(None, None);
+        let table: Option<&mut dyn Write> = Some(&mut Unfinished);
+        let error = score(&mut input, None, &settings, Threads::ONE, None, table)
+            .expect_err("nothing is written");
+        assert_eq!(error.to_string(), "cannot write the table: no space left");
     }
 
     /// The run ends soon after, with the reason, and not at the end of a

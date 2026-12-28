@@ -1,0 +1,6 @@
+tool = "mapdamage-rescale"
+description = "2,000 simulated reads with damage."
+inputs = ["../../../fixtures/simulated.sam", "../../../fixtures/simulated.fa"]
+renamed_inputs = [{ file = "../../../fixtures/rescale.csv", name = "table/Stats_out_MCMC_correct_prob.csv" }]
+args = ["-i", "simulated.sam", "-r", "simulated.fa"]
+stdout_file = "rescaled.sam"

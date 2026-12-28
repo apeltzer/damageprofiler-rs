@@ -1,0 +1,28 @@
+{
+  "description": "The reads and the table of mapDamage's own test, from its repository at 2.2.3, which expects these qualities and tags.",
+  "tool": "mapdamage-rescale",
+  "tool_version": "2.2.3",
+  "image": "quay.io/biocontainers/mapdamage2@sha256:079bce0ad68ed508d204002bb897b83862d9d6f7ba2bbca62841bdab5e0d1742 (2.2.3--py312h4711d71_0)",
+  "platform": "linux/amd64",
+  "runtime": "Python 3.12.11",
+  "command": [
+    "python",
+    "-c",
+    "import subprocess, sys, pysam\nsubprocess.run([\"mapDamage\", \"--rescale-only\", \"-d\", \"table\", \"--rescale-out\", \"/tmp/out.bam\", *sys.argv[1:]], check=True, stdout=sys.stderr)\nsys.stdout.write(pysam.view(\"-h\", \"--no-PG\", \"/tmp/out.bam\"))\n",
+    "-i",
+    "test.bam",
+    "-r",
+    "fake1.fasta"
+  ],
+  "inputs_sha256": {
+    "fake1.fasta": "21c05440e974274693ea5639221d2b8f98b55b6592da4e6b8addd7a1cb60ed65",
+    "table/Stats_out_MCMC_correct_prob.csv": "f5bf2295123f275c9d03819750aee400a20568287b6f2d466d3dbf33cf4bdfa5",
+    "test.bam": "c96f4ecacc8fe1d34e27546e080a61493ac6618579b8f65420a64ca5627fff97"
+  },
+  "exit_code": 0,
+  "files_written": [],
+  "files_stored": [
+    "rescaled.sam"
+  ],
+  "generated_utc": "2026-12-28T18:16:04Z"
+}

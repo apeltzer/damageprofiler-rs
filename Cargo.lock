@@ -483,6 +483,7 @@ dependencies = [
  "clap",
  "damageprofiler-core",
  "jsonschema",
+ "libm",
  "predicates",
  "roxmltree",
  "serde_json",

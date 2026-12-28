@@ -1,6 +1,6 @@
 # Deviations from the original tools
 
-Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-45 to D-51 its [score](#the-pmd-score), D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
+Every place where damageprofiler-rs behaves differently from an original tool is listed here, with an input that shows it. D-01 to D-20 and D-34 concern DamageProfiler 1.1, the Java tool, D-21 to D-26 the tables of [mapDamage 2.2.3](#mapdamage-223), D-38 to D-44 its [damage model](#the-damage-model), D-27 to D-33 the damage of a kind of library and the files of [PMDtools 0.60](#pmdtools-060), D-45 to D-51 its [score](#the-pmd-score), D-52 to D-56 [rescaling](#rescaling) in mapDamage, D-35 the masks of [bedtools 2.31.1](#bedtools-2311), and D-36 and D-37 the check of the kind of library against [pmdshodh 0.4.2](#pmdshodh-042).
 
 There are three ways to run the counting that DamageProfiler does:
 
@@ -95,6 +95,18 @@ Beyond what mapDamage can do, `profile` needs no FASTA file when the reads have 
 | D-42 | The Markov chain has no seed, so no two runs agree. It begins at the best of 30 optimisations from random starts. | A seed, 0 unless given, and a start at the maximum of the likelihood. | `runGeneral.R`, `start.R` |
 | D-43 | The probabilities that a substitution is damage, and the posterior prediction, take each parameter from another draw of the chain, as if they did not depend on each other (open issue #64 of mapDamage). | The parameters of a draw stay together, and the probabilities are the mean over all draws. On the synthetic reads that moves them by up to 0.005 ([decision 0029](decisions/0029-correction-probabilities.md)). | `correct_prob.tsv` in `tests/fixtures/mcmc`; the test `a_correction_is_the_mean_over_whole_draws` in `briggs/predict.rs` |
 | D-44 | Without data, the damage model runs all the same and writes a posterior distribution that is the priors alone. The header of `simulated.sam` without reads gave `Theta` 0.52, `DeltaD` 0.76 and `DeltaS` 0.45 as means, with exit code 0. A warning on standard output says that the damage is too low (below 0.01 for `C>T` and `G>A` at the ends together), but the files do not. | No draws and no files of mapDamage. `fit.tsv` has `NA` for a parameter of which the data exclude no value, and `decay.tsv` a test in place of the threshold ([decision 0032](decisions/0032-too-little-data.md)). | `header_only.sam`; the test `a_run_without_reads_gives_files_without_estimates` in `tests/fit.rs` |
+
+### Rescaling
+
+`rescale` lowers base qualities as mapDamage does with `--rescale` ([decision 0035](decisions/0035-rescale.md)). `rescale --compat mapdamage-2.2.3` gives mapDamage's qualities and tags but for D-52 and D-53. The cases named are under `tests/golden/mapdamage-rescale/`; the reads are those of `tests/fixtures/rescale.sam`.
+
+| ID | mapDamage 2.2.3 | `rescale` | Shown by |
+| --- | --- | --- | --- |
+| D-52 | A skipped region (`N` in the CIGAR) is not taken into account when read and reference are lined up, as in the tables (D-23), so that other bases are rescaled. | Each base is compared with the one it is aligned to, with `--compat` too. | `skipped-regions` |
+| D-53 | A read that runs past the end of its reference sequence, or has both hard and soft clips at one end, ends the run with a Python error. | The first is written as it was, the second rescaled, with `--compat` too. | `beyond_end.sam`, `fields.sam` |
+| D-54 | Positions count from the ends of the alignment. | From the ends of the molecule, clipped bases included, as in `profile`. | `clip_*` and `hard_*` in `shapes` |
+| D-55 | The probabilities of the 5' end are used for both reads of a pair. | The last read of a pair shows the 3' end of the fragment from the other strand: its `C>T` has the probability of `G>A` there, and the other way round. | `facing_1`, `facing_3` and `facing_5` in `shapes` |
+| D-56 | Reads of a pair are left as they were unless they face each other on one reference sequence. | Every read of a pair is rescaled, since its 5' end is an end of the fragment wherever its mate is. | `apart_*` in `shapes` |
 
 ## PMDtools 0.60
 

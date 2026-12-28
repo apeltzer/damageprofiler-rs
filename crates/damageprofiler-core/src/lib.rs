@@ -22,6 +22,7 @@
 //!    has it.
 //! 10. [`pmd`] gives each read a score for its damage, and [`score`] writes
 //!     the reads with it through [`sink`].
+//! 11. [`rescale`] lowers the qualities of bases that may be damaged.
 //!
 //! For the legacy output, [`java_format`] writes numbers as the Java runtime of
 //! DamageProfiler 1.1 writes them, [`java_hash`] gives the order in which a
@@ -43,6 +44,7 @@ pub mod mapdamage;
 pub mod mask;
 pub mod md;
 pub mod pairs;
+pub mod pass;
 pub mod pattern;
 pub mod plot;
 pub mod pmd;
@@ -54,6 +56,7 @@ pub mod python_format;
 pub mod r_format;
 pub mod record;
 pub mod reference;
+pub mod rescale;
 pub mod resolve;
 pub mod sampling;
 pub mod score;

@@ -36,15 +36,13 @@ fn usage_error_exits_one_not_two() {
 
 #[test]
 fn unimplemented_command_fails_loudly() {
-    // Each names the original tool that does the job today.
-    for (command, original) in [("rescale", "mapDamage 2.2.3"), ("trim", "bamUtil")] {
-        bin()
-            .arg(command)
-            .assert()
-            .code(3)
-            .stderr(predicate::str::contains("not implemented yet"))
-            .stderr(predicate::str::contains(original));
-    }
+    // It names the original tool that does the job today.
+    bin()
+        .arg("trim")
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains("not implemented yet"))
+        .stderr(predicate::str::contains("bamUtil"));
 }
 
 /// A file without a single byte is not a SAM file with nothing in it but, most

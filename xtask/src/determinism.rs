@@ -478,7 +478,37 @@ fn score_runs(root: &Path) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
-/// The file for the reads of a run of `score`, named after its format.
+/// `rescale` on every fixture in both rule sets, and on the generated reads.
+fn rescale_runs(root: &Path) -> Result<Vec<Run>> {
+    let mut runs = Vec::new();
+    let references = fixture_references(root)?;
+    let mut add = |input: &str, reference: Option<&String>, more: &[&str]| {
+        let mut args = strings(&["rescale", "-i", input]);
+        args.extend(strings(&["--correction", "tests/fixtures/rescale.csv"]));
+        if let Some(reference) = reference {
+            args.extend(strings(&["-r", reference]));
+        }
+        args.extend(strings(more));
+        runs.push(Run {
+            name: args.join(" "),
+            args,
+            directory: root.to_path_buf(),
+        });
+    };
+    let compat = ["--compat", "mapdamage-2.2.3", "--output-format", "sam"];
+    for input in fixture_inputs(root)? {
+        add(&input, None, &[]);
+        for reference in &references {
+            add(&input, Some(reference), &compat);
+        }
+    }
+    let many = "target/determinism/many.sam";
+    add(many, None, &["--threads", "4"]);
+    add(many, None, &compat);
+    Ok(runs)
+}
+
+/// The file for the reads of a run, named after its format.
 fn scored_file(run: &Run) -> String {
     let format = run
         .args
@@ -580,10 +610,12 @@ fn execute(binary: &Path, number: usize, run: &Run) -> Result<Vec<String>> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::arg0(&mut command, "damageprofiler-rs");
     command.current_dir(&run.directory).args(&run.args);
-    if run.args[0] == "score" {
+    if ["score", "rescale"].contains(&&*run.args[0]) {
         fs::create_dir_all(&folder)?;
         command.args(["-o", &format!("{out}/{}", scored_file(run))]);
-        command.args(["--table", &format!("{out}/scores.tsv")]);
+        if run.args[0] == "score" {
+            command.args(["--table", &format!("{out}/scores.tsv")]);
+        }
     } else {
         command.args(["-o", &out]);
     }
@@ -642,6 +674,7 @@ pub fn run(options: &Options) -> Result<()> {
     runs.extend(generated_runs(&root, &work)?);
     runs.extend(fit_runs(&root, &binary)?);
     runs.extend(score_runs(&root)?);
+    runs.extend(rescale_runs(&root)?);
     ensure!(
         runs.len() >= LEAST_RUNS,
         "only {} runs: are the fixtures there?",

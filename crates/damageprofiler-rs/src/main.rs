@@ -3,19 +3,22 @@
 //! `profile` counts with this tool's own conventions and writes its tables,
 //! plots and report. `report` draws the plots and the report again from the
 //! summary file of `profile`, and `fit` estimates the damage model from it.
-//! `score` gives each read a score for its damage. `legacy` takes the command
-//! line of the Java DamageProfiler 1.1 and writes its output files. The other
-//! commands exist so the interface can be reviewed; each fails with exit code
-//! 3 and names the original tool to use in the meantime, following the rule in
-//! `PLAN.md` that nothing is silently ignored.
+//! `score` gives each read a score for its damage, and `rescale` lowers the
+//! qualities of bases that may be damaged. `legacy` takes the command line of
+//! the Java DamageProfiler 1.1 and writes its output files. `trim` exists so
+//! that the interface can be reviewed; it fails with exit code 3 and names the
+//! original tool to use in the meantime, following the rule in `PLAN.md` that
+//! nothing is silently ignored.
 //!
 //! Invoked under the name `damageprofiler`, the program is the `legacy` command.
 
 mod fit;
 mod input;
 mod legacy;
+mod output;
 mod profile;
 mod report;
+mod rescale;
 mod score;
 
 use std::path::Path;
@@ -59,8 +62,8 @@ enum Command {
     Fit(Box<fit::Options>),
     /// Compute post-mortem damage (PMD) scores per read
     Score(Box<score::Options>),
-    /// Rescale base qualities of bases that are likely damaged
-    Rescale,
+    /// Lower the base qualities of bases that may be damaged
+    Rescale(Box<rescale::Options>),
     /// Trim, soft-clip or mask read ends
     Trim,
 }
@@ -99,14 +102,14 @@ fn main() -> ExitCode {
         }
     };
 
-    // The commands that do not exist yet name the tool that does their job today.
+    // A command that does not exist yet names the tool that does its job today.
     let (name, original) = match &cli.command {
         Command::Legacy { arguments } => return legacy::main(arguments),
         Command::Profile(options) => return profile::main(options),
         Command::Report(options) => return report::main(options),
         Command::Fit(options) => return fit::main(options),
         Command::Score(options) => return score::main(options),
-        Command::Rescale => ("rescale", "mapDamage 2.2.3 (--rescale)"),
+        Command::Rescale(options) => return rescale::main(options),
         Command::Trim => ("trim", "bamUtil trimBam"),
     };
     eprintln!(

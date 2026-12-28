@@ -524,10 +524,13 @@ A `.` in a read cannot be told from `N` in any output file, so how htsjdk reads 
 
 ### mapDamage 2.2.3
 
-Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
+Run with `--no-stats`; the Bayesian step was run for M5 and rescaling for M6-03.
 
 | Finding | Result | Case |
 | --- | --- | --- |
+| Rescaling | Confirmed as in section 2: positions without clipped bases, the 3' end in the middle of a read, pairs only if they face each other and by the 5' end of both reads | `mapdamage-rescale/shapes` |
+| Rescaling of reads with skipped regions | **New** (D-52). The bases after the region are compared with those of the region, and other bases are rescaled | `mapdamage-rescale/skipped-regions` |
+| Rescaling of a read past the end of its reference sequence, or with hard and soft clips at one end | **New** (D-53). A Python `TypeError` or `ValueError` ends the run | `beyond_end.sam` and `fields.sam`, not recorded |
 | Output files and table headers | Confirmed as in section 2, including the header `Std\tLength\tOccurences ` with its trailing space and rows in first-seen order | `mapdamage/basic` |
 | Counts are integers | Confirmed | `mapdamage/basic` |
 | The freq files hold 15 significant digits | **New detail.** `0.307692307692308` where DamageProfiler prints `0.3076923076923077` for the same count ratio | `mapdamage/basic`, `damageprofiler/basic` |
@@ -576,7 +579,7 @@ Run with `--no-stats`; the Bayesian step and rescaling have not been run yet.
 ### Still to verify
 
 - **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
-- **mapDamage 2.2.3**: the Bayesian step and its output files, rescaling, downsampling.
+- **mapDamage 2.2.3**: downsampling.
 - **PMDtools 0.60**: the options that are broken upstream other than `--first`.
 
 ## 9. The DamageProfiler paper's supplement

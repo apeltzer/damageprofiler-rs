@@ -24,6 +24,8 @@ damageprofiler-core = { path = "../damageprofiler-core", version = "0.0.0" }
 workspace = true
 
 [dev-dependencies]
+# The logarithm that tests work out qualities with, the same on every platform.
+libm = { version = "=0.2.16", default-features = false }
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 # Checks the summary file against its published schema; no fetching over the network.

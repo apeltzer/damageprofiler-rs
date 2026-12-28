@@ -1,23 +1,19 @@
 //! The `score` command: a PMD score for every read, as a tag, as a table, or
 //! to choose the reads that are written.
 
-use std::fs::File;
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::{Args, ValueEnum};
 use damageprofiler_core::filter::MAX_BASE_QUALITY;
+use damageprofiler_core::pass::Skipped;
 use damageprofiler_core::pmd::{self, Scorer};
-use damageprofiler_core::pool::Threads;
-use damageprofiler_core::program::{Program, add_program};
 use damageprofiler_core::reference::ReferenceProvider;
-use damageprofiler_core::score::{self, Rules, ScoreError, Settings, Totals, Unscored};
-use damageprofiler_core::sink::{self, AlignmentWriter, Format, Output};
+use damageprofiler_core::score::{self, Rules, Settings, Totals};
 
-use crate::exit;
 use crate::input::{self, Failure};
+use crate::output::{self, OutputFormat, same_file, usage};
 use crate::profile::{LibraryType, Udg, library};
 
 /// Options of `score`.
@@ -84,14 +80,6 @@ pub struct Options {
     threads: u32,
 }
 
-/// The formats of `--output-format`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum OutputFormat {
-    Sam,
-    Bam,
-    Cram,
-}
-
 /// The tools of `--compat`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Compat {
@@ -108,69 +96,16 @@ fn number(text: &str) -> Result<f64, String> {
     }
 }
 
-fn usage(message: impl Into<String>) -> Failure {
-    Failure {
-        code: exit::USAGE,
-        message: message.into(),
-    }
-}
-
-/// Whether a path stands for standard output.
-fn is_stdout(path: &Path) -> bool {
-    path.as_os_str() == "-"
-}
-
-impl Options {
-    /// The format of `--output`, if it is given; a usage error if it cannot
-    /// be told or needs what is not given.
-    fn format(&self) -> Result<Option<Format>, Failure> {
-        let Some(output) = &self.output else {
-            return Ok(None);
-        };
-        let format = match self.output_format {
-            Some(OutputFormat::Sam) => Format::Sam,
-            Some(OutputFormat::Bam) => Format::Bam,
-            Some(OutputFormat::Cram) => Format::Cram,
-            None if is_stdout(output) => Format::Bam,
-            None => Format::of(output).ok_or_else(|| {
-                usage(format!(
-                    "{}: the name does not end with .sam, .bam or .cram; give the format with \
-                     --output-format",
-                    output.display()
-                ))
-            })?,
-        };
-        if format == Format::Cram && self.reference.is_none() {
-            return Err(usage("writing CRAM needs --reference"));
-        }
-        Ok(Some(format))
-    }
-
-    /// The input as a file, unless it is standard input.
-    fn input_file(&self) -> Option<&Path> {
-        (self.input.as_os_str() != "-").then_some(&*self.input)
-    }
-
-    /// Opens a file to write to, which must not be the input.
-    fn create(&self, path: &Path) -> Result<Output, Failure> {
-        if is_stdout(path) {
-            return Ok(Box::new(BufWriter::with_capacity(1 << 16, io::stdout())));
-        }
-        sink::create(path, self.input_file()).map_err(|error| Failure::input(error.to_string()))
-    }
-}
-
-/// Whether two names are the same file.
-fn same_file(one: &Path, other: &Path) -> bool {
-    one == other
-        || matches!(
-            (one.canonicalize(), other.canonicalize()),
-            (Ok(one), Ok(other)) if one == other
-        ) && File::open(one).is_ok_and(|file| file.metadata().is_ok_and(|data| data.is_file()))
-}
-
 fn run(options: &Options) -> Result<Totals, Failure> {
-    let format = options.format()?;
+    let has_reference = options.reference.is_some();
+    let format = match &options.output {
+        Some(output) => Some(output::format(
+            output,
+            options.output_format,
+            has_reference,
+        )?),
+        None => None,
+    };
     if let (Some(output), Some(table)) = (&options.output, &options.table)
         && same_file(output, table)
     {
@@ -184,26 +119,10 @@ fn run(options: &Options) -> Result<Totals, Failure> {
         )));
     }
     let input_name = options.input.to_string_lossy();
-    // Packing BAM is about half of the work.
-    let total = options.threads as usize;
-    let packers = if format == Some(Format::Bam) {
-        total / 2
-    } else {
-        0
-    };
-    let threads = Threads::new(total - packers);
+    let (threads, packers) = output::share(options.threads, format);
     let (mut input, threads) = input::open(&input_name, true, threads)?;
     let reference = input::open_reference(options.reference.as_deref(), &mut input)?;
-    if let Some((_, check)) = &reference {
-        if let Some(mismatch) = check.mismatch() {
-            return Err(Failure::input(format!(
-                "the reference does not fit the input: {mismatch}"
-            )));
-        }
-        if let Some(note) = check.missing_note() {
-            eprintln!("note: {note}");
-        }
-    }
+    let fasta = output::fitting(reference)?;
     let rules = match options.compat {
         Some(Compat::Pmdtools) => Rules::Pmdtools,
         None => Rules::Native,
@@ -211,39 +130,22 @@ fn run(options: &Options) -> Result<Totals, Failure> {
     if format.is_some() || rules == Rules::Pmdtools {
         input.keep_tags();
     }
-    let fasta = reference.map(|(fasta, _)| fasta);
 
     // Everything that can be wrong with the command line and the input is
     // known by now, before a file is overwritten.
     let writer = match (&options.output, format) {
-        (Some(path), Some(format)) => {
-            let arguments: Vec<String> = std::env::args_os()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect();
-            let header = add_program(
-                &input.header_text(),
-                &Program {
-                    name: "damageprofiler-rs".to_owned(),
-                    version: damageprofiler_core::VERSION.to_owned(),
-                    command_line: arguments.join(" "),
-                },
-            );
-            let writer = AlignmentWriter::new(
-                options.create(path)?,
-                format,
-                &header,
-                fasta
-                    .clone()
-                    .map(|fasta| fasta as Arc<dyn ReferenceProvider>),
-                packers,
-            )
-            .map_err(|error| Failure::input(format!("{}: {error}", path.display())))?;
-            Some(writer)
-        }
+        (Some(path), Some(format)) => Some(output::writer(
+            path,
+            &options.input,
+            format,
+            &input,
+            fasta.clone(),
+            packers,
+        )?),
         _ => None,
     };
     let mut table = match &options.table {
-        Some(path) => Some(options.create(path)?),
+        Some(path) => Some(output::create(path, &options.input)?),
         None => None,
     };
 
@@ -268,11 +170,7 @@ fn run(options: &Options) -> Result<Totals, Failure> {
         table.as_mut().map(|table| table as &mut dyn Write),
     );
     input::warn_if_cut_off(&input);
-    done.map_err(|error| match &error {
-        ScoreError::Read(read) => input::read_failure(&input_name, read),
-        ScoreError::Write(_) | ScoreError::Table(_) => Failure::input(error.to_string()),
-        _ => Failure::input(format!("{input_name}: {error}")),
-    })
+    done.map_err(|error| output::failure(&input_name, &error))
 }
 
 /// Says on standard error what was done.
@@ -289,18 +187,12 @@ fn report(totals: &Totals, options: &Options) {
     if options.compat.is_some() {
         eprintln!("  as PMDtools {} scores them", pmd::VERSION);
     }
-    for (reason, count) in Unscored::ALL.iter().zip(totals.unscored) {
+    for (reason, count) in Skipped::ALL.iter().zip(totals.unscored) {
         if count > 0 {
             eprintln!("  {count} without a score: {reason}");
         }
     }
-    if totals.md_differs > 0 {
-        eprintln!(
-            "  warning: {} with an MD tag that gives other bases than the reference; the \
-             reference was used. The tags may belong to another reference.",
-            totals.md_differs
-        );
-    }
+    output::warn_of_tags(totals.md_differs);
 }
 
 /// Runs the command and gives its exit code.
