@@ -108,6 +108,9 @@ enum BenchAction {
         /// Write the record `benchmarks/inputs.md`, of the inputs that are there
         #[arg(long)]
         record: bool,
+        /// Run DamageProfiler 1.1 and `legacy` on them and compare their files
+        #[arg(long)]
+        verify: bool,
         /// Only these inputs, and those they are made from; without any, all
         ids: Vec<String>,
     },
@@ -184,7 +187,11 @@ fn main() -> ExitCode {
             BenchAction::Check => bench::check(),
             BenchAction::List { filter } => bench::list(filter.as_deref()),
             BenchAction::Setup => bench::setup(),
-            BenchAction::Prepare { record, ids } => bench::prepare(&ids, record),
+            BenchAction::Prepare {
+                record,
+                verify,
+                ids,
+            } => bench::prepare(&ids, record, verify),
             BenchAction::Try {
                 input,
                 record,

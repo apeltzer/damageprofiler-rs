@@ -1,12 +1,13 @@
 # Test and benchmark data
 
-Every dataset the tests and benchmarks use is named in [data/datasets.toml](../data/datasets.toml): what it is, where it comes from, how large it is and the checksum a download must have. No data is stored in this repository or by this project. Files are downloaded from their original source, mostly the European Nucleotide Archive, and verified.
+Every dataset the tests and benchmarks use is named in [data/datasets.toml](../data/datasets.toml): what it is, where it comes from, how large it is and the checksum a download must have. No data is stored in this repository or by this project. Files are downloaded from their original source or from the public mirror of the Sequence Read Archive, and verified.
 
 ```sh
 cargo xtask data list                      # every dataset with tier, state and size
 cargo xtask data check                     # validate the manifest
 cargo xtask data fetch                     # download and verify the medium tier, about 365 MB
 cargo xtask data fetch --large motala12    # download one large dataset
+cargo xtask bench prepare motala12         # make the file the benchmark uses from it
 ```
 
 Downloads go to `data/cache/datasets/<id>/`, which git ignores. A file that is already there is verified and not downloaded again; a file that does not match the manifest is an error and is never overwritten silently.
@@ -17,9 +18,9 @@ Downloads go to `data/cache/datasets/<id>/`, which git ignores. A file that is a
 | --- | --- | --- |
 | Fixtures | `tests/fixtures`, committed, written by the scripts next to them | Golden cases: one behaviour per file, a few dozen reads |
 | Medium | Downloaded, 17 kB to 318 MB per file, ready to use | Differential tests against the original tools on real data; the small benchmark |
-| Large | Downloaded on demand, up to 51 GB | The benchmark of M7 and the tests that need scale |
+| Large | Downloaded on demand, up to 13.7 GB | The benchmark of M7, its reference genomes, and the tests that need scale |
 
-Eight of the ten large datasets are raw reads and have to be mapped before use. The manifest marks them `needs-preparation` and names the recipe, which follows the commands of the DamageProfiler paper's supplement. Mapping, and the checksums of the mapped files, are part of M7-03.
+Most large datasets are raw reads or archives and have to be prepared before use. The manifest marks them `needs-preparation` and names the recipe, which follows the commands of the DamageProfiler paper's supplement. `cargo xtask bench prepare` carries it out with pinned tools. [benchmarks/inputs.md](../benchmarks/inputs.md) lists the files that come out, with their checksums, and [a decision record](decisions/0041-benchmark-inputs.md) the choices.
 
 ## Which dataset covers which part of the matrix
 
@@ -35,19 +36,20 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | | Modern sample without damage | `hg00096-chr20` |
 | Library | Double-stranded, no UDG | `jorgen533` (run ERR1884000), `jk2782-mammoth-mt` |
 | | Double-stranded, UDG-half | `post6-udg-half`, `post6-udg-half-two-colour` |
-| | Double-stranded, full UDG | `jorgen533` (run ERR1884001), `jk2067`, `jk2802-mammoth-mt` |
-| | Single-stranded | **None yet**; simulated data only |
+| | Double-stranded, full UDG | `jorgen533` (runs ERR1884001 and ERR1884161), `jk2067`, `jk2802-mammoth-mt` |
+| | Single-stranded, no UDG | `gretzinger-i20653` |
+| | Single-stranded with UDG | **None**; simulated data only |
 | Reads | Merged pairs | `jk2134-ena`, and every paired dataset after merging |
 | | Unmerged pairs | `hg00096-chr20`, `post6-udg-half-two-colour` mapped without merging |
 | | Single-end | `jk2067`, `motala12`, `post6-udg-half` |
 | Platform | Illumina four-colour | Most datasets |
 | | Illumina two-colour | `post6-udg-half-two-colour`, `barley-tu1117` |
 | | Not Illumina | `tumat-wolf-bgiseq` (BGISEQ-500) |
-| Mapper | bwa aln, bwa mem, bowtie2, minimap2 with `=`/`X` | `jk2134` with the four commands of the paper |
+| Mapper | bwa aln, bwa mem, bowtie2, minimap2 with `=`/`X` | `jk2134` with the four commands of the paper: the inputs `jk2134`, `jk2134-bwa-mem`, `jk2134-bowtie2` and `jk2134-minimap2` |
 | | bwa mem, minimap2 and STAR on modern data, as the files come | `modern-bwa-mem`, `modern-bwa-mem-duplicates`, `sarscov2-minimap2`, `modern-star-rna` (`N` operators) |
-| | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others are produced in M7-03 |
-| Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM 3.0 conversions of `jk2782-mammoth-mt`, of chromosome 21 of `jk2067` and of `hg00096-chr20`, which are derived files of `runs.toml`. DamageProfiler 1.1 does not read CRAM 3.1, so that version has no run against it |
-| Size | Very large; more than 2^31 records | `loschbour`; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md); `loschbour` replicated as a file, for the benchmarks |
+| | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others have no file |
+| Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM 3.0 conversions of `jk2782-mammoth-mt`, of chromosome 21 of `jk2067` and of `hg00096-chr20`, which are derived files of `runs.toml`, and of 10 million reads of `motala12`. DamageProfiler 1.1 does not read CRAM 3.1, so that version has no run against it |
+| Size | Very large; more than 2^31 records | `loschbour`; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md) |
 
 Format variants and edge cases that need a hand-built input (IUPAC codes, hard clips, truncated files, a header without reads) are fixtures, not downloads.
 
@@ -61,7 +63,9 @@ The differential runs of [tests/differential/runs.toml](../tests/differential/ru
 - SAM, BAM and CRAM 3.0, reads with `MD` tags and reads whose bases come from a FASTA file, soft clips, hard clips, `N` operators, secondary alignments, flagged duplicates, reads longer than 100 bases, coordinate order and name order;
 - from 197 to 2.9 million reads per file.
 
-Not compared on real data yet, because the files have to be mapped or written first (M7-03): a bacterial pathogen, a plant genome, a metagenome, UDG-half and single-stranded libraries, two-colour chemistry and BGISEQ data, bowtie2, MALT, strobealign, mapAD, CRAM files of other writers than samtools, and inputs of several gigabytes. Each becomes an entry in `runs.toml` when its file exists.
+The prepared inputs of the benchmark are compared too, by `cargo xtask bench prepare --verify`; the last column of [benchmarks/inputs.md](../benchmarks/inputs.md) has the result. They add a bacterial pathogen, a plant genome, a metagenome, UDG-half and single-stranded libraries, two-colour chemistry, BGISEQ data, bowtie2, and inputs of several gigabytes.
+
+Not compared on real data: MALT, strobealign, mapAD and CRAM files of other writers than samtools.
 
 ## The paper's five benchmark files
 
@@ -70,17 +74,17 @@ The DamageProfiler paper timed three tools on five samples (Table S1 of its supp
 | Sample | What the archive holds | Same file as in the paper? |
 | --- | --- | --- |
 | TU7 | Raw reads | No; mapped again with the paper's recipe |
-| JK2134 | A mapped file with more reads than the paper's, and the reads of that file | No |
+| JK2134 | A mapped file with more reads than the paper's, and the reads of that file | No; mapped again with the paper's recipe, which gives 30,063 reads where the paper counts 30,064 |
 | Jorgen533 | Four runs; the paper does not say which it used | No |
-| Motala12 | A mapped file of 7.3 GB; the paper's was 5.5 GB | No |
+| Motala12 | The authors' mapped file of 7.3 GB; the paper's was 5.5 GB | No |
 | Loschbour | A mapped file of 50.7 GB, the size the paper gives | Very probably |
 
 The research notes, [section 9](research/reference-tools.md), have the details.
 
 ## What is missing
 
-- **A single-stranded library**, with and without UDG treatment. No public run was found whose archive metadata states a single-stranded preparation. It needs an accession whose publication documents the protocol. Until one is added, single-stranded behaviour is tested on simulations only, and the documentation will say so.
-- Library treatment for `barley-tu1117` and the relation between the two runs of `tumat-wolf-bgiseq` are not stated in the archive and are taken from the publications when the data is prepared.
+- **A single-stranded library with UDG treatment.** Single-stranded behaviour with UDG is tested on simulations only.
+- The library treatment of `barley-tu1117` is not stated in the archive, and no publication that names the sample was found.
 
 ## Adding a dataset
 

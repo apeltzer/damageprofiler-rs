@@ -83,17 +83,28 @@ map)
     # Of pairs. Several runs of a library are taken together.
     first=(fastq/*_1.fastq fastq/*_1.fastq.gz)
     second=(fastq/*_2.fastq fastq/*_2.fastq.gz)
-    trim=(AdapterRemoval --threads "$threads" --trimns --trimqualities --minlength 30 --basename trimmed)
+    trim=(AdapterRemoval --trimns --trimqualities --minlength 30)
     case $layout in
     # Reads that were trimmed or merged before they were archived.
     single) cat "${files[@]}" > all.fastq ;;
     trim)
-        "${trim[@]}" --file1 "${files[@]}"
+        "${trim[@]}" --threads "$threads" --basename trimmed --file1 "${files[@]}"
         mv trimmed.truncated all.fastq
         ;;
-    merge | pairs) "${trim[@]}" --file1 "${first[@]}" --file2 "${second[@]}" $([ "$layout" = merge ] && echo --collapse --minalignmentlength 10) ;;
+    pairs) "${trim[@]}" --threads "$threads" --basename trimmed --file1 "${first[@]}" --file2 "${second[@]}" ;;
+    merge)
+        # Where two mates disagree with the same quality, AdapterRemoval picks a
+        # base at random, and it takes a seed with one thread only.
+        jobs=()
+        for n in "${!first[@]}"; do
+            "${trim[@]}" --collapse --minalignmentlength 10 --seed 7 --basename "trimmed$n" \
+                --file1 "${first[$n]}" --file2 "${second[$n]}" &
+            jobs+=($!)
+        done
+        for job in "${jobs[@]}"; do wait "$job"; done
+        cat trimmed*.collapsed trimmed*.collapsed.truncated > all.fastq
+        ;;
     esac
-    [ "$layout" = merge ] && cat trimmed.collapsed trimmed.collapsed.truncated > all.fastq
     if [ "$layout" = pairs ]; then
         aln trimmed.pair1.truncated 1.sai
         aln trimmed.pair2.truncated 2.sai

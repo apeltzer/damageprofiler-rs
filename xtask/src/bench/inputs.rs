@@ -5,10 +5,13 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use super::{INPUT_ENVIRONMENT, Input, Manifest, Places, Programs, digest, load, quietly, ready};
+use super::{
+    INPUT_ENVIRONMENT, Input, Manifest, OURS, Places, Programs, compare, digest, load, quietly,
+    ready, try_one,
+};
 use crate::golden;
 
 /// What is in an input, kept next to it as `description.json`.
@@ -74,6 +77,13 @@ pub(super) fn make_input(
     if description(places, manifest, id)?.is_some() {
         return Ok(folder);
     }
+    // Another call may be making it: wait, and look again.
+    fs::create_dir_all(places.cache.join("inputs"))?;
+    let lock = fs::File::create(folder.with_extension("lock"))?;
+    lock.lock()?;
+    if description(places, manifest, id)?.is_some() {
+        return Ok(folder);
+    }
     if let Some(from) = &input.from {
         make_input(places, programs, manifest, from)?;
     }
@@ -128,7 +138,69 @@ pub(super) fn make_input(
     Ok(folder)
 }
 
-pub fn prepare(ids: &[String], write_record: bool) -> Result<()> {
+/// What came of DamageProfiler 1.1 and `legacy` on an input, kept next to it
+/// as `verified.json`.
+#[derive(Debug, Serialize, Deserialize)]
+struct Verified {
+    recipe: String,
+    same: bool,
+    detail: String,
+}
+
+fn verified(places: &Places, id: &str, recipe: &str) -> Result<Option<Verified>> {
+    let Ok(text) = fs::read_to_string(folder(places, id).join("verified.json")) else {
+        return Ok(None);
+    };
+    let found: Verified = serde_json::from_str(&text)?;
+    Ok((found.recipe == recipe).then_some(found))
+}
+
+/// Runs DamageProfiler 1.1 and `legacy` as users start them, and compares
+/// their files byte for byte.
+fn verify(places: &Places, programs: &Programs, manifest: &Manifest, id: &str) -> Result<()> {
+    let theirs = manifest
+        .command
+        .iter()
+        .find(|c| c.id == "t2-damageprofiler")
+        .context("there is no command `t2-damageprofiler`")?;
+    let ours = manifest
+        .command
+        .iter()
+        .find(|c| c.tool == OURS && theirs.counterpart.as_ref() == Some(&c.id))
+        .context("it has no counterpart")?;
+    let input = folder(places, id);
+    let work = places.root.join("benchmarks/work/verify").join(id);
+    let (at, of) = (work.join(&theirs.id), work.join(&ours.id));
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| try_one(theirs, programs, &input, &at, 1));
+        let second = try_one(ours, programs, &input, &of, 1);
+        (first.join(), second)
+    });
+    if let Some(problem) = second? {
+        bail!("{id}: {problem}");
+    }
+    let first = first.map_err(|_| anyhow::anyhow!("a run panicked"))??;
+    let (same, detail) = if first.is_some() {
+        // The whole message is in the folder of the command.
+        (false, "DamageProfiler 1.1 did not finish".to_owned())
+    } else {
+        let found = compare::compare(programs, theirs, (&at, &of), id, 1)?;
+        (found.passes(), found.detail)
+    };
+    println!("  {id}: {detail}");
+    let found = Verified {
+        recipe: recipe(places, manifest, find(manifest, id)?)?,
+        same,
+        detail,
+    };
+    fs::write(
+        input.join("verified.json"),
+        serde_json::to_string_pretty(&found)? + "\n",
+    )?;
+    Ok(())
+}
+
+pub fn prepare(ids: &[String], write_record: bool, with_verify: bool) -> Result<()> {
     let root = golden::repo_root()?;
     let manifest = load(&root)?;
     for id in ids {
@@ -141,16 +213,29 @@ pub fn prepare(ids: &[String], write_record: bool) -> Result<()> {
         }
     }
     let mut found = Vec::new();
+    let mut differ = 0;
     for input in &manifest.input {
         if let Some(description) = description(&places, &manifest, &input.id)? {
             println!("  {:<24} {:>12} reads", input.id, description.reads);
-            found.push((input, description));
+            let wanted = ids.is_empty() || ids.contains(&input.id);
+            if with_verify && wanted && verified(&places, &input.id, &description.recipe)?.is_none()
+            {
+                verify(&places, &programs, &manifest, &input.id)?;
+            }
+            let verified = verified(&places, &input.id, &description.recipe)?;
+            differ += usize::from(verified.as_ref().is_some_and(|v| !v.same));
+            found.push((input, description, verified));
         }
     }
     if write_record {
         fs::write(root.join("benchmarks/inputs.md"), record(&found))?;
         println!("wrote benchmarks/inputs.md");
     }
+    ensure!(
+        differ == 0,
+        "on {differ} inputs `legacy` and DamageProfiler 1.1 did not write the same; \
+         see benchmarks/work/verify"
+    );
     Ok(())
 }
 
@@ -167,18 +252,19 @@ pub(super) fn grouped(number: u64) -> String {
     text
 }
 
-fn record(found: &[(&Input, Description)]) -> String {
+fn record(found: &[(&Input, Description, Option<Verified>)]) -> String {
     let mut text = "# Inputs of the benchmark\n\n\
-        Written by `cargo xtask bench prepare --record`. The recipes are in \
+        Written by `cargo xtask bench prepare --verify --record`. The recipes are in \
         [manifest.toml](manifest.toml) and [prepare.sh](prepare.sh). The checksum is that of the \
-        records as `samtools view` prints them.\n\n\
-        | Input | What it is | Reads | Size in MB | Sequences | Bases of the reference | SHA-256 of the records |\n\
-        | --- | --- | ---: | ---: | ---: | ---: | --- |\n"
+        records as `samtools view` prints them. The last column compares the nine text files and \
+        `dmgprof.json` of DamageProfiler 1.1 with those of `legacy`, byte for byte.\n\n\
+        | Input | What it is | Reads | Size in MB | Sequences | Bases of the reference | SHA-256 of the records | DamageProfiler 1.1 and `legacy` |\n\
+        | --- | --- | ---: | ---: | ---: | ---: | --- | --- |\n"
         .to_owned();
-    for (input, d) in found {
+    for (input, d, verified) in found {
         let _ = writeln!(
             text,
-            "| `{}` | {} | {} | {}.{} | {} | {} | `{}` |",
+            "| `{}` | {} | {} | {}.{} | {} | {} | `{}` | {} |",
             input.id,
             input.description,
             grouped(d.reads),
@@ -186,7 +272,10 @@ fn record(found: &[(&Input, Description)]) -> String {
             d.bytes / 100_000 % 10,
             grouped(d.references),
             grouped(d.reference_bases),
-            d.records_sha256
+            d.records_sha256,
+            verified
+                .as_ref()
+                .map_or("not run", |verified| verified.detail.as_str())
         );
     }
     text
