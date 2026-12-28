@@ -15,7 +15,7 @@
 - **Merging has a fixed seed.** Where two mates disagree with the same quality, AdapterRemoval picks a base at random, seeded by the clock. The number of reads of `tu7` changed by one or two from run to run. It takes a seed with one thread only, so each run of a sample is merged by a process of its own.
 - **Motala12 comes from the Sequence Read Archive's copy** of the submitted BAM file, which has the same alignments. On 110,887 reads, flags, positions, CIGAR strings, bases and qualities were the same as in the submitted file. The copy has no read names and no `MD` tags: reads are numbered, and `samtools calmd` writes the tags. Read out sequence by sequence, the archive of Motala12 leaves out 25 of 94.8 million mapped reads, nearly all on short unplaced sequences.
 - **`--verify` runs DamageProfiler 1.1 and `legacy` on an input** and compares the nine text files and `dmgprof.json` byte for byte. This is the run on each prepared file that the plan asks for.
-- **The single-stranded library is Gretzinger et al. 2022, individual I20653.** The archive states the protocol, and the paper says that its single-stranded libraries had no UDG treatment.
+- **The single-stranded library is Gretzinger et al. 2022, individual I20653.** The archive states the protocol, and the reads show C>T at both ends. The paper says that its single-stranded libraries had no UDG treatment, but these reads look treated: C>T falls from 15.6% at the first 5′ base to 1.0% at the second.
 - **CRAM input has the name `reads.bam`**, so that the commands are the same. The tools go by the content.
 
 ## Differences from the paper's files

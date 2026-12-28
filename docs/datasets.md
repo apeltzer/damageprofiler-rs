@@ -37,8 +37,8 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | Library | Double-stranded, no UDG | `jorgen533` (run ERR1884000), `jk2782-mammoth-mt` |
 | | Double-stranded, UDG-half | `post6-udg-half`, `post6-udg-half-two-colour` |
 | | Double-stranded, full UDG | `jorgen533` (run ERR1884001), `jk2067`, `jk2802-mammoth-mt` |
-| | Single-stranded, no UDG | `gretzinger-i20653` |
-| | Single-stranded with UDG | **None**; simulated data only |
+| | Single-stranded, with UDG going by the damage | `gretzinger-i20653` |
+| | Single-stranded, no UDG | **None**; simulated data only |
 | Reads | Merged pairs | `jk2134-ena`, and every paired dataset after merging |
 | | Unmerged pairs | `hg00096-chr20` |
 | | Single-end | `jk2067`, `motala12`, `post6-udg-half` |
@@ -83,7 +83,7 @@ The research notes, [section 9](research/reference-tools.md), have the details.
 
 ## What is missing
 
-- **A single-stranded library with UDG treatment.** Single-stranded behaviour with UDG is tested on simulations only.
+- **A single-stranded library without UDG treatment.** `gretzinger-i20653` was meant to be one, as its publication says that its single-stranded libraries were not treated. Its reads show damage at the first 5′ base and the last two 3′ bases only, as after treatment. Single-stranded behaviour without UDG is tested on simulations.
 - The library treatment of `barley-tu1117` is not stated in the archive, and no publication that names the sample was found.
 
 ## Adding a dataset
