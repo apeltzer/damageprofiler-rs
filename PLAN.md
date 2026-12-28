@@ -579,7 +579,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M6: read-level operations
 
-- [ ] M6-01 SAM, BAM and CRAM writing with header and `@PG` handling
+- [x] M6-01 SAM, BAM and CRAM writing with header and `@PG` handling
 - [ ] M6-02 `score`: PMD score, `DS` tag, table, filter; library and CpG modes; `pmdtools-0.60` mode
 - [ ] M6-03 `rescale`: mapDamage algorithm and `MR` tag; byte comparison on mapDamage's fixture and on real data
 - [ ] M6-04 `trim`: mask or soft-clip per end with library presets; frequency-threshold masking

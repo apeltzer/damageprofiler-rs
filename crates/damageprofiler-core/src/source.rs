@@ -48,8 +48,10 @@ use noodles::{bam, bgzf, sam};
 use crate::record::{CigarKind, CigarOp, Flags, Record};
 use crate::reference::ReferenceProvider;
 use crate::selection::{Place, Selection};
+use crate::sink::WholeRecord;
 
 pub use self::cram::ReferenceProblem;
+pub(crate) use self::cram::WholeReference;
 
 /// One reference sequence of the input's header.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -831,6 +833,49 @@ impl RawRecords for RawBatch {
     }
 }
 
+impl RawBatch {
+    /// Decodes the record at `index` with all its optional fields, to be
+    /// written again.
+    ///
+    /// A record of a CRAM file gets `MD` and `NM`, if it is stored without
+    /// them and the reference was given, and an unmapped read the mapping
+    /// quality 0, as samtools has it.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is not below the number of records, or if the batch is of a
+    /// CRAM file and [`AlignmentFile::keep_tags`] was not called.
+    pub fn whole(&self, index: usize, whole: &mut WholeRecord) -> Result<(), ReadError> {
+        self.decode(index, &mut whole.record)?;
+        let tags = &mut whole.tags;
+        tags.clear();
+        let kept = match &self.stored {
+            Stored::Nothing => unreachable!("an empty batch has no record to decode"),
+            Stored::Sam(lines, _) => lines[index].data().iter().try_for_each(|field| {
+                let (tag, value) = field?;
+                tags.push(*tag.as_ref(), &value)
+            }),
+            Stored::Bam(records) => tags.copy_from(records[index].data().as_bytes()).map(|()| {
+                // The operations of a CIGAR string that is too long for
+                // its place are kept in this field, and were read from it.
+                if whole.record.cigar.len() > MOST_OPERATIONS {
+                    tags.remove(*b"CG");
+                }
+            }),
+            Stored::Cram(packed, start) => {
+                if whole.record.flags.is_unmapped() {
+                    whole.record.mapping_quality.get_or_insert(0);
+                }
+                tags.copy_from(packed.tags(start + index))
+            }
+        };
+        kept.map_err(|source| record_error(self.first + index as u64, source))
+    }
+}
+
+/// The most CIGAR operations that a BAM record has room for.
+pub(crate) const MOST_OPERATIONS: usize = 65_535;
+
 /// A read error of a record, with the end of the input told apart.
 fn record_error(number: u64, source: io::Error) -> ReadError {
     if source.kind() == io::ErrorKind::UnexpectedEof {
@@ -865,6 +910,8 @@ fn record_error(number: u64, source: io::Error) -> ReadError {
 pub struct AlignmentFile {
     format: Format,
     header: Header,
+    /// The header as it is written in the file.
+    header_text: Vec<u8>,
     hts_header: Arc<sam::Header>,
     number: u64,
     /// The end of the raw input, for [`AlignmentFile::sign_of_a_cut`].
@@ -1147,6 +1194,7 @@ impl AlignmentFile {
         let start = input.fill_buf().map_err(ReadError::Header)?;
         let compressed = start.starts_with(&[0x1f, 0x8b]);
         let mut end = if compressed { End::Bgzf } else { End::LineFeed };
+        let header_text;
         let (format, hts_header) = if start.is_empty() {
             return Err(ReadError::Empty);
         } else if start.starts_with(cram::MAGIC) {
@@ -1157,7 +1205,9 @@ impl AlignmentFile {
             }
             end = End::Cram;
             let mut reader = noodles::cram::io::Reader::new(cram::Copied::new(input));
+            reader.get_mut().copy();
             let header = reader.read_header();
+            let copy = reader.get_mut().copied();
             // The library takes a header that stops early for a shorter
             // header. The input has more to give after a whole one, if only
             // the container that closes it, so its end was not seen yet.
@@ -1169,6 +1219,7 @@ impl AlignmentFile {
                 return Err(header_error(io::ErrorKind::UnexpectedEof.into()));
             }
             let header = header.map_err(header_error)?;
+            header_text = cram::header_text(&copy).map_err(header_error)?;
             (Format::Cram(cram::Containers::new(reader)), header)
         } else if compressed {
             if !is_bgzf(start) {
@@ -1196,20 +1247,30 @@ impl AlignmentFile {
             }
             let is_bam = unpacked.starts_with(b"BAM\x01");
             if is_bam {
-                let mut reader = bam::io::Reader::from(blocks);
-                let header = reader.read_header().map_err(header_error)?;
+                let copy = bam_header(&mut blocks).map_err(ReadError::Header)?;
+                let header = bam::io::Reader::from(copy.as_slice())
+                    .read_header()
+                    .map_err(header_error)?;
+                header_text = bam_header_text(&copy).to_vec();
+                let reader = bam::io::Reader::from(blocks);
                 (Format::Bam(reader, bam::Record::default(), None), header)
             } else {
                 check_sam_text(blocks.fill_buf().map_err(header_error)?)?;
-                let text: Input = Box::new(blocks);
-                let mut reader = sam::io::Reader::new(text);
-                let header = reader.read_header().map_err(header_error)?;
+                let mut text: Input = Box::new(blocks);
+                header_text = sam_header_text(&mut text).map_err(header_error)?;
+                let reader = sam::io::Reader::new(text);
+                let header = sam::io::Reader::new(header_text.as_slice())
+                    .read_header()
+                    .map_err(header_error)?;
                 (Format::Sam(reader, sam::Record::default()), header)
             }
         } else {
             check_sam_text(start)?;
-            let mut reader = sam::io::Reader::new(input);
-            let header = reader.read_header().map_err(header_error)?;
+            header_text = sam_header_text(&mut input).map_err(header_error)?;
+            let reader = sam::io::Reader::new(input);
+            let header = sam::io::Reader::new(header_text.as_slice())
+                .read_header()
+                .map_err(header_error)?;
             (Format::Sam(reader, sam::Record::default()), header)
         };
         let references = hts_header
@@ -1238,6 +1299,7 @@ impl AlignmentFile {
                 references,
                 read_groups,
             },
+            header_text,
             hts_header: Arc::new(hts_header),
             number: 0,
             tail,
@@ -1350,6 +1412,42 @@ impl AlignmentFile {
         }
     }
 
+    /// The header as SAM text: every line as it is in the file, ends of lines
+    /// included. A BAM file whose text names no reference sequences gets the
+    /// `@SQ` lines from its list of them.
+    pub fn header_text(&self) -> Vec<u8> {
+        let mut text: Vec<u8> = self.header_text.clone();
+        // Some BAM and CRAM files have zero bytes after the text.
+        text.truncate(
+            text.iter()
+                .rposition(|&byte| byte != 0)
+                .map_or(0, |at| at + 1),
+        );
+        if !text.is_empty() && !text.ends_with(b"\n") {
+            text.push(b'\n');
+        }
+        let named = text
+            .split(|&byte| byte == b'\n')
+            .any(|line| line.starts_with(b"@SQ\t"));
+        if !named {
+            for reference in &self.header.references {
+                text.extend_from_slice(b"@SQ\tSN:");
+                text.extend_from_slice(&reference.name);
+                text.extend_from_slice(format!("\tLN:{}\n", reference.length).as_bytes());
+            }
+        }
+        text
+    }
+
+    /// Has the records of a CRAM file keep all their optional fields, for
+    /// [`RawBatch::whole`]. To be called before the first record is read. For
+    /// SAM and BAM this does nothing.
+    pub fn keep_tags(&mut self) {
+        if let Format::Cram(containers) = &mut self.format {
+            containers.keep_tags();
+        }
+    }
+
     /// Whether the input is unpacked by threads of its own, as a BAM file
     /// that was opened with some is. If not, the threads that count are the
     /// only ones at work.
@@ -1405,6 +1503,72 @@ impl AlignmentFile {
                 .then_some("does not end with the end-of-file container of a CRAM file"),
         }
     }
+}
+
+/// The header lines that SAM text begins with.
+fn sam_header_text(input: &mut Input) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    while input.fill_buf()?.first() == Some(&b'@') {
+        input.read_until(b'\n', &mut text)?;
+    }
+    Ok(text)
+}
+
+/// The bytes of a BAM file before its first record: the magic number, the
+/// text of the header and the list of the reference sequences. If they end
+/// early or make no sense, those that are there; what is wrong with them the
+/// library says that parses them.
+fn bam_header(input: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    /// Reads that many bytes, and says whether there were.
+    fn take(input: &mut impl BufRead, len: u64, copy: &mut Vec<u8>) -> io::Result<bool> {
+        match input.by_ref().take(len).read_to_end(copy) {
+            Ok(read) => Ok(read as u64 == len),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+    /// Reads a length that is stored in 32 bits.
+    fn length(input: &mut impl BufRead, copy: &mut Vec<u8>) -> io::Result<Option<u64>> {
+        if !take(input, 4, copy)? {
+            return Ok(None);
+        }
+        let bytes = copy.last_chunk().expect("four bytes were read");
+        Ok(u64::try_from(i32::from_le_bytes(*bytes)).ok())
+    }
+    let mut copy = Vec::new();
+    if !take(input, 4, &mut copy)? {
+        return Ok(copy);
+    }
+    let Some(text) = length(input, &mut copy)? else {
+        return Ok(copy);
+    };
+    if !take(input, text, &mut copy)? {
+        return Ok(copy);
+    }
+    let Some(references) = length(input, &mut copy)? else {
+        return Ok(copy);
+    };
+    for _ in 0..references {
+        let Some(name) = length(input, &mut copy)? else {
+            break;
+        };
+        if !take(input, name + 4, &mut copy)? {
+            break;
+        }
+    }
+    Ok(copy)
+}
+
+/// The text in the bytes that [`bam_header`] gives, if they are whole.
+fn bam_header_text(copy: &[u8]) -> &[u8] {
+    let length = |bytes: &[u8]| {
+        let bytes = bytes.first_chunk()?;
+        usize::try_from(i32::from_le_bytes(*bytes)).ok()
+    };
+    copy.get(4..)
+        .and_then(length)
+        .and_then(|len| copy.get(8..8 + len))
+        .unwrap_or_default()
 }
 
 /// The last bytes of a file, as many as are remembered of a stream.

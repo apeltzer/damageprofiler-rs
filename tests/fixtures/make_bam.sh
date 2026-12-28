@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p bam
-for name in flags indels softclip two_refs md_shapes header_only single_fwd; do
+for name in flags indels softclip two_refs md_shapes header_only single_fwd fields; do
     samtools view --no-PG -b -o "bam/${name}.bam" "${name}.sam"
 done
 # SAM text in BGZF blocks, as `bgzip` and `samtools view -O sam,level=6` write it.

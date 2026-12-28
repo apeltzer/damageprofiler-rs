@@ -32,9 +32,11 @@ use noodles::{cram, fasta, sam};
 pub(super) use self::raw::Copied;
 use self::raw::Start;
 use super::{Input, NO_NAME, ReadError, Spare, cigar_op, id, position, tag};
+use crate::md;
 use crate::record::{CigarOp, Flags, Record};
 use crate::reference::{ReferenceError, ReferenceProvider};
 use crate::selection::Place;
+use crate::tags::Tags;
 
 /// What every CRAM file begins with; the two bytes of the version follow.
 pub(super) const MAGIC: &[u8] = b"CRAM";
@@ -243,6 +245,26 @@ impl Adapter for Shared {
     }
 }
 
+/// The reference for the writer of the library, which asks for whole
+/// sequences and, like the reader, does not ask where they end.
+pub(crate) struct WholeReference(Reference);
+
+impl WholeReference {
+    pub(crate) fn new(provider: Arc<dyn ReferenceProvider>) -> Self {
+        Self(Reference::new(Some(provider)))
+    }
+}
+
+impl Adapter for WholeReference {
+    fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
+        self.0.get(name, false)
+    }
+
+    fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
+        self.0.get_interval(name, interval)
+    }
+}
+
 /// One record of an unpacked container: its numbers, and where its bytes and
 /// its CIGAR operations are.
 struct Entry {
@@ -265,6 +287,9 @@ struct Entry {
     /// Where its CIGAR operations begin, and how many there are.
     cigar: usize,
     operations: usize,
+    /// Where its optional fields end; they begin where those of the record
+    /// before end.
+    tags: usize,
 }
 
 /// Why records of a container cannot be had.
@@ -279,12 +304,14 @@ struct Unpacked {
     entries: Vec<Entry>,
     bytes: Vec<u8>,
     cigars: Vec<CigarOp>,
+    /// The optional fields, if they are kept.
+    tags: Vec<u8>,
     /// The first record that cannot be had, and why. Those before it can.
     failure: Option<(usize, Failure)>,
 }
 
 impl Unpacked {
-    fn push(&mut self, record: &Record) {
+    fn push(&mut self, record: &Record, tags: &Tags) {
         let bytes = self.bytes.len();
         for part in [
             Some(&record.name),
@@ -315,6 +342,10 @@ impl Unpacked {
             read_group: record.read_group.as_ref().map(Vec::len),
             cigar,
             operations: record.cigar.len(),
+            tags: {
+                self.tags.extend_from_slice(tags.as_bytes());
+                self.tags.len()
+            },
         });
     }
 
@@ -402,6 +433,8 @@ pub(super) struct Packed {
     /// Number of its first record in the file, starting at 1.
     first: u64,
     unpacked: OnceLock<Unpacked>,
+    /// Whether the optional fields are kept.
+    keep_tags: bool,
 }
 
 impl Packed {
@@ -435,6 +468,17 @@ impl Packed {
             }
             _ => Ok(()),
         }
+    }
+
+    /// The optional fields of the record at `index`, which can be had, as BAM
+    /// stores them.
+    pub(super) fn tags(&self, index: usize) -> &[u8] {
+        assert!(self.keep_tags, "the optional fields were not kept");
+        let unpacked = self.unpacked();
+        let start = index
+            .checked_sub(1)
+            .map_or(0, |before| unpacked.entries[before].tags);
+        &unpacked.tags[start..unpacked.entries[index].tags]
     }
 
     /// The name of the record at `index`, if the record can be had.
@@ -484,6 +528,7 @@ impl Packed {
             // Bases and qualities, and a name of some length.
             bytes: Vec::with_capacity(2 * bases + 32 * records),
             cigars: Vec::with_capacity(2 * records),
+            tags: Vec::new(),
             failure: None,
         };
         // The library gives up on some damaged files by panicking: a record
@@ -534,6 +579,7 @@ impl Packed {
             let compression_header = self.container.compression_header()?;
             let mut record = Record::default();
             let mut buffer = Vec::new();
+            let mut tags = Tags::default();
             for (index, slice) in self.container.slices().enumerate() {
                 let slice = slice?;
                 let start = self.starts.get(index).copied().unwrap_or(Start::Usual);
@@ -561,7 +607,15 @@ impl Packed {
                 for source in &records {
                     let mut spare = Spare::of(&mut record);
                     from_cram(&source, &self.header, &mut record, &mut spare, &mut buffer)?;
-                    unpacked.push(&record);
+                    if self.keep_tags {
+                        tags.clear();
+                        for field in source.data().iter() {
+                            let (tag, value) = field?;
+                            tags.push(*tag.as_ref(), &value)?;
+                        }
+                        self.add_differences(&record, start == Start::OneBefore, &mut tags)?;
+                    }
+                    unpacked.push(&record, &tags);
                 }
                 if start == Start::OneBefore {
                     unpacked.one_to_the_left(first);
@@ -594,6 +648,56 @@ impl Packed {
             }
         })
     }
+}
+
+impl Packed {
+    /// Adds `MD` and `NM` to the optional fields of a record that is stored
+    /// without them, if the reference was given.
+    fn add_differences(
+        &self,
+        record: &Record,
+        one_before: bool,
+        tags: &mut Tags,
+    ) -> io::Result<()> {
+        let (md, nm) = (tags.has(*b"MD"), tags.has(*b"NM"));
+        let (Some(id), Some(position)) = (record.reference_id, record.position) else {
+            return Ok(());
+        };
+        if (md && nm)
+            || self.reference.provider.is_none()
+            || record.flags.is_unmapped()
+            || record.sequence.is_empty()
+        {
+            return Ok(());
+        }
+        let Some((name, _)) = self.header.reference_sequences().get_index(id as usize) else {
+            return Ok(());
+        };
+        let reference = self.reference.stored(name.as_ref())?;
+        // Not yet moved to where the reads of such a slice are.
+        let position = position.saturating_sub(u64::from(one_before));
+        let (text, distance) = md::differences(record, position, &reference);
+        if !md {
+            tags.set_text(*b"MD", &text);
+        }
+        if !nm {
+            tags.set_integer(*b"NM", i64::from(distance));
+        }
+        Ok(())
+    }
+}
+
+/// The text of the header in the bytes that a CRAM file begins with.
+pub(super) fn header_text(copy: &[u8]) -> io::Result<Vec<u8>> {
+    let mut reader = cram::io::Reader::new(copy);
+    let mut header = reader.header_reader();
+    header.read_magic_number()?;
+    header.read_format_version()?;
+    header.read_file_id()?;
+    let mut container = header.container_reader()?;
+    let mut text = Vec::new();
+    container.raw_sam_header_reader()?.read_to_end(&mut text)?;
+    Ok(text)
 }
 
 /// More records or bases than these are not made room for ahead of the
@@ -680,6 +784,7 @@ pub(super) struct Containers {
     /// The container whose records are being handed out, and how many of them
     /// have been.
     current: Option<(Arc<Packed>, usize)>,
+    keep_tags: bool,
 }
 
 impl Containers {
@@ -689,7 +794,13 @@ impl Containers {
             reader,
             reference: Arc::new(Reference::new(None)),
             current: None,
+            keep_tags: false,
         }
+    }
+
+    /// Has the records keep all their optional fields.
+    pub(super) fn keep_tags(&mut self) {
+        self.keep_tags = true;
     }
 
     pub(super) fn set_reference(&mut self, reference: Arc<dyn ReferenceProvider>) {
@@ -768,6 +879,7 @@ impl Containers {
                 reference: Arc::clone(&self.reference),
                 first: number + 1,
                 unpacked: OnceLock::new(),
+                keep_tags: self.keep_tags,
             };
             self.current = Some((Arc::new(packed), 0));
         }
@@ -904,14 +1016,17 @@ mod tests {
         let mut unpacked = Unpacked::default();
         let mut push =
             |name: &[u8], id: Option<u32>, position, mate: Option<u32>, mate_position| {
-                unpacked.push(&Record {
-                    name: name.to_vec(),
-                    reference_id: id,
-                    position,
-                    mate_reference_id: mate,
-                    mate_position,
-                    ..Record::default()
-                });
+                unpacked.push(
+                    &Record {
+                        name: name.to_vec(),
+                        reference_id: id,
+                        position,
+                        mate_reference_id: mate,
+                        mate_position,
+                        ..Record::default()
+                    },
+                    &Tags::default(),
+                );
             };
         // Not part of the slice: stays.
         push(b"before", Some(0), Some(7), Some(0), Some(8));
