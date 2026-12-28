@@ -131,6 +131,12 @@ pub fn files() -> Result<std::collections::BTreeMap<String, Option<String>>> {
         .collect())
 }
 
+/// The ids of the downloadable datasets.
+pub fn ids() -> Result<BTreeSet<String>> {
+    let manifest = load(&repository_root())?;
+    Ok(manifest.dataset.into_iter().map(|d| d.id).collect())
+}
+
 /// What `cargo xtask data` should do.
 pub enum Action {
     List,

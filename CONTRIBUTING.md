@@ -83,6 +83,15 @@ cargo run --release -p damageprofiler-core --example phases -- reads.bam native 
 
 The benchmarks are in `benches/benches/kernels.rs`: walking an alignment and counting it for reads of 50, 100 and 5,000 bases, reference bases from an `MD` tag, decoding BAM records, and the summary statistics of `legacy`. They work on made-up reads and a fixture, so they need no download. The `phases` example takes a BAM file and one of `inflate`, `raw`, `record`, `resolve-native`, `resolve-htsjdk`, `native` and `dp11`; each does what the one before it does and one step more, so the differences are the cost of the steps. With `sizes` it prints what the first megabyte of records says about the file: the packed bytes and bases of a record, and the share of the work that unpacking is estimated to be, by which a run with several threads divides them.
 
+The benchmark against the original tools is described by `benchmarks/manifest.toml`: tools, inputs and the command of each tool for each task. It runs on macOS with Apple silicon only. [docs/decisions/0039-benchmark-manifest.md](docs/decisions/0039-benchmark-manifest.md) says why.
+
+```sh
+cargo xtask bench check         # validate the manifest; the tests do this too
+cargo xtask bench list t6       # the commands of one task
+cargo xtask bench setup         # install the original tools into data/cache/benchmarks, about 8 GB
+cargo xtask bench try           # run every command once on a small input
+```
+
 A change made for speed has to leave every file as it was. Compare the output folders of the build before and after on real data, for both commands and more than one number of threads, and say in the pull request what was compared and what was measured. [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md) has the figures that later ones are held against.
 
 ## The same output on every platform

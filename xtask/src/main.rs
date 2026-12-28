@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+mod bench;
 mod data;
 mod determinism;
 mod differential;
@@ -66,8 +67,11 @@ enum Task {
         #[arg(long)]
         real: bool,
     },
-    /// Run the benchmark manifest
-    Bench,
+    /// The benchmark against the original tools, `benchmarks/manifest.toml`
+    Bench {
+        #[command(subcommand)]
+        action: BenchAction,
+    },
     /// Generate the command reference from the `--help` text
     Docs,
 }
@@ -85,6 +89,30 @@ enum DataAction {
         large: bool,
         /// Dataset ids; without any, every dataset of the medium tier
         ids: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BenchAction {
+    /// Validate the manifest without downloading or running anything
+    Check,
+    /// Show the commands of every task
+    List {
+        /// Only commands whose id contains this text
+        filter: Option<String>,
+    },
+    /// Install and build the original tools into `data/cache/benchmarks` and check their versions
+    Setup,
+    /// Run every command once on a small input and check that it writes what it should
+    Try {
+        /// Another input than the small one of the task
+        #[arg(long)]
+        input: Option<String>,
+        /// Write the record `benchmarks/trial.md`
+        #[arg(long, conflicts_with_all = ["filter", "input"])]
+        record: bool,
+        /// Only commands whose id contains this text
+        filter: Option<String>,
     },
 }
 
@@ -129,7 +157,16 @@ fn main() -> ExitCode {
                 real,
             }))
         }
-        Task::Bench => unimplemented("bench", "M7-02"),
+        Task::Bench { action } => report(match action {
+            BenchAction::Check => bench::check(),
+            BenchAction::List { filter } => bench::list(filter.as_deref()),
+            BenchAction::Setup => bench::setup(),
+            BenchAction::Try {
+                input,
+                record,
+                filter,
+            } => bench::try_all(filter.as_deref(), input.as_deref(), record),
+        }),
         Task::Docs => unimplemented("docs", "M8-02"),
     }
 }
