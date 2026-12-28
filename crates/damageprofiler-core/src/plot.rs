@@ -19,6 +19,7 @@ pub mod chain;
 mod colour;
 mod drawing;
 mod pdf;
+pub mod predictive;
 pub(crate) mod summary;
 
 pub use colour::{Colour, ColourError};

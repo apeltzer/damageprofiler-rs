@@ -60,17 +60,20 @@ pub struct Chain {
 }
 
 /// Uniform and normal random numbers.
-struct Random {
+pub(super) struct Random {
     stream: ChaCha12Rng,
     /// Normal numbers come in pairs; this is the second of one.
     spare: Option<f64>,
 }
 
 impl Random {
-    fn new(seed: u64) -> Self {
+    /// Another `stream` gives numbers that have nothing to do with those of the
+    /// chain, which is 0.
+    pub(super) fn new(seed: u64, stream: u64) -> Self {
         // Not `seed_from_u64`, whose rule is that of a version of rand_core.
         let mut key = [0; 32];
         key[..8].copy_from_slice(&seed.to_le_bytes());
+        key[8..16].copy_from_slice(&stream.to_le_bytes());
         Self {
             stream: ChaCha12Rng::from_seed(key),
             spare: None,
@@ -78,12 +81,12 @@ impl Random {
     }
 
     /// From 0 to below 1, in steps of 2^-53.
-    fn uniform(&mut self) -> f64 {
+    pub(super) fn uniform(&mut self) -> f64 {
         (self.stream.next_u64() >> 11) as f64 / (1_u64 << 53) as f64
     }
 
     /// Mean 0 and standard deviation 1, by Marsaglia's polar method.
-    fn normal(&mut self) -> f64 {
+    pub(super) fn normal(&mut self) -> f64 {
         if let Some(spare) = self.spare.take() {
             return spare;
         }
@@ -159,7 +162,7 @@ pub fn sample(model: &Model, fit: &Fit, options: FitOptions, chain: &ChainOption
         substitutions,
         log_likelihood: model.log_likelihood_with(&substitutions, &at),
     };
-    let mut random = Random::new(chain.seed);
+    let mut random = Random::new(chain.seed, 0);
     for _ in 0..chain.adjust.max(1) {
         let mut moves = vec![0_u32; parameters.len()];
         for _ in 0..chain.burn_in {
@@ -572,9 +575,12 @@ mod tests {
         };
         assert_eq!(chain(7), chain(7));
         assert_ne!(chain(7).draws, chain(8).draws);
-        let mut random = Random::new(1);
+        let mut random = Random::new(1, 0);
         let first = [random.uniform(), random.normal(), random.normal()];
         assert_eq!(first.map(f64::to_bits), FIRST);
+        // Another stream of the same seed is another sequence.
+        let mut other = Random::new(1, 1);
+        assert!([other.uniform(), other.normal(), other.normal()] != first);
     }
 
     /// The first three random numbers of seed 1, to the last bit.
@@ -586,7 +592,7 @@ mod tests {
 
     #[test]
     fn normal_numbers_have_the_moments_and_tails_they_should() {
-        let mut random = Random::new(3);
+        let mut random = Random::new(3, 0);
         let draws: Vec<f64> = (0..200_000).map(|_| random.normal()).collect();
         let summary = summarise(&draws);
         assert!(summary.mean.abs() < 0.01, "{summary:?}");
@@ -618,7 +624,7 @@ mod tests {
     #[test]
     fn draws_that_follow_each_other_count_less() {
         // Each is 0.9 times the last plus noise: worth (1 - 0.9) / (1 + 0.9).
-        let mut random = Random::new(5);
+        let mut random = Random::new(5, 0);
         let mut last = 0.0;
         let draws: Vec<f64> = (0..200_000)
             .map(|_| {

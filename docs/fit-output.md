@@ -64,15 +64,26 @@ With `--mcmc`, `fit` also draws from the posterior distribution of the parameter
 
 `fit.json` has the same under `posterior`, and the settings under `settings.mcmc`.
 
-`--emit mapdamage-2.2.3` also writes four files of mapDamage, of all reads, into `compat/mapdamage/results_<input>/`, where `profile` puts its tables in mapDamage's layout if it is given the same `-o`:
+`correction.tsv` says how likely a substitution is damage and not a difference between the sample and the reference, averaged over the draws:
+
+| Column | What it holds |
+| --- | --- |
+| `stratum` | As in `fit.tsv` |
+| `end`, `position` | `5p` or `3p`, and the position from that end, from 1 |
+| `C>T` | The probability for a `T` where the reference has a `C` |
+| `G>A` | The probability for an `A` where the reference has a `G` |
+
+`fit.json` has it under `correction`, by end and substitution, as lists that begin at the end of the molecule. The probabilities come from the model and the position alone, not from the read or its qualities. They differ from mapDamage's, which takes each parameter from another draw (D-43) and, with HKY85, a transposed matrix (D-38); see [decision 0029](decisions/0029-correction-probabilities.md).
+
+`--emit mapdamage-2.2.3` also writes six files of mapDamage, of all reads, into `compat/mapdamage/results_<input>/`, where `profile` puts its tables in mapDamage's layout if it is given the same `-o`:
 
 | File | What it holds |
 | --- | --- |
 | `Stats_out_MCMC_iter.csv` | Every draw, with its log-likelihood |
 | `Stats_out_MCMC_iter_summ_stat.csv` | Mean, standard deviation, acceptance ratio, and the quantiles in steps of 2.5% |
 | `Stats_out_MCMC_trace.pdf`, `Stats_out_MCMC_hist.pdf` | The draws along the chain, and their histograms, drawn in the style of this tool |
-
-Not written yet: `Stats_out_MCMC_correct_prob.csv` and `Stats_out_MCMC_post_pred.pdf`.
+| `Stats_out_MCMC_correct_prob.csv` | The probabilities of `correction.tsv`, with positions from -1 at the 3' end |
+| `Stats_out_MCMC_post_pred.pdf` | The frequencies in the data as lines, and as bars the central 95% of those that reads from the model would have. A line outside of the bars is something the model does not explain |
 
 ## `fit.json`
 

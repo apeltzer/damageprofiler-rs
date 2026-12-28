@@ -1,7 +1,9 @@
 #!/bin/bash
 # Runs the MCMC of mapDamage 2.2.3 twenty times with each of four settings on
 # the recorded tables of the golden case mapdamage/simulated, and writes the
-# posterior summaries of all runs to runs.tsv next to this script. The file
+# posterior summaries of all runs to runs.tsv next to this script, and the mean
+# and the standard deviation over the runs of the probabilities that a
+# substitution is damage to correct_prob.tsv. The file
 # dnacomp_genome.csv has the shares of the bases in simulated.fa. mapDamage
 # sets no seed, so another recording gives other numbers, and `cargo xtask
 # golden` cannot check them. Takes about an hour with 8 runs at a time.
@@ -74,4 +76,21 @@ for setting in options:
         for name in rows["Mean"]:
             values = [rows[key][name] for key in ["Mean", "Std.", "Acceptance ratio", "2.5%", "50%", "97.5%"]]
             print(setting, run, name, *values, sep="\t")
+PYTHON
+
+python3 - "$work" > "$here/correct_prob.tsv" << 'PYTHON'
+import csv, pathlib, statistics, sys
+print("setting", "position", "C>T", "C>T_sd", "G>A", "G>A_sd", sep="\t")
+for setting in ["jukes-cantor", "hky85", "diff-hangs", "var-disp"]:
+    tables = []
+    for run in range(1, 21):
+        path = pathlib.Path(sys.argv[1], f"{setting}-{run}", "Stats_out_MCMC_correct_prob.csv")
+        tables.append(list(csv.DictReader(open(path))))
+    for rows in zip(*tables, strict=True):
+        assert len({row["Position"] for row in rows}) == 1
+        numbers = []
+        for column in ["C.T", "G.A"]:
+            values = [float(row[column]) for row in rows]
+            numbers += [f"{statistics.mean(values):.7f}", f"{statistics.stdev(values):.7f}"]
+        print(setting, rows[0]["Position"], *numbers, sep="\t")
 PYTHON

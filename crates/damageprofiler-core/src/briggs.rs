@@ -25,6 +25,7 @@
 
 mod fit;
 pub mod mcmc;
+pub mod predict;
 mod smoother;
 
 pub use fit::{Estimate, Fit, FitOptions, Parameter, fit};
@@ -455,6 +456,15 @@ impl Model {
         substitutions: &[[f64; 4]; 4],
         parameters: &Parameters,
     ) -> Vec<[[f64; 4]; 4]> {
+        self.damage(parameters)
+            .into_iter()
+            .map(|(c_to_t, g_to_a)| read_bases(substitutions, c_to_t, g_to_a))
+            .collect()
+    }
+
+    /// The probabilities that damage turns a C into T and a G into A, for
+    /// every row of the data.
+    fn damage(&self, parameters: &Parameters) -> Vec<(f64, f64)> {
         let five_prime = self.data.five_prime;
         let three_prime = self.data.rows.len() - five_prime;
         let left = overhangs(parameters.lambda, parameters.dispersion, five_prime);
@@ -464,7 +474,7 @@ impl Model {
             .zip(&self.nicks.shares)
             .map(|(&overhang, &nick)| {
                 let damage = overhang * parameters.delta_s + (1.0 - overhang) * parameters.delta_d;
-                read_bases(substitutions, nick * damage, (1.0 - nick) * damage)
+                (nick * damage, (1.0 - nick) * damage)
             })
             .collect()
     }

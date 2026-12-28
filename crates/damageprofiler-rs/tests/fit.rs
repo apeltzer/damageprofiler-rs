@@ -368,6 +368,7 @@ fn the_posterior_distribution_is_that_of_mapdamage() {
         fit(&directory, &all);
         let ours = posterior(&directory);
         assert_eq!(ours.len(), parameters, "{setting}");
+        corrections_agree(&directory, setting);
         for (name, numbers) in ours {
             let theirs = match name.as_str() {
                 "theta" => "Theta",
@@ -421,6 +422,58 @@ fn the_posterior_distribution_is_that_of_mapdamage() {
     }
 }
 
+/// The rows of `correction.tsv` of all reads: the end, the position from it,
+/// and the probabilities for C>T and G>A.
+fn corrections(directory: &Path) -> Vec<(String, i64, [f64; 2])> {
+    let text = fs::read_to_string(directory.join("fit/correction.tsv")).expect("correction.tsv");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("stratum\tend\tposition\tC>T\tG>A"));
+    lines
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .filter(|fields| fields[0] == "all")
+        .map(|fields| {
+            let numbers = [3, 4].map(|at| fields[at].parse().expect("a number"));
+            let position = fields[2].parse().expect("a position");
+            (fields[1].to_owned(), position, numbers)
+        })
+        .collect()
+}
+
+/// The probabilities that a substitution is damage, against the means over
+/// the runs of mapDamage. It draws each parameter on its own (D-43), which its
+/// own chains show to move them by up to 0.003, or 0.0052 with `--var-disp`.
+/// With HKY85, its transposed matrix (D-38) moves them by up to 0.017 with the
+/// same draws, and theta and rho differ too.
+fn corrections_agree(directory: &Path, setting: &str) {
+    let most = match setting {
+        "hky85" => 0.025,
+        "var-disp" => 0.007,
+        _ => 0.004,
+    };
+    let recorded = fs::read_to_string(fixture("mcmc/correct_prob.tsv")).expect("a table");
+    let theirs: Vec<Vec<&str>> = recorded
+        .lines()
+        .map(|line| line.split('\t').collect())
+        .filter(|fields: &Vec<&str>| fields[0] == setting)
+        .collect();
+    let ours = corrections(directory);
+    assert_eq!((ours.len(), theirs.len()), (24, 24), "{setting}");
+    for (end, position, numbers) in ours {
+        let signed = if end == "5p" { position } else { -position };
+        let row = theirs
+            .iter()
+            .find(|row| row[1] == signed.to_string())
+            .expect("the position");
+        for (ours, column) in numbers.into_iter().zip([2, 4]) {
+            let mean: f64 = row[column].parse().expect("a number");
+            assert!(
+                (ours - mean).abs() < most,
+                "{setting} {end} {position}: {ours}, not {mean}"
+            );
+        }
+    }
+}
+
 /// Options for a chain that is quick.
 const SHORT: [&str; 7] = ["--mcmc", "--iter", "500", "--burn", "100", "--adjust", "3"];
 
@@ -438,12 +491,15 @@ fn a_seed_gives_the_same_draws_with_any_number_of_threads() {
     let read = |name: &str| fs::read_to_string(directory.join("fit").join(name)).expect("a file");
     short(&directory, &["--seed", "4"]);
     let (table, document) = (read("posterior.tsv"), read("fit.json"));
+    let correction = read("correction.tsv");
     assert!(table.lines().count() > 6, "groups too");
+    assert!(correction.lines().count() > 25, "groups too");
     short(&directory, &["--seed", "4", "--threads", "3"]);
     assert_eq!(
         (read("posterior.tsv"), read("fit.json")),
         (table.clone(), document)
     );
+    assert_eq!(read("correction.tsv"), correction);
     short(&directory, &["--seed", "5"]);
     assert_ne!(read("posterior.tsv"), table);
 }
@@ -483,7 +539,43 @@ fn the_files_of_mapdamage_hold_the_draws() {
         .expect("a number");
     let ours = posterior(&directory)[0].1[0];
     assert!((mean - ours).abs() < 1e-5 * ours, "{mean} {ours}");
-    for name in ["Stats_out_MCMC_trace.pdf", "Stats_out_MCMC_hist.pdf"] {
+    // The three forms of the probabilities that a substitution is damage.
+    let table = read("Stats_out_MCMC_correct_prob.csv");
+    let mut lines = table.lines();
+    assert_eq!(lines.next(), Some("\"\",\"Position\",\"C.T\",\"G.A\""));
+    let theirs: Vec<Vec<f64>> = lines
+        .map(|line| {
+            line.split(',')
+                .skip(1)
+                .map(|n| n.parse().expect("a number"))
+        })
+        .map(Iterator::collect)
+        .collect();
+    let positions: Vec<f64> = theirs.iter().map(|row| row[0]).collect();
+    let expected: Vec<f64> = (1..=12).chain(-12..=-1).map(f64::from).collect();
+    assert_eq!(positions, expected);
+    let object = &json(&directory)["strata"][0]["correction"];
+    let ours = corrections(&directory);
+    assert_eq!(ours.len(), 24);
+    for (end, position, numbers) in ours {
+        let row = if end == "5p" {
+            position - 1
+        } else {
+            24 - position
+        } as usize;
+        for (at, (ours, kind)) in numbers.into_iter().zip(["C>T", "G>A"]).enumerate() {
+            assert!(
+                (theirs[row][at + 1] - ours).abs() <= 1e-5 * ours,
+                "{end} {position}"
+            );
+            assert_eq!(object[&end][kind][position as usize - 1], ours);
+        }
+    }
+    for name in [
+        "Stats_out_MCMC_trace.pdf",
+        "Stats_out_MCMC_hist.pdf",
+        "Stats_out_MCMC_post_pred.pdf",
+    ] {
         let pdf = fs::read(folder.join(name)).expect("a plot");
         assert!(pdf.starts_with(b"%PDF-1.4"));
     }
@@ -502,6 +594,29 @@ fn one_end_can_be_fitted_alone() {
         assert_eq!(json(&directory)["settings"]["ends"], ends);
         let rows = rows(&directory);
         seen.push(rows);
+    }
+    // The probabilities are those of that end, counted from it.
+    for ends in ["5p", "3p"] {
+        short(&directory, &["--ends", ends, "--emit", "mapdamage-2.2.3"]);
+        let ours = corrections(&directory);
+        assert!(ours.iter().map(|row| row.1).eq(1..=12));
+        assert!(ours.iter().all(|row| row.0 == ends), "{ours:?}");
+        let damage = usize::from(ends == "3p");
+        assert!(
+            ours[0].2[damage] > 0.98 && ours[11].2[damage] < 0.98,
+            "{ours:?}"
+        );
+        let object = &json(&directory)["strata"][0]["correction"];
+        assert_eq!(object.as_object().expect("an object").len(), 1);
+        let folder = directory.join("fit/compat/mapdamage/results_simulated");
+        let table =
+            fs::read_to_string(folder.join("Stats_out_MCMC_correct_prob.csv")).expect("the table");
+        let first = if ends == "5p" {
+            "\"1\",1,"
+        } else {
+            "\"1\",-12,"
+        };
+        assert!(table.lines().nth(1).expect("a row").starts_with(first));
     }
     // With fixed nicks, the damage of the 3' end is G>A.
     fit(&directory, &["--ends", "3p", "--nicks", "fixed"]);
