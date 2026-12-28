@@ -80,6 +80,11 @@ struct Case {
     /// run to run. They are sorted before they are stored or compared.
     #[serde(default)]
     unordered: bool,
+    /// Columns of a comma-separated table, by their names in its first line,
+    /// that `--check` does not compare, because they depend on the processor
+    /// by more than a tolerance could allow for.
+    #[serde(default)]
+    unsteady_columns: Vec<String>,
 }
 
 /// An input file and the path it gets in the working directory.
@@ -146,7 +151,11 @@ pub fn run(check: bool, filter: Option<&str>) -> Result<()> {
         }
 
         if check {
-            let stored = read_tree(&dir.join("expected"))?;
+            let mut stored = read_tree(&dir.join("expected"))?;
+            if !case.unsteady_columns.is_empty() {
+                clear_columns(&mut stored, &case.unsteady_columns);
+                clear_columns(&mut result.outputs, &case.unsteady_columns);
+            }
             let different = differences(&stored, &result.outputs, case.tolerance);
             if different.is_empty() {
                 println!("ok       {name}");
@@ -275,6 +284,34 @@ fn sort_lines(outputs: &mut Outputs) {
             rows.sort_unstable();
         }
         *content = lines.concat();
+    }
+}
+
+/// Empties the named columns of every comma-separated file, but for the line
+/// with their names.
+fn clear_columns(outputs: &mut Outputs, names: &[String]) {
+    for content in outputs.values_mut() {
+        let text = String::from_utf8_lossy(content).into_owned();
+        let Some((header, rows)) = text.split_once('\n') else {
+            continue;
+        };
+        let cleared: Vec<bool> = header
+            .split(',')
+            .map(|column| names.iter().any(|name| name == column))
+            .collect();
+        let mut out = format!("{header}\n");
+        for row in rows.split_inclusive('\n') {
+            let fields: Vec<&str> = row
+                .split(',')
+                .enumerate()
+                .map(|(at, field)| match cleared.get(at) {
+                    Some(true) => "",
+                    _ => field,
+                })
+                .collect();
+            out.push_str(&fields.join(","));
+        }
+        *content = out.into_bytes();
     }
 }
 
@@ -594,6 +631,32 @@ mod tests {
         sort_lines(&mut outputs);
         assert_eq!(outputs["a.csv"], b"name,x\na,2\nb,1\n");
         assert!(outputs["empty"].is_empty());
+    }
+
+    #[test]
+    fn a_column_can_be_left_out_of_the_comparison_and_no_other_is() {
+        let file = |text: &str| Outputs::from([("a.csv".to_string(), text.as_bytes().to_vec())]);
+        let names = ["p_stdev".to_string()];
+        let compare = |a: &str, b: &str| {
+            let (mut a, mut b) = (file(a), file(b));
+            clear_columns(&mut a, &names);
+            clear_columns(&mut b, &names);
+            differences(&a, &b, None).len()
+        };
+        let stored = "name,p,p_stdev,q\na,1,0.1,2\nb,1,0.2,2\n";
+        assert_eq!(compare(stored, "name,p,p_stdev,q\na,1,0.7,2\nb,1,9,2\n"), 0);
+        assert_eq!(
+            compare(stored, "name,p,p_stdev,q\na,1,0.1,2\nb,1,0.2,3\n"),
+            1
+        );
+        assert_eq!(
+            compare(stored, "name,p,p_stdev,q\na,3,0.1,2\nb,1,0.2,2\n"),
+            1
+        );
+        assert_eq!(
+            compare(stored, "name,p,p_error,q\na,1,0.1,2\nb,1,0.2,2\n"),
+            1
+        );
     }
 
     #[test]
