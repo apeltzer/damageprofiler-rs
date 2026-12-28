@@ -46,4 +46,3 @@ On the small input the pairs that should be the same are: the files of DamagePro
 
 - Seven of the nine inputs have to be mapped or downloaded first (M7-03).
 - The environments are locked for macOS on Apple silicon only, the one machine of the benchmark (OP-14).
-- Whether 16 GB are enough for DamageProfiler on `loschbour`, 869.7 million reads, shows in M7-04.

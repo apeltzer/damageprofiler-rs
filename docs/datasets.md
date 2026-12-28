@@ -18,7 +18,7 @@ Downloads go to `data/cache/datasets/<id>/`, which git ignores. A file that is a
 | --- | --- | --- |
 | Fixtures | `tests/fixtures`, committed, written by the scripts next to them | Golden cases: one behaviour per file, a few dozen reads |
 | Medium | Downloaded, 17 kB to 318 MB per file, ready to use | Differential tests against the original tools on real data; the small benchmark |
-| Large | Downloaded on demand, up to 13.7 GB | The benchmark of M7, its reference genomes, and the tests that need scale |
+| Large | Downloaded on demand, up to 4.8 GB | The benchmark of M7, its reference genomes, and the tests that need scale |
 
 Most large datasets are raw reads or archives and have to be prepared before use. The manifest marks them `needs-preparation` and names the recipe, which follows the commands of the DamageProfiler paper's supplement. `cargo xtask bench prepare` carries it out with pinned tools. [benchmarks/inputs.md](../benchmarks/inputs.md) lists the files that come out, with their checksums, and [a decision record](decisions/0041-benchmark-inputs.md) the choices.
 
@@ -28,7 +28,7 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 
 | Axis | Value | Dataset |
 | --- | --- | --- |
-| Organism | Ancient human genome | `jk2067`, `motala12`, `loschbour` |
+| Organism | Ancient human genome | `jk2067`, `motala12` |
 | | Bacterial pathogen | `jorgen533` (*M. leprae*), `post6-udg-half` (*Y. pestis*) |
 | | Large plant genome | `barley-tu1117` |
 | | Mitochondrial capture | `tu7`, `jk2134`, `jk2134-ena`, `jk2782-mammoth-mt`, `jk2802-mammoth-mt` |
@@ -36,11 +36,11 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | | Modern sample without damage | `hg00096-chr20` |
 | Library | Double-stranded, no UDG | `jorgen533` (run ERR1884000), `jk2782-mammoth-mt` |
 | | Double-stranded, UDG-half | `post6-udg-half`, `post6-udg-half-two-colour` |
-| | Double-stranded, full UDG | `jorgen533` (runs ERR1884001 and ERR1884161), `jk2067`, `jk2802-mammoth-mt` |
+| | Double-stranded, full UDG | `jorgen533` (run ERR1884001), `jk2067`, `jk2802-mammoth-mt` |
 | | Single-stranded, no UDG | `gretzinger-i20653` |
 | | Single-stranded with UDG | **None**; simulated data only |
 | Reads | Merged pairs | `jk2134-ena`, and every paired dataset after merging |
-| | Unmerged pairs | `hg00096-chr20`, `post6-udg-half-two-colour` mapped without merging |
+| | Unmerged pairs | `hg00096-chr20` |
 | | Single-end | `jk2067`, `motala12`, `post6-udg-half` |
 | Platform | Illumina four-colour | Most datasets |
 | | Illumina two-colour | `post6-udg-half-two-colour`, `barley-tu1117` |
@@ -49,7 +49,7 @@ The matrix is in [PLAN.md](../PLAN.md), section 10.
 | | bwa mem, minimap2 and STAR on modern data, as the files come | `modern-bwa-mem`, `modern-bwa-mem-duplicates`, `sarscov2-minimap2`, `modern-star-rna` (`N` operators) |
 | | MALT, strobealign, mapAD, circularmapper | `jk2134-ena` appears to be realigned around the circular origin, going by its file name and clipping; the others have no file |
 | Format | BAM; CRAM 3.0 and 3.1 | Every dataset; CRAM 3.0 conversions of `jk2782-mammoth-mt`, of chromosome 21 of `jk2067` and of `hg00096-chr20`, which are derived files of `runs.toml`, and of 10 million reads of `motala12`. DamageProfiler 1.1 does not read CRAM 3.1, so that version has no run against it |
-| Size | Very large; more than 2^31 records | `loschbour`; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md) |
+| Size | Very large; more than 2^31 records | `motala12`, 94.8 million reads; `jk2067` replicated as a stream by `cargo xtask scale`, with the result in [tests/scale/record.md](../tests/scale/record.md) |
 
 Format variants and edge cases that need a hand-built input (IUPAC codes, hard clips, truncated files, a header without reads) are fixtures, not downloads.
 
@@ -69,7 +69,7 @@ Not compared on real data: MALT, strobealign, mapAD and CRAM files of other writ
 
 ## The paper's five benchmark files
 
-The DamageProfiler paper timed three tools on five samples (Table S1 of its supplement). All five are in the manifest with the figures the paper reports, so the new benchmark can be set next to the published one. They are not all the same files:
+The DamageProfiler paper timed three tools on five samples (Table S1 of its supplement). Four of them are in the manifest with the figures the paper reports, so the new benchmark can be set next to the published one. They are not all the same files:
 
 | Sample | What the archive holds | Same file as in the paper? |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ The DamageProfiler paper timed three tools on five samples (Table S1 of its supp
 | JK2134 | A mapped file with more reads than the paper's, and the reads of that file | No; mapped again with the paper's recipe, which gives 30,063 reads where the paper counts 30,064 |
 | Jorgen533 | Four runs; the paper does not say which it used | No |
 | Motala12 | The authors' mapped file of 7.3 GB; the paper's was 5.5 GB | No |
-| Loschbour | A mapped file of 50.7 GB, the size the paper gives | Very probably |
+| Loschbour | A mapped file of 50.7 GB, the size the paper gives | Very probably, but too large to be used here |
 
 The research notes, [section 9](research/reference-tools.md), have the details.
 
