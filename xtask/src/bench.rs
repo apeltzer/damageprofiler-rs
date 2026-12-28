@@ -17,6 +17,7 @@ use serde::Deserialize;
 
 use crate::{data, differential, golden};
 
+mod compare;
 mod inputs;
 mod measure;
 
@@ -131,6 +132,10 @@ struct Step {
     outputs: Vec<String>,
     counterpart: Option<String>,
     same: Option<String>,
+    /// How the outputs are compared, and how large the difference may be.
+    check: Option<compare::Check>,
+    #[serde(default)]
+    allow: f64,
     #[serde(default)]
     differs: Vec<String>,
 }
@@ -446,9 +451,10 @@ fn validate_commands(manifest: &Manifest) -> Result<()> {
             ensure!(
                 command.counterpart.is_none()
                     && command.same.is_none()
+                    && command.check.is_none()
                     && command.differs.is_empty()
                     && command.prepare.is_empty(),
-                "command `{id}`: `counterpart`, `same`, `differs` and `prepare` are for the other tools"
+                "command `{id}`: `counterpart`, `same`, `check`, `differs` and `prepare` are for the other tools"
             );
             continue;
         }
@@ -466,6 +472,10 @@ fn validate_commands(manifest: &Manifest) -> Result<()> {
         ensure!(
             command.same.as_ref().is_some_and(|s| !s.is_empty()),
             "command `{id}`: say what has to be the `same`"
+        );
+        ensure!(
+            command.check.is_some() && (0.0..1.0).contains(&command.allow),
+            "command `{id}`: say how to `check` it, and what to `allow` from 0 to 1"
         );
         ensure!(
             commands[counterpart].given == command.given,
@@ -1021,10 +1031,37 @@ pub fn try_all(filter: Option<&str>, input: Option<&str>, write_record: bool) ->
         commands.len()
     );
     println!("{} commands ran and wrote what they should", commands.len());
+    let mut comparisons = Vec::new();
+    for command in &commands {
+        let Some(ours) = &command.counterpart else {
+            continue;
+        };
+        if commands.iter().any(|c| &c.id == ours) {
+            let work = root.join("benchmarks/work/try");
+            let found = compare::compare(
+                &programs,
+                command,
+                (&work.join(&command.id), &work.join(ours)),
+                input.unwrap_or(&manifest.tasks[&command.task].r#try),
+                manifest.settings.threads,
+            )?;
+            println!("{}", found.line());
+            comparisons.push(found);
+        }
+    }
+    // With the few reads of a small input, two models can be far apart.
+    let differ = comparisons
+        .iter()
+        .filter(|c| c.allowed == 0.0 && !c.passes())
+        .count();
+    ensure!(
+        differ == 0,
+        "{differ} outputs that have to be the same are not"
+    );
     if write_record {
         fs::write(
             root.join("benchmarks/trial.md"),
-            record(&manifest, &golden::utc_now()?),
+            record(&manifest, &comparisons, &golden::utc_now()?),
         )?;
         println!("wrote benchmarks/trial.md");
     }
@@ -1032,13 +1069,13 @@ pub fn try_all(filter: Option<&str>, input: Option<&str>, write_record: bool) ->
 }
 
 /// The record of a trial in which every command passed.
-fn record(manifest: &Manifest, date: &str) -> String {
+fn record(manifest: &Manifest, comparisons: &[compare::Comparison], date: &str) -> String {
     let mut text = format!(
         "# Trial of the benchmark commands\n\n\
          Written by `cargo xtask bench try --record` on {}. Every command of \
          [manifest.toml](manifest.toml) ran once on its small input, as a native program on {}, \
          ended without an error and wrote the files the manifest names. This shows that the \
-         commands work. It is not a measurement, and the outputs were not compared: that is M7-04.\n\n\
+         commands work. It is not a measurement.\n\n\
          | Tool | Version | Installed from |\n| --- | --- | --- |\n",
         date.split('T').next().unwrap_or(date),
         manifest.pixi.platform
@@ -1067,6 +1104,22 @@ fn record(manifest: &Manifest, date: &str) -> String {
             "| {} | `{}` | {}{version} | `{}` |",
             command.task, command.id, tool.name, manifest.tasks[&command.task].r#try
         );
+    }
+    text += "\n## Outputs compared\n\n\
+        Each original against its counterpart. Models are far apart on so few reads; the \
+        comparisons on the timed inputs are in the report.\n\n\
+        | Command | Counterpart | Has to be the same | Found |\n| --- | --- | --- | --- |\n";
+    for found in comparisons {
+        let command = manifest.command.iter().find(|c| c.id == found.command);
+        if let Some(command) = command
+            && let (Some(ours), Some(same)) = (&command.counterpart, &command.same)
+        {
+            let _ = writeln!(
+                text,
+                "| `{}` | `{ours}` | {same} | {} |",
+                found.command, found.detail
+            );
+        }
     }
     text
 }
@@ -1166,6 +1219,10 @@ mod tests {
         assert!(text.contains("has no counterpart"), "{text}");
         let text = problem(|m| command(m, "t1-mapdamage").same = None);
         assert!(text.contains("the `same`"), "{text}");
+        let text = problem(|m| command(m, "t1-mapdamage").check = None);
+        assert!(text.contains("how to `check`"), "{text}");
+        let text = problem(|m| command(m, "t1-mapdamage").allow = 1.0);
+        assert!(text.contains("what to `allow`"), "{text}");
         let text = problem(|m| command(m, "t1-mapdamage").counterpart = Some("t1-legacy".into()));
         assert!(text.contains("counterpart of nothing"), "{text}");
         let text = problem(|m| command(m, "t5-rescale-only").given.clear());
@@ -1246,6 +1303,8 @@ mod tests {
             outputs: vec!["a".into()],
             counterpart: None,
             same: None,
+            check: None,
+            allow: 0.0,
             differs: vec![],
         };
         let run =

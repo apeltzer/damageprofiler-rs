@@ -405,7 +405,10 @@ try = "jk2067-chr20-21"
 # run      timed.
 # outputs  files that have to be there afterwards and not be empty.
 # counterpart  the command of damageprofiler-rs with the same job.
-# same     what has to be the same in both outputs, for M7-04 to compare.
+# same     what has to be the same in both outputs.
+# check    how that is compared, as xtask/src/bench/compare.rs has it. Every
+#          comparison gives one number, which is 0 if both are the same.
+# allow    how large that number may be. Without it, 0.
 # differs  settings or work that cannot be matched. Shown next to the figures.
 #
 # `{threads}` is the number of threads; a command without it has one thread.
@@ -429,6 +432,7 @@ run = ["damageprofiler -Xmx16g -i reads.bam -r reference.fa -o out"]
 outputs = ["misincorporation.txt", "dmgprof.json"]
 counterpart = "t1-legacy"
 same = "the nine text files and dmgprof.json, byte for byte"
+check = "damageprofiler"
 differs = ["Java uses more than one core: it compiles and frees memory in threads of its own", "has no option to leave its plots out; the counterpart draws the same plots"]
 
 [[command]]
@@ -439,6 +443,7 @@ run = ["damageprofiler -Xmx16g -i reads.bam -r reference.fa -o out"]
 outputs = ["reads/misincorporation.txt", "reads/dmgprof.json"]
 counterpart = "t1-legacy"
 same = "5pCtoT_freq.txt and 3pGtoA_freq.txt, apart from the comment lines"
+check = "damageprofiler049"
 differs = ["Java uses more than one core: it compiles and frees memory in threads of its own", "has no option to leave its plots out; the counterpart draws the same plots", "runs on Java 8, for which it was released"]
 
 [[command]]
@@ -456,6 +461,7 @@ run = ["mapDamage -i reads.bam -r reference.fa -d out --no-stats --no-plot"]
 outputs = ["misincorporation.txt", "dnacomp.txt", "lgdistribution.txt"]
 counterpart = "t1-profile-mapdamage"
 same = "misincorporation.txt, dnacomp.txt and lgdistribution.txt, apart from the comment lines and the order of the rows of the last (D-22)"
+check = "mapdamage"
 
 [[command]]
 id = "t1-profile-pmdtools"
@@ -472,6 +478,7 @@ run = ["samtools view reads.bam | pmdtools --deamination > out/deamination.txt"]
 outputs = ["deamination.txt"]
 counterpart = "t1-profile-pmdtools"
 same = "the table of deamination.txt"
+check = "pmdtools"
 
 [[command]]
 id = "t1-profile"
@@ -488,6 +495,8 @@ run = ["bam2prof -classic -length 25 -minl 0 -paired -o out/profile reads.bam"]
 outputs = ["profile"]
 counterpart = "t1-profile"
 same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
+check = "frequencies"
+allow = 0.01
 differs = ["writes the two substitution profiles only, no lengths, edit distances or composition"]
 
 [[command]]
@@ -498,6 +507,8 @@ run = ["pmdshodh damage --range 25 -@ {threads} -o out/damage.json reads.bam"]
 outputs = ["damage.json"]
 counterpart = "t1-profile"
 same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
+check = "frequencies"
+allow = 0.01
 differs = ["also scores every read, for its histogram of scores"]
 
 [[command]]
@@ -509,6 +520,8 @@ run = ["metaDMG-cpp getdamage -n {threads} -l 0 -p 25 -r 0 -o out/damage grouped
 outputs = ["damage.bdamage.gz"]
 counterpart = "t1-profile"
 same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
+check = "frequencies"
+allow = 0.01
 differs = ["needs the reads grouped by name"]
 
 # T2 ------------------------------------------------------------------------
@@ -528,6 +541,7 @@ run = ["damageprofiler -Xmx16g -i reads.bam -r reference.fa -o out"]
 outputs = ["misincorporation.txt", "dmgprof.json", "DamagePlot_five_prime.svg"]
 counterpart = "t2-legacy"
 same = "the nine text files and dmgprof.json, byte for byte"
+check = "damageprofiler"
 differs = ["Java uses more than one core: it compiles and frees memory in threads of its own"]
 
 [[command]]
@@ -538,6 +552,7 @@ run = ["damageprofiler -i reads.bam -r reference.fa -o out"]
 outputs = ["misincorporation.txt", "dmgprof.json", "DamagePlot_five_prime.svg"]
 counterpart = "t2-legacy"
 same = "the nine text files and dmgprof.json, byte for byte"
+check = "damageprofiler"
 differs = ["Java uses more than one core: it compiles and frees memory in threads of its own", "Java has 1 GB, as Bioconda's start script sets it; a run that fails for lack of memory is reported as such"]
 
 [[command]]
@@ -555,6 +570,7 @@ run = ["mapDamage -i reads.bam -r reference.fa -d out --no-stats"]
 outputs = ["misincorporation.txt", "Fragmisincorporation_plot.pdf", "Length_plot.pdf"]
 counterpart = "t2-profile"
 same = "misincorporation.txt, dnacomp.txt and lgdistribution.txt, apart from the comment lines and the order of the rows of the last (D-22)"
+check = "mapdamage"
 
 # T3 ------------------------------------------------------------------------
 
@@ -575,6 +591,7 @@ run = ["damageprofiler -Xmx16g -i reads.bam -r reference.fa -o out -sf species.t
 outputs = ["reads.bam_summary.pdf"]
 counterpart = "t3-legacy"
 same = "the nine text files and dmgprof.json of every reference, byte for byte"
+check = "damageprofiler"
 differs = ["Java uses more than one core: it compiles and frees memory in threads of its own", "has no option to leave its plots out; the counterpart draws the same plots"]
 
 [[command]]
@@ -592,6 +609,7 @@ run = ["mapDamage -i reads.bam -r reference.fa -d out --no-stats --no-plot"]
 outputs = ["misincorporation.txt"]
 counterpart = "t3-profile"
 same = "misincorporation.txt, dnacomp.txt and lgdistribution.txt, apart from the comment lines and the order of the rows of the last (D-22)"
+check = "mapdamage"
 
 [[command]]
 id = "t3-bam2prof"
@@ -602,6 +620,8 @@ run = ["bam2prof -meta -length 25 -minl 0 -paired -o out/profile reads.bam"]
 outputs = ["profile"]
 counterpart = "t3-profile"
 same = "C>T at the 5' end and G>A at the 3' end of every reference, within the difference of the read filters"
+check = "frequencies"
+allow = 0.01
 differs = ["writes the two substitution profiles only, no lengths, edit distances or composition"]
 
 [[command]]
@@ -613,6 +633,8 @@ run = ["metaDMG-cpp getdamage -n {threads} -l 0 -p 25 -r 1 -o out/damage grouped
 outputs = ["damage.bdamage.gz"]
 counterpart = "t3-profile"
 same = "C>T at the 5' end and G>A at the 3' end of every reference, within the difference of the read filters"
+check = "frequencies"
+allow = 0.01
 differs = ["needs the reads grouped by name"]
 
 [[command]]
@@ -634,6 +656,8 @@ run = ["pydamage -o out/pydamage analyze -w 12 -p {threads} reads.bam"]
 outputs = ["pydamage/pydamage_results.csv"]
 counterpart = "t3-fit"
 same = "the fitted damage of every reference, within the difference of the two models"
+check = "fit"
+allow = 0.05
 differs = ["fits C>T at the 5' end only; the counterpart fits both ends and the damage model of mapDamage as well"]
 
 # T4 ------------------------------------------------------------------------
@@ -666,6 +690,8 @@ run = ["mapDamage -i reads.bam -r reference.fa -d out"]
 outputs = ["Stats_out_MCMC_iter_summ_stat.csv"]
 counterpart = "t4-fit-mcmc"
 same = "the posterior means, within the spread of a random chain"
+check = "fit"
+allow = 0.05
 differs = ["also draws its plots, those of the chain among them"]
 
 [[command]]
@@ -676,6 +702,8 @@ run = ["ngsbriggs -m nb --write-params out/parameters.txt.gz reads.bam"]
 outputs = ["parameters.txt.gz"]
 counterpart = "t4-fit"
 same = "lambda, delta_d and delta_s, within the confidence intervals of both"
+check = "fit"
+allow = 0.05
 differs = ["takes single-end reads of 30 bases and more only"]
 
 [[command]]
@@ -690,6 +718,8 @@ run = [
 outputs = ["fit.dfit.gz"]
 counterpart = "t4-fit"
 same = "the amplitude of the decay, within the difference of the two models"
+check = "fit"
+allow = 0.05
 differs = ["needs the reads grouped by name"]
 
 [[command]]
@@ -701,6 +731,8 @@ run = ["pydamage -o out/pydamage analyze -g -w 12 -p {threads} reads.bam"]
 outputs = ["pydamage/pydamage_results.csv"]
 counterpart = "t4-fit"
 same = "the amplitude of the decay, within the difference of the two models"
+check = "fit"
+allow = 0.05
 differs = ["fits C>T at the 5' end only"]
 
 # T5 ------------------------------------------------------------------------
@@ -724,6 +756,7 @@ run = ["mapDamage -i reads.bam -r reference.fa -d out --rescale --rescale-out ou
 outputs = ["rescaled.bam"]
 counterpart = "t5-rescale"
 same = "the reads apart from their qualities; the qualities within the spread of a random chain"
+check = "reads-without-qualities"
 differs = ["also draws its plots, those of the chain among them"]
 
 [[command]]
@@ -749,6 +782,7 @@ run = ["mapDamage -i reads.bam -r reference.fa -d table/compat/mapdamage/results
 outputs = ["rescaled.bam"]
 counterpart = "t5-rescale-only"
 same = "every read with its qualities"
+check = "reads"
 
 # T6 ------------------------------------------------------------------------
 # The threshold is the default of nf-core/eager.
@@ -768,6 +802,8 @@ run = ["pmdshodh filter -t 3 -@ {threads} -o out/kept.bam reads.bam"]
 outputs = ["kept.bam"]
 counterpart = "t6-score"
 same = "the reads, apart from those that D-37 and D-64 describe"
+check = "reads"
+allow = 0.01
 
 [[command]]
 id = "t6-score-pmdtools"
@@ -784,6 +820,7 @@ run = ["samtools view -h reads.bam | pmdtools --threshold 3 --header | samtools 
 outputs = ["kept.bam"]
 counterpart = "t6-score-pmdtools"
 same = "every read"
+check = "reads"
 
 [[command]]
 id = "t6-score-reference"
@@ -801,6 +838,7 @@ run = ["samtools calmd reads.bam reference.fa | pmdtools --threshold 3 --UDGminu
 outputs = ["kept.bam"]
 counterpart = "t6-score-reference"
 same = "every read, apart from the tags MD and NM, which samtools calmd writes anew"
+check = "reads"
 
 [[command]]
 id = "t6-score-table"
@@ -817,6 +855,8 @@ run = ["metaDMG-cpp pmd -a 0 -@ {threads} reads.bam > out/scores.txt"]
 outputs = ["scores.txt"]
 counterpart = "t6-score-table"
 same = "a score for every read; the models differ, so the scores are only correlated"
+check = "scores"
+allow = 0.5
 differs = ["writes scores and cannot filter"]
 
 # T7 ------------------------------------------------------------------------
@@ -837,6 +877,7 @@ run = ["bam trimBam reads.bam out/trimmed.bam -L 2 -R 2 --noPhoneHome"]
 outputs = ["trimmed.bam"]
 counterpart = "t7-trim"
 same = "every read"
+check = "reads"
 
 [[command]]
 id = "t7-trim-only-damage"
@@ -855,4 +896,5 @@ run = ["pmd-mask --quiet -f reference.fa -b reads.bam -m given/compat/mapdamage/
 outputs = ["masked.bam"]
 counterpart = "t7-trim-only-damage"
 same = "the number of reads; the lengths masked differ by D-66 and D-67"
+check = "count"
 differs = ["finds how far to mask for each reference sequence and strand, the counterpart for all reads together"]
