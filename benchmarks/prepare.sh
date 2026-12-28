@@ -78,18 +78,20 @@ map)
     index
     shift 2
     for file in "$@"; do reads "$file"; done
-    find fastq -maxdepth 1 -type f \( -name '*.fastq' -o -name '*.fastq.gz' \) | sort > files.txt
-    files=()
-    while read -r file; do files+=("$file"); done < files.txt
+    shopt -s nullglob
+    files=(fastq/*.fastq fastq/*.fastq.gz)
+    # Of pairs. Several runs of a library are taken together.
+    first=(fastq/*_1.fastq fastq/*_1.fastq.gz)
+    second=(fastq/*_2.fastq fastq/*_2.fastq.gz)
     trim=(AdapterRemoval --threads "$threads" --trimns --trimqualities --minlength 30 --basename trimmed)
     case $layout in
     # Reads that were trimmed or merged before they were archived.
     single) cat "${files[@]}" > all.fastq ;;
     trim)
-        "${trim[@]}" --file1 "${files[0]}"
+        "${trim[@]}" --file1 "${files[@]}"
         mv trimmed.truncated all.fastq
         ;;
-    merge | pairs) "${trim[@]}" --file1 "${files[0]}" --file2 "${files[1]}" $([ "$layout" = merge ] && echo --collapse --minalignmentlength 10) ;;
+    merge | pairs) "${trim[@]}" --file1 "${first[@]}" --file2 "${second[@]}" $([ "$layout" = merge ] && echo --collapse --minalignmentlength 10) ;;
     esac
     [ "$layout" = merge ] && cat trimmed.collapsed trimmed.collapsed.truncated > all.fastq
     if [ "$layout" = pairs ]; then

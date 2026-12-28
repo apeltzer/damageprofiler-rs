@@ -11,11 +11,12 @@
 #
 # state
 #   ready          The files are the inputs; nothing to prepare.
-#   needs-mapping  Raw reads. The mapped file is produced in M7-03 with the
-#                  recipe named in `preparation`; its checksum is added then.
+#   needs-preparation  Raw reads, or an archive that has to be unpacked. The
+#                  recipe is named in `preparation`; `cargo xtask bench prepare`
+#                  carries it out, and benchmarks/inputs.md has the result.
 #
 # Checksums: `sha256` was computed here from a verified download. `md5` is the
-# value ENA publishes for the file; it is checked on download all the same.
+# value the archive publishes for the file; it is checked on download all the same.
 # Library metadata (`strandedness`, `udg`) is given only where the source named
 # in `library_source` states it.
 #
@@ -351,15 +352,15 @@ md5 = "3768c9299c48232101b1338935aafdf7"
 id = "jorgen533"
 tier = "large"
 state = "needs-preparation"
-description = "Medieval leprosy sample Jorgen533 (ENA alias G943). The sample has four runs and the paper does not say which were used; listed here are the shotgun library without UDG treatment and one with, which also serve as the pair for comparing untreated and fully treated libraries of one individual"
+description = "Medieval leprosy sample Jorgen533 (ENA alias G943). The sample has four runs and the paper does not say which were used; listed here are the shotgun library without UDG treatment and both runs of the one with, which also serve as the pair for comparing untreated and fully treated libraries of one individual"
 organism = "Mycobacterium leprae in a human host"
 reference = "M. leprae NC_002677.1"
 strandedness = "double"
-udg = "none (ERR1884000), full (ERR1884001)"
+udg = "none (ERR1884000), full (ERR1884001, ERR1884161)"
 library_source = "ENA library names KH150936.nonUDG.shotgun and KH150936.UDG.shotgun"
 layout = "paired"
 platform = "Illumina HiSeq 3000"
-accession = "ERR1884000, ERR1884001 (sample SAMEA102120418, study PRJEB19769)"
+accession = "ERR1884000, ERR1884001, ERR1884161 (sample SAMEA102120418, study PRJEB19769)"
 publication = "Schuenemann et al. 2018, PLoS Pathog. 14:e1006997"
 preparation = "paper-eager"
 uses = ["benchmark: paper file 3 of 5", "differential: bacterial reference, UDG none against full"]
@@ -376,6 +377,12 @@ name = "ERR1884001"
 url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR1884001/ERR1884001"
 bytes = 3608900126
 md5 = "b97ce51e758f9f4a44bf014dabb3f959"
+
+[[dataset.file]]
+name = "ERR1884161"
+url = "https://sra-pub-run-odp.s3.amazonaws.com/sra/ERR1884161/ERR1884161"
+bytes = 7748707172
+md5 = "58b8d4fe8e3753be8db9b35cf0d0d2b6"
 
 [[dataset]]
 id = "motala12"
@@ -456,7 +463,7 @@ library_source = "nf-core/eager sample sheet testdata/Benchmarking/benchmarking_
 layout = "single"
 platform = "Illumina HiSeq 4000"
 accession = "ERR2112569 (study PRJEB19335)"
-publication = "ENA study: The Stone Age Plague: 1000 years of Persistence in Eurasia"
+publication = "Andrades Valtueña et al. 2017, Curr. Biol. 27:3683-3691"
 preparation = "paper-eager"
 uses = ["differential: UDG-half", "PMDtools UDG-half mode"]
 
@@ -479,7 +486,7 @@ library_source = "nf-core/eager sample sheet testdata/Benchmarking/benchmarking_
 layout = "paired"
 platform = "Illumina NextSeq 500"
 accession = "ERR2112549 (study PRJEB19335)"
-publication = "ENA study: The Stone Age Plague: 1000 years of Persistence in Eurasia"
+publication = "Andrades Valtueña et al. 2017, Curr. Biol. 27:3683-3691"
 preparation = "paper-eager, once merged and once unmerged"
 uses = ["differential: two-colour chemistry, unmerged ancient pairs"]
 
@@ -493,7 +500,7 @@ md5 = "fb1760d3bc954f4a611a9bd97b9c3418"
 id = "barley-tu1117"
 tier = "large"
 state = "needs-preparation"
-description = "Desiccated archaeological barley grain, 28,688,518 read pairs. The large plant genome of the matrix: a reference of several gigabases with chromosomes longer than 512 Mb. Library treatment is not stated in ENA and is taken from the publication in M7-03"
+description = "Desiccated archaeological barley grain, 28,688,518 read pairs. The large plant genome of the matrix: a reference of several gigabases with chromosomes longer than 512 Mb. Library treatment is not stated in ENA, and no publication that names the sample was found"
 organism = "Hordeum vulgare"
 reference = "morexv3"
 layout = "paired"
@@ -513,13 +520,13 @@ md5 = "e499f2155e4a0450375b008b30e1cf1e"
 id = "tumat-wolf-bgiseq"
 tier = "large"
 state = "needs-preparation"
-description = "Ancient wolf sequenced on BGISEQ-500 (2,032,319 reads) and on Illumina HiSeq 2500 (1,886,994 reads). The non-Illumina dataset of the matrix. Whether both runs come from one library is checked against the publication in M7-03"
+description = "Ancient wolf sequenced on BGISEQ-500 (2,032,319 reads) and on Illumina HiSeq 2500 (1,886,994 reads). The non-Illumina dataset of the matrix. Two libraries of the same specimen: per the publication, aliquots of each extract went into one library for each platform"
 organism = "Canis lupus"
-reference = "Dog reference genome; assembly fixed in M7-03"
+reference = "canfam31"
 layout = "single"
 platform = "BGISEQ-500 (ERR1994764), Illumina HiSeq 2500 (ERR1994755)"
 accession = "ERR1994764, ERR1994755 (sample alias TumatWolf, study PRJEB21089)"
-publication = "ENA study: Comparative performance of the BGISEQ-500 vs Illumina sequencing platforms for palaeogenomic sequencing"
+publication = "Mak et al. 2017, GigaScience 6(8):1-13"
 preparation = "paper-eager"
 uses = ["differential: a platform other than Illumina"]
 
@@ -543,7 +550,8 @@ description = "Early medieval individual I20653, single-stranded library enriche
 organism = "Homo sapiens"
 reference = "hs37d5"
 strandedness = "single"
-library_source = "ENA: library construction protocol Gansauge 2020 (single-stranded); a treatment with UDG is not stated there"
+udg = "none"
+library_source = "ENA: library construction protocol Gansauge 2020; the publication says that its single-stranded libraries had no UDG treatment"
 layout = "single, merged before submission"
 platform = "Illumina HiSeq X"
 accession = "ERR10036263 (sample SAMEA110469079, study PRJEB54899)"
@@ -726,8 +734,9 @@ bytes = 752878152
 sha256 = "00e17505ae2628261afe25b2df74c20d308e94cc4fd18024eae0de07dc303cca"
 
 # ---------------------------------------------------------------------------
-# Preparation recipes, carried out in M7-03. The commands are the ones the
-# paper's supplement gives; tool versions are pinned when the step is built.
+# Preparation recipes, carried out by benchmarks/prepare.sh. The commands are the
+# ones the paper's supplement gives, with the tools of the environment `data` in
+# benchmarks/environments/pixi.toml.
 # ---------------------------------------------------------------------------
 
 [preparation.paper-eager]
@@ -743,7 +752,7 @@ description = "Supplementary Note 2, on the merged reads: bowtie2 --end-to-end -
 description = "Replaces the paper's MALT run. Reads are mapped with the paper-eager recipe against one FASTA holding the listed genomes, so that one BAM carries many references"
 
 # ---------------------------------------------------------------------------
-# Simulated and derived data, produced in M5 and M7-03
+# Simulated and derived data
 # ---------------------------------------------------------------------------
 
 [[derived]]
@@ -758,18 +767,13 @@ uses = ["ground truth for the model fits of M5"]
 
 [[derived]]
 id = "motala12-subsamples"
-description = "Subsamples of motala12 at 1, 10 and the full 94.8 million reads"
+description = "Subsamples of motala12 of 1 and 10 million reads, made by `cargo xtask bench prepare`"
 uses = ["benchmark: size scaling"]
 
 [[derived]]
 id = "jk2067-replicated"
 description = "The records of jk2067 17,141 times over as one BAM stream of 2,147,510,185 records, put together by `cargo xtask scale` while the tool reads it; never stored"
 uses = ["more than 2^31 records: every count and peak memory, recorded in tests/scale/record.md"]
-
-[[derived]]
-id = "loschbour-replicated"
-description = "loschbour concatenated until it holds more than 2^31 records"
-uses = ["edge case of nf-core/eager issue 942"]
 
 [[derived]]
 id = "cram-conversions"
@@ -779,10 +783,6 @@ uses = ["differential: CRAM input"]
 # ---------------------------------------------------------------------------
 # Parts of the matrix without a dataset yet
 # ---------------------------------------------------------------------------
-
-[[open]]
-slot = "Single-stranded library, without and with UDG treatment"
-reason = "No public run was found whose single-stranded preparation is stated in the archive metadata. Needs an accession whose publication documents the protocol. Until then single-stranded behaviour is tested on gargammel simulations only"
 
 [[open]]
 slot = "Metagenome with a million reference sequences"

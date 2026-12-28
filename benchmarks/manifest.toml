@@ -3,6 +3,7 @@
 #
 #   cargo xtask bench check    validate this file against the pinned versions
 #   cargo xtask bench setup    install and build every tool, and check its version
+#   cargo xtask bench prepare  make the inputs from the downloads of data/datasets.toml
 #   cargo xtask bench list     show the commands
 #   cargo xtask bench try      run every command once on a small input
 #   cargo xtask bench run      time commands, into benchmarks/results
@@ -269,8 +270,8 @@ make = ["$PREPARE map merge m-leprae jorgen533/ERR1884000"]
 [[input]]
 id = "jorgen533-udg"
 datasets = ["jorgen533", "m-leprae"]
-description = "The same individual, library with full UDG treatment, merged pairs"
-make = ["$PREPARE map merge m-leprae jorgen533/ERR1884001"]
+description = "The same individual, both runs of the library with full UDG treatment, merged pairs"
+make = ["$PREPARE map merge m-leprae jorgen533/ERR1884001 jorgen533/ERR1884161"]
 
 [[input]]
 id = "motala12"

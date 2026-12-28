@@ -89,6 +89,7 @@ The benchmark against the original tools is described by `benchmarks/manifest.to
 cargo xtask bench check         # validate the manifest; the tests do this too
 cargo xtask bench list t6       # the commands of one task
 cargo xtask bench setup         # install the original tools into data/cache/benchmarks, about 8 GB
+cargo xtask bench prepare tu7   # make an input from its downloads; without a name, all of them
 cargo xtask bench try           # run every command once on a small input
 cargo xtask bench run t6        # time the commands of one task, into benchmarks/results; needs hyperfine 2
 ```
