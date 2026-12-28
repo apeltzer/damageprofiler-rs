@@ -65,7 +65,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `cargo xtask differential` also compares reads and their scores on real data: `score` with PMDtools 0.60 and pmdshodh 0.4.2, and `trim` with bamUtil 1.0.15. `tests/validation/pmd-mask` compares `trim --only-damage` with pmd-mask 0.3.2. New deviations are D-64 to D-67 ([decision 0038](docs/decisions/0038-differential-reads.md)).
 - Benchmark manifest `benchmarks/manifest.toml`: 46 commands of 12 tools for the seven tasks of the plan, each command of an original tool with its counterpart here. `cargo xtask bench setup` installs the originals as native programs for macOS on Apple silicon, from a lock file and pinned sources, and `cargo xtask bench try` runs every command once.
 - Benchmark harness: `cargo xtask bench run` times the commands with hyperfine 2 and keeps wall time, processor time and peak memory of every run in `benchmarks/results`, with a description of the machine.
-- Benchmark inputs: `cargo xtask bench prepare` makes 20 files from public data with pinned tools, among them four of the five samples of the DamageProfiler paper, a single-stranded library, a barley genome and a metagenome. `--verify` compares DamageProfiler 1.1 with `legacy` on each, byte for byte. The files are listed in `benchmarks/inputs.md`.
+- Benchmark inputs: `cargo xtask bench prepare` makes 21 files from public data with pinned tools, among them four of the five samples of the DamageProfiler paper, a single-stranded library, a barley genome and a metagenome. `--verify` compares DamageProfiler 1.1 with `legacy` on each, byte for byte. The files are listed in `benchmarks/inputs.md`.
 
 ### Fixed
 
