@@ -124,6 +124,22 @@ On a Mac with Apple silicon, an x86_64 build runs under Rosetta 2: `rustup targe
 
 Floating-point methods whose precision Rust leaves open, such as `powi`, `exp` and `ln`, are refused by clippy (`clippy.toml`). Code that needs one has to bring a version whose result is the same everywhere and show it with this test; [docs/decisions/0008-determinism.md](docs/decisions/0008-determinism.md) says why.
 
+## Releasing
+
+A tag starts the workflow `release.yml`, which builds and checks the program for four platforms and makes a draft of a release. Publishing the draft and uploading to crates.io are done by hand, because neither can be taken back: crates.io never gives a version number out twice.
+
+1. Look for new releases of the original tools ([docs/upstream-versions.md](docs/upstream-versions.md)), and make the pictures again with `cargo xtask screenshots`.
+2. Set the version in `Cargo.toml`, `crates/damageprofiler-rs/Cargo.toml` and `benches/Cargo.toml`, and run `cargo check`, which updates `Cargo.lock`.
+3. In `CHANGELOG.md`, put `## 1.0.0 - 2027-01-31`, with the version and the date, under "Unreleased". That section becomes the text of the release.
+4. For the first release, take "no release" out of `README.md`, `docs/index.md` and `docs/installing.md`.
+5. `cargo xtask release check --tag v1.0.0` names what is still missing. Merge the pull request.
+6. Tag the merge: `git tag -a v1.0.0 -m v1.0.0`, then `git push origin v1.0.0`.
+7. When the workflow is done, look at the draft on GitHub, download the archive for your machine and run the program.
+8. Upload the packages from the tagged commit: `cargo login`, then `cargo publish --locked -p damageprofiler-core -p damageprofiler-rs`.
+9. Publish the draft on GitHub.
+
+If the workflow fails, nothing has been published: delete the tag, fix the problem and tag again. A version with a hyphen, such as `1.0.0-rc.1`, becomes a pre-release. To build the archives without a release, start the workflow by hand; they are kept with the run for 30 days.
+
 ## Pull requests
 
 - One issue per pull request where possible. Reference the issue identifier from PLAN.md (for example `M1-03`).

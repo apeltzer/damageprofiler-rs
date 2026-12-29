@@ -316,16 +316,6 @@ fn third_party(metadata: &Value, target: &str) -> Result<String> {
             add(text.trim().to_owned(), &name);
         }
     }
-    if target.ends_with("-musl") {
-        page.push_str("musl libc: MIT, https://musl.libc.org\n");
-        add(
-            format!(
-                "Copyright © 2005-2020 Rich Felker, et al.\n\n{}",
-                MIT.trim()
-            ),
-            "musl libc",
-        );
-    }
     for (text, names) in &texts {
         let _ = write!(
             page,
