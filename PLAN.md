@@ -376,7 +376,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
 | Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
 | Supply chain | `cargo-deny` | Licence and advisory checks |
-| Release | `cargo-dist`, Bioconda, BioContainers | Static Linux x86_64 and aarch64 binaries, macOS arm64 and x86_64 |
+| Release | GitHub Actions, Bioconda, BioContainers | Linux x86_64 and aarch64 binaries for glibc 2.17 or later, macOS arm64 and x86_64; changed with M8-07 ([decision record](docs/decisions/0051-release-automation.md)) from `cargo-dist` and static binaries |
 | Documentation | mdBook or MkDocs Material on GitHub Pages | OP-16 |
 
 Reference tools run only in containers pinned by digest; none of them is a build or runtime dependency.

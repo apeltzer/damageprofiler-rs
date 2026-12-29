@@ -179,27 +179,3 @@ jobs:
           options=(--draft --verify-tag --title "$TAG" --notes-file notes.md)
           case "$TAG" in *-*) options+=(--prerelease) ;; esac
           gh release create "$TAG" "${options[@]}" release/*
-
-  temporary:
-    name: Old glibc against new (${{ matrix.target }})
-    needs: build
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {target: x86_64-unknown-linux-gnu, os: ubuntu-latest}
-          - {target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
-        with: {name: "archive-${{ matrix.target }}", path: got}
-      - run: sudo apt-get update && sudo apt-get install -y time
-      - run: cargo build --release --locked -p damageprofiler-rs
-      - run: mkdir old && tar -xzf got/*.tar.gz -C old --strip-components 1
-      - run: cargo xtask regression --base target/release/damageprofiler-rs --head old/damageprofiler-rs || true
-      - run: |
-          for image in centos:7 debian:10-slim ubuntu:24.04 rockylinux:8; do
-            docker run --rm -v "$PWD:/t:ro" $image /t/old/damageprofiler-rs profile -i /t/tests/fixtures/simulated.sam -o /tmp/out && echo "$image ok"
-          done
