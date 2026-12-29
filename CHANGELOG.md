@@ -88,6 +88,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A sequence of the FASTA was held twice in memory while it was read, and the index was searched from the top for every sequence. It is now read straight into the memory that keeps it, and found by name in a table: a run on chromosome 20 holds 67 MiB where it would have held 127 MiB. Lines of another length than the `.fai` index says are an error and are not read as bases.
 - `legacy` needed memory in proportion to the number of reads when it wrote `editDistance.txt`: 104 MB for 2.9 million reads, and it would have been 3 GB for 100 million. It reproduced the order of a Java hash set by building a table as large as the Java tool's. Only the occupied slots are kept now, which takes 3.7 MB for the same file and gives the same rows. The order is recorded from the Java runtime for up to 2,147,483,647 reads.
 - `legacy` kept in memory the name of every read whose `MD` tag it could not use, and printed a line for every read it skipped for want of reference bases. For a file without usable tags that is a list as long as the input. The reads are counted now, and the first ten skipped ones are named, followed by the number of the others. It also kept a list of the reference sequences with reads, which is replaced by what the `Chr` column needs: whether there is one such sequence, and which.
+- `legacy` ignores options for the Java runtime, such as `-Xmx4g`, which nf-core/eager passes. They were an error.
+- Two modules for nf-core, `damageprofilerrs/legacy` and `damageprofilerrs/profile`, and a patch for nf-core/eager, in `contrib/nf-core`. They can be submitted after the first release. The page [nf-core](docs/nf-core.md) describes them.
 
 ### Changed
 

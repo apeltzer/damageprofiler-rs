@@ -1,0 +1,144 @@
+nf-core/eager: run damageprofiler-rs for `--damagecalculation_tool damageprofiler`.
+
+A proposal for nf-core/eager, not yet submitted: see docs/decisions/0053-nf-core.md for what it
+does and how it was tested. It is a diff against the branch dev at commit 22878d55e9cc
+(2026-12-16). Not in it is what nf-core's tools write: `nf-core modules install
+damageprofilerrs/legacy`, `nf-core modules remove damageprofiler`, the lists of containers in
+conf/containers_*.config, and the snapshots of the tests. nf-core/eager has the MIT license, and
+so has this change.
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b9c7fe9..9e00cf4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ### `Changed`
+ 
++- `--damagecalculation_tool damageprofiler` now runs [damageprofiler-rs](https://github.com/apeltzer/damageprofiler-rs), a Rust rewrite of DamageProfiler, instead of DamageProfiler 1.1. The parameters, the file names and the content of the text and JSON files stay the same. The plots are drawn in another style, and `DamageProfiler.log` is no longer written.
+ - [#1269](https://github.com/nf-core/eager/issues/1269) `--deduplication_tool dedup` now runs [dedup-rs](https://github.com/apeltzer/dedup-rs), a Rust port of DeDup 0.13.0, instead of DeDup 0.12.9. The parameter value, the checks (merged paired-end reads only) and the output files stay the same. **This changes results**: merged reads mapped to opposite strands are no longer duplicates of each other, so fewer reads are removed (most of all at high depth, e.g. mitochondrial DNA), and secondary and supplementary alignments are passed through and not counted as duplicates.
+ - [#1285](https://github.com/nf-core/eager/issues/1285) `--sequencing_qc_tool falco` now runs Falco 2.0.4 instead of 1.2.5. It is run with `--orig-dups --orig-gc --groups`, so that duplication, GC content and the grouping of base positions are computed as in FastQC. Some pass/warn/fail grades can still differ from Falco 1.2.5.
+   - The file names now contain `_raw` or `_processed`, and those of paired-end data start with `<sample>_<library>_L<lane>` instead of the name of the input FASTQ file. Raw and preprocessed reads are therefore separate samples in the MultiQC report.
+diff --git a/CITATIONS.md b/CITATIONS.md
+index 3c3a771..e3d384e 100644
+--- a/CITATIONS.md
++++ b/CITATIONS.md
+@@ -124,7 +124,7 @@
+ 
+   > QualiMap Okonechnikov, K., Conesa, A., & García-Alcalde, F. (2016). Qualimap 2: advanced multi-sample quality control for high-throughput sequencing data. Bioinformatics , 32(2), 292–294. doi: [10.1093/bioinformatics/btv566](https://doi.org/10.1093/bioinformatics/btv566).
+ 
+-- [DamageProfiler](https://doi.org/10.1093/bioinformatics/btab190)
++- [damageprofiler-rs](https://github.com/apeltzer/damageprofiler-rs), a Rust rewrite of [DamageProfiler](https://doi.org/10.1093/bioinformatics/btab190)
+ 
+   > DamageProfiler Neukamm, J., Peltzer, A., & Nieselt, K. (2021). DamageProfiler: Fast damage pattern calculation for ancient DNA. Bioinformatics, 37(20), 3652–3653. doi: [10.1093/bioinformatics/btab190](https://doi.org/10.1093/bioinformatics/btab190).
+ 
+diff --git a/README.md b/README.md
+index 7b5ffd2..8ab6109 100644
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,7 @@
+ - Read mapping to reference using (`bwa aln`, `bwa mem`, `CircularMapper`, `bowtie2`, `mapAD`, or `BreWeRY`)
+ - Post-mapping processing, statistics and conversion to bam (`samtools`)
+ - Endogenous DNA and clonality calculation (`endorS.py`)
+-- Ancient DNA C-to-T damage pattern visualisation (`DamageProfiler` or `mapDamage2`)
++- Ancient DNA C-to-T damage pattern visualisation (`damageprofiler-rs`, a rewrite of `DamageProfiler`, or `mapDamage2`)
+ - PCR duplicate removal (`dedup-rs`, the successor of `DeDup`, or `MarkDuplicates`)
+ - Post-mapping statistics and BAM quality control (`Qualimap`)
+ - Library Complexity Estimation (`preseq`)
+diff --git a/conf/base.config b/conf/base.config
+index e03bb6a..a0d3f67 100644
+--- a/conf/base.config
++++ b/conf/base.config
+@@ -75,8 +75,8 @@ process {
+         memory = { 32.GB * task.attempt }
+     }
+ 
+-    // Java tools exit with 1 when they run out of heap space, so retry them with more memory
+-    withName: 'MALT_RUN|DAMAGEPROFILER' {
++    // MALT, a Java tool, exits with 1 when it runs out of heap space, so retry it with more memory
++    withName: MALT_RUN {
+         errorStrategy = { task.exitStatus in ((130..145) + 104 + (175..177) + 1) ? 'retry' : 'finish' }
+     }
+     // Qualimap also exits with 255 if a BAM file has no reads, which should not stop the run of the other libraries
+diff --git a/conf/modules.config b/conf/modules.config
+index 6e57ac7..9c3b538 100644
+--- a/conf/modules.config
++++ b/conf/modules.config
+@@ -22,7 +22,7 @@ process {
+         ext.args   = {
+             [
+                 params.multiqc_title ? "--title \"${params.multiqc_title}\"" : '',
+-                // DamageProfiler writes mapDamage-style files (e.g. lgdistribution.txt), which MultiQC would also report as mapDamage
++                // damageprofiler-rs writes mapDamage-style files (e.g. lgdistribution.txt), which MultiQC would also report as mapDamage
+                 !params.skip_damagecalculation && params.damagecalculation_tool == 'mapdamage' ? '' : '--exclude mapdamage',
+             ].join(' ').trim()
+         }
+@@ -1035,12 +1035,10 @@ process {
+     //
+     // DAMAGE CALCULATION
+     //
+-    withName: DAMAGEPROFILER {
++    withName: DAMAGEPROFILERRS_LEGACY {
+         tag        = { "${meta.reference}|${meta.sample_id}_${meta.library_id}" }
+         ext.args   = {
+             [
+-                // Java heap: the default of the Bioconda wrapper is 1 GB, whatever the memory of the job
+-                task.memory ? "-Xmx${(task.memory.toMega() * 0.8).intValue()}m" : "",
+                 "-l ${params.damagecalculation_damageprofiler_length}",
+                 "-t ${params.damagecalculation_xaxis}",
+                 "-yaxis_dp_max ${params.damagecalculation_yaxis}",
+diff --git a/docs/output.md b/docs/output.md
+index 38b42eb..2ea5f83 100644
+--- a/docs/output.md
++++ b/docs/output.md
+@@ -926,7 +926,7 @@ Damage estimation is run on the deduplicated BAM file of each library, with the
+ 
+ </details>
+ 
+-[DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler) is a tool which calculates a variety of standard 'aDNA' metrics from a BAM file. The primary plots here are the misincorporation and length distribution plots. Ancient DNA undergoes depurination and hydrolysis, causing fragmentation of molecules into gradually shorter fragments, and cytosine to thymine deamination damage, that occur on the subsequent single-stranded overhangs at the ends of molecules.
++[damageprofiler-rs](https://github.com/apeltzer/damageprofiler-rs), a Rust rewrite of [DamageProfiler](https://github.com/Integrative-Transcriptomics/DamageProfiler) that writes the same text and JSON files as DamageProfiler 1.1, calculates a variety of standard 'aDNA' metrics from a BAM file. The primary plots here are the misincorporation and length distribution plots. Ancient DNA undergoes depurination and hydrolysis, causing fragmentation of molecules into gradually shorter fragments, and cytosine to thymine deamination damage, that occur on the subsequent single-stranded overhangs at the ends of molecules.
+ 
+ #### mapDamage2
+ 
+diff --git a/subworkflows/local/calculate_damage.nf b/subworkflows/local/calculate_damage.nf
+index c334ee9..f566e73 100644
+--- a/subworkflows/local/calculate_damage.nf
++++ b/subworkflows/local/calculate_damage.nf
+@@ -4,7 +4,7 @@
+ 
+ include { addNewMetaFromAttributes           } from '../../subworkflows/local/utils_nfcore_eager_pipeline/main'
+ 
+-include { DAMAGEPROFILER                     } from '../../modules/nf-core/damageprofiler/main'
++include { DAMAGEPROFILERRS_LEGACY            } from '../../modules/nf-core/damageprofilerrs/legacy/main'
+ include { MAPDAMAGE2 as CALCULATE_MAPDAMAGE2 } from '../../modules/nf-core/mapdamage2/main'
+ 
+ workflow CALCULATE_DAMAGE {
+@@ -40,13 +40,13 @@ workflow CALCULATE_DAMAGE {
+             }
+     // Calculate damage
+     if ( params.damagecalculation_tool == 'damageprofiler' ) {
+-        DAMAGEPROFILER(
++        DAMAGEPROFILERRS_LEGACY(
+                 ch_damagetool_input.bam,
+                 ch_damagetool_input.fasta,
+                 ch_damagetool_input.fasta_fai,
+                 []
+             )
+-            ch_multiqc_files  = ch_multiqc_files.mix( DAMAGEPROFILER.out.results )
++            ch_multiqc_files  = ch_multiqc_files.mix( DAMAGEPROFILERRS_LEGACY.out.results )
+     } else if ( params.damagecalculation_tool == 'mapdamage' ) {
+         CALCULATE_MAPDAMAGE2 ( ch_damagetool_input.bam, ch_damagetool_input.fasta )
+ 
+diff --git a/subworkflows/local/utils_nfcore_eager_pipeline/main.nf b/subworkflows/local/utils_nfcore_eager_pipeline/main.nf
+index 6bec73f..8501cae 100644
+--- a/subworkflows/local/utils_nfcore_eager_pipeline/main.nf
++++ b/subworkflows/local/utils_nfcore_eager_pipeline/main.nf
+@@ -378,7 +378,7 @@ def toolCitationText() {
+ 
+     def text_damage_calculation = [
+         "Ancient DNA damage patterns were calculated with",
+-        params.damagecalculation_tool == "mapdamage" ? "mapDamage2 (Jónsson et al. 2013)." : "DamageProfiler (Neukamm et al. 2021).",
++        params.damagecalculation_tool == "mapdamage" ? "mapDamage2 (Jónsson et al. 2013)." : "damageprofiler-rs, a Rust rewrite of DamageProfiler (Neukamm et al. 2021).",
+     ].join(' ').trim()
+ 
+     def text_damage_manipulation = [

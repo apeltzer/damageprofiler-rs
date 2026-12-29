@@ -67,6 +67,8 @@ Options:
                       in dmgprof.json. Not an option of DamageProfiler 1.1.
   --threads <N>       Threads to work with. Default: 1. The files are the same for any
                       number. Not an option of DamageProfiler 1.1.
+  -Xm..., -XX..., -D...
+                      Options of the Java runtime, such as -Xmx4g. Ignored.
   -h, --help          Show this help.
   -v, --version       Show the version.
 
@@ -115,8 +117,17 @@ pub struct Options {
     pub threads: usize,
 }
 
+/// Whether an argument is for the Java runtime, such as `-Xmx4g`. The start
+/// script of the Bioconda package takes out every argument that begins like
+/// this, wherever it stands, before DamageProfiler sees the rest.
+fn is_for_java(argument: &str) -> bool {
+    ["-Xm", "-XX", "-D"]
+        .iter()
+        .any(|start| argument.starts_with(start))
+}
+
 /// Reads the Java command line. An option and its value are two arguments, or
-/// one joined by `=`.
+/// one joined by `=`. Options of the Java runtime are ignored.
 pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
     if arguments.is_empty() {
         return Err(UsageError(
@@ -131,7 +142,7 @@ pub fn parse(arguments: &[String]) -> Result<Request, UsageError> {
         ..Options::default()
     };
     let (mut input, mut output) = (None, None);
-    let mut rest = arguments.iter();
+    let mut rest = arguments.iter().filter(|argument| !is_for_java(argument));
     while let Some(argument) = rest.next() {
         let (name, joined) = match argument.split_once('=') {
             Some((name, value)) if name.starts_with('-') => (name, Some(value.to_owned())),
@@ -510,6 +521,23 @@ mod tests {
         assert!(!options.only_merged);
         // A value that contains `=` is not taken apart.
         assert_eq!(run_options("-i a=b.sam -o out").input, "a=b.sam");
+    }
+
+    #[test]
+    fn options_of_the_java_runtime_are_ignored() {
+        let plain = run_options("-i in.bam -o out -t 10");
+        for text in [
+            "-Xmx4g -i in.bam -o out -t 10",
+            "-i in.bam -o out -Xms512m -Xmx3276m -t 10",
+            "-i in.bam -XX:+UseSerialGC -o out -t 10 -Djava.io.tmpdir=/tmp",
+            // The start script takes them out before options get their values.
+            "-i -Xmx4g in.bam -o out -t 10",
+        ] {
+            assert_eq!(run_options(text), plain, "{text}");
+        }
+        for text in ["-Xmx4g", "-i in.bam -o out -X", "-i in.bam -o out -d"] {
+            assert!(parse(&arguments(text)).is_err(), "`{text}` was accepted");
+        }
     }
 
     #[test]
