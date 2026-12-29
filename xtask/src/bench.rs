@@ -120,7 +120,7 @@ struct Task {
 }
 
 /// `[[command]]`: what one tool runs for one task.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
     id: String,

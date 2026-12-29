@@ -12,11 +12,12 @@
 
 - **`cargo xtask bench prepare` makes every input** from the downloads of `data/datasets.toml`, with programs of the locked environment `data`. An input is made again when its recipe changes.
 - **Raw reads are mapped as the DamageProfiler paper describes**: AdapterRemoval, `bwa aln -n 0.01 -l 1024 -o 2`, mapping quality of at least 25, duplicates removed with Picard. The versions are current ones, not those of 2018.
+- **The wolf and the barley are mapped with `bwa mem`**, and of the barley only the first 5 million pairs are taken. The paper's settings of `bwa aln` need hours for them, and neither is a sample of the paper.
 - **Merging has a fixed seed.** Where two mates disagree with the same quality, AdapterRemoval picks a base at random, seeded by the clock. The number of reads of `tu7` changed by one or two from run to run. It takes a seed with one thread only, so each run of a sample is merged by a process of its own.
 - **Motala12 comes from the Sequence Read Archive's copy** of the submitted BAM file, which has the same alignments. On 110,887 reads, flags, positions, CIGAR strings, bases and qualities were the same as in the submitted file. The copy has no read names and no `MD` tags: reads are numbered, and `samtools calmd` writes the tags. Read out sequence by sequence, the archive of Motala12 leaves out 25 of 94.8 million mapped reads, nearly all on short unplaced sequences.
 - **`--verify` runs DamageProfiler 1.1 and `legacy` on an input** and compares the nine text files and `dmgprof.json` byte for byte. This is the run on each prepared file that the plan asks for.
-- **The single-stranded library is Gretzinger et al. 2022, individual I20653.** The archive states the protocol, and the paper says that its single-stranded libraries had no UDG treatment.
-- **CRAM input has the name `reads.bam`**, so that the commands are the same. The tools go by the content.
+- **The single-stranded library is Gretzinger et al. 2022, individual I20653.** The archive states the protocol, and the reads show C>T at both ends. The paper says that its single-stranded libraries had no UDG treatment, but these reads look treated: C>T falls from 15.6% at the first 5′ base to 1.0% at the second.
+- **CRAM input has the name `reads.bam`**, so that the commands are the same. Our program goes by the content. DamageProfiler 1.1 goes by the end of the name, so `--verify` gives both the file as `reads.cram`.
 
 ## Differences from the paper's files
 
