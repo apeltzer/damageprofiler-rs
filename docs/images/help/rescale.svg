@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 520" width="820" height="520" role="img" aria-label="What damageprofiler-rs rescale -h prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="520" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="218" class="b">damageprofiler-rs rescale -h</text>
+<text x="20" y="76" textLength="413">Lower the base qualities of bases that may be damaged</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="195" class="b">damageprofiler-rs rescale</text>
+<text x="277" y="112" textLength="70">[OPTIONS]</text>
+<text x="355" y="112" textLength="54" class="b">--input</text>
+<text x="417" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="472" y="112" textLength="62" class="b">--output</text>
+<text x="542" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="597" y="112" textLength="93" class="b">--correction</text>
+<text x="698" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="20" y="148" textLength="62" class="b u">Options:</text>
+<text x="35" y="166" textLength="15" class="b">-i</text>
+<text x="51" y="166" textLength="7">,</text>
+<text x="66" y="166" textLength="54" class="b">--input</text>
+<text x="129" y="166" textLength="647">&lt;FILE&gt;            Alignments to rescale: a SAM, BAM or CRAM file, or - for standard</text>
+<text x="269" y="184" textLength="39">input</text>
+<text x="35" y="202" textLength="15" class="b">-o</text>
+<text x="51" y="202" textLength="7">,</text>
+<text x="66" y="202" textLength="62" class="b">--output</text>
+<text x="137" y="202" textLength="639">&lt;FILE&gt;           File for the reads, or - for standard output. SAM, BAM or CRAM by</text>
+<text x="269" y="220" textLength="148">the end of its name</text>
+<text x="66" y="238" textLength="93" class="b">--correction</text>
+<text x="168" y="238" textLength="631">&lt;FILE&gt;       How likely a substitution is damage at each position: correction.tsv</text>
+<text x="269" y="256" textLength="499">of `fit --mcmc`, or Stats_out_MCMC_correct_prob.csv of mapDamage</text>
+<text x="66" y="274" textLength="117" class="b">--output-format</text>
+<text x="191" y="274" textLength="608">&lt;FORMAT&gt;  Format of --output, whatever its name; BAM on standard output unless</text>
+<text x="269" y="292" textLength="304">given [possible values: sam, bam, cram]</text>
+<text x="35" y="310" textLength="15" class="b">-r</text>
+<text x="51" y="310" textLength="7">,</text>
+<text x="66" y="310" textLength="85" class="b">--reference</text>
+<text x="160" y="310" textLength="624">&lt;FASTA&gt;       Reference the reads were aligned to, as FASTA. Needed for CRAM and</text>
+<text x="269" y="328" textLength="210">for reads without an MD tag</text>
+<text x="66" y="346" textLength="85" class="b">--length-5p</text>
+<text x="160" y="346" textLength="569">&lt;N&gt;           Rescale only this many bases at the 5' end; all that are in</text>
+<text x="269" y="364" textLength="195">--correction unless given</text>
+<text x="66" y="382" textLength="85" class="b">--length-3p</text>
+<text x="160" y="382" textLength="569">&lt;N&gt;           Rescale only this many bases at the 3' end; all that are in</text>
+<text x="269" y="400" textLength="195">--correction unless given</text>
+<text x="66" y="418" textLength="62" class="b">--compat</text>
+<text x="137" y="418" textLength="655">&lt;TOOL&gt;           Find the position of a base in its molecule by the rules of another</text>
+<text x="269" y="436" textLength="304">tool [possible values: mapdamage-2.2.3]</text>
+<text x="35" y="454" textLength="15" class="b">-@</text>
+<text x="51" y="454" textLength="7">,</text>
+<text x="66" y="454" textLength="70" class="b">--threads</text>
+<text x="144" y="454" textLength="585">&lt;N&gt;             Threads to work with. The output is the same for any number</text>
+<text x="269" y="472" textLength="93">[default: 1]</text>
+<text x="35" y="490" textLength="15" class="b">-h</text>
+<text x="51" y="490" textLength="7">,</text>
+<text x="66" y="490" textLength="46" class="b">--help</text>
+<text x="269" y="490" textLength="273">Print help (see more with '--help')</text>
+</svg>

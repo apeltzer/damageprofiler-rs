@@ -9,6 +9,7 @@ mod bench;
 mod data;
 mod determinism;
 mod differential;
+mod docs;
 mod golden;
 mod regression;
 mod scale;
@@ -91,8 +92,12 @@ enum Task {
         /// Only pages whose name contains this text
         filter: Option<String>,
     },
-    /// Generate the command reference from the `--help` text
-    Docs,
+    /// Write the command reference `docs/commands` from what the program's help says
+    Docs {
+        /// Write nothing; fail if the reference is out of date
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -174,10 +179,6 @@ fn report(result: anyhow::Result<()>) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let unimplemented = |name: &str, issue: &str| {
-        eprintln!("error: `cargo xtask {name}` is not implemented yet (issue {issue} in PLAN.md).");
-        ExitCode::from(3)
-    };
     match Cli::parse().task {
         Task::Golden { check, filter } => report(golden::run(check, filter.as_deref())),
         Task::Differential { record, filter } => {
@@ -235,6 +236,6 @@ fn main() -> ExitCode {
             }),
         }),
         Task::Tutorials { write, filter } => report(tutorials::run(filter.as_deref(), write)),
-        Task::Docs => unimplemented("docs", "M8-02"),
+        Task::Docs { check } => report(docs::run(check)),
     }
 }

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 826" width="820" height="826" role="img" aria-label="What damageprofiler-rs trim -h prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="826" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="195" class="b">damageprofiler-rs trim -h</text>
+<text x="20" y="76" textLength="273">Mask or soft-clip the ends of reads</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="171" class="b">damageprofiler-rs trim</text>
+<text x="254" y="112" textLength="70">[OPTIONS]</text>
+<text x="332" y="112" textLength="54" class="b">--input</text>
+<text x="394" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="449" y="112" textLength="62" class="b">--output</text>
+<text x="519" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="20" y="148" textLength="62" class="b u">Options:</text>
+<text x="35" y="166" textLength="15" class="b">-i</text>
+<text x="51" y="166" textLength="7">,</text>
+<text x="66" y="166" textLength="54" class="b">--input</text>
+<text x="129" y="166" textLength="647">&lt;FILE&gt;               Alignments to trim: a SAM, BAM or CRAM file, or - for standard</text>
+<text x="293" y="184" textLength="39">input</text>
+<text x="35" y="202" textLength="15" class="b">-o</text>
+<text x="51" y="202" textLength="7">,</text>
+<text x="66" y="202" textLength="62" class="b">--output</text>
+<text x="137" y="202" textLength="663">&lt;FILE&gt;              File for the reads, or - for standard output. SAM, BAM or CRAM by</text>
+<text x="293" y="220" textLength="148">the end of its name</text>
+<text x="66" y="238" textLength="117" class="b">--output-format</text>
+<text x="191" y="238" textLength="577">&lt;FORMAT&gt;     Format of --output, whatever its name; BAM on standard output</text>
+<text x="293" y="256" textLength="358">unless given [possible values: sam, bam, cram]</text>
+<text x="35" y="274" textLength="15" class="b">-r</text>
+<text x="51" y="274" textLength="7">,</text>
+<text x="66" y="274" textLength="85" class="b">--reference</text>
+<text x="160" y="274" textLength="624">&lt;FASTA&gt;          Reference the reads were aligned to, as FASTA. Needed for CRAM,</text>
+<text x="293" y="292" textLength="390">and for --only-damage with reads without an MD tag</text>
+<text x="66" y="310" textLength="85" class="b">--length-5p</text>
+<text x="160" y="310" textLength="343">&lt;N&gt;              Bases to trim at the 5' end</text>
+<text x="66" y="328" textLength="85" class="b">--length-3p</text>
+<text x="160" y="328" textLength="343">&lt;N&gt;              Bases to trim at the 3' end</text>
+<text x="66" y="346" textLength="70" class="b">--profile</text>
+<text x="144" y="346" textLength="631">&lt;FILE&gt;             Trim as far as this file, damageprofiler-rs.json of `profile`,</text>
+<text x="293" y="364" textLength="358">shows damage above --max-frequency at each end</text>
+<text x="66" y="382" textLength="117" class="b">--max-frequency</text>
+<text x="191" y="382" textLength="561">&lt;FREQUENCY&gt;  How much damage may be left: trimming ends before the first</text>
+<text x="293" y="400" textLength="491">position whose frequency of damage in --profile is this or less</text>
+<text x="293" y="418" textLength="117">[default: 0.01]</text>
+<text x="66" y="436" textLength="70" class="b">--library</text>
+<text x="144" y="436" textLength="639">&lt;TYPE&gt;             Which strands the library was built from. Damage is C&gt;T at both</text>
+<text x="293" y="454" textLength="475">ends of a single-stranded library, and G&gt;A at the 3' end of a</text>
+<text x="293" y="472" textLength="468">double-stranded one. That of --profile unless given, else ds</text>
+<text x="293" y="490" textLength="195">[possible values: ds, ss]</text>
+<text x="66" y="508" textLength="85" class="b">--treatment</text>
+<text x="160" y="508" textLength="585">&lt;UDG&gt;            Treatment with uracil-DNA glycosylase (UDG). Without other</text>
+<text x="293" y="526" textLength="499">lengths, 10 bases are trimmed at each end after none and 2 after</text>
+<text x="293" y="544" textLength="460">half; full leaves no ends to trim. That of --profile unless</text>
+<text x="293" y="562" textLength="405">given, else none [possible values: none, half, full]</text>
+<text x="66" y="580" textLength="85" class="b">--soft-clip</text>
+<text x="293" y="580" textLength="475">Soft-clip the bases instead of masking them. The positions of</text>
+<text x="293" y="598" textLength="390">reads change, so the output has to be sorted again</text>
+<text x="66" y="616" textLength="101" class="b">--only-damage</text>
+<text x="293" y="616" textLength="499">Mask only bases that damage can have changed: those aligned to a</text>
+<text x="293" y="634" textLength="499">C at the 5' end, and to a G, or a C with --library ss, at the 3'</text>
+<text x="293" y="652" textLength="374">end; after UDG only those that keep their damage</text>
+<text x="66" y="670" textLength="62" class="b">--compat</text>
+<text x="137" y="670" textLength="553">&lt;TOOL&gt;              Trim by the rules of another tool [possible values:</text>
+<text x="293" y="688" textLength="117">bamutil-1.0.15]</text>
+<text x="35" y="706" textLength="15" class="b">-@</text>
+<text x="51" y="706" textLength="7">,</text>
+<text x="66" y="706" textLength="70" class="b">--threads</text>
+<text x="144" y="706" textLength="608">&lt;N&gt;                Threads to work with. The output is the same for any number</text>
+<text x="293" y="724" textLength="93">[default: 1]</text>
+<text x="35" y="742" textLength="15" class="b">-h</text>
+<text x="51" y="742" textLength="7">,</text>
+<text x="66" y="742" textLength="46" class="b">--help</text>
+<text x="293" y="742" textLength="273">Print help (see more with '--help')</text>
+<text x="20" y="778" textLength="725">How many bases to trim comes from --length-5p and --length-3p, else from --profile, else from</text>
+<text x="20" y="796" textLength="273">--treatment. One of them is needed.</text>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 394" width="820" height="394" role="img" aria-label="What damageprofiler-rs --help prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="394" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="187" class="b">damageprofiler-rs --help</text>
+<text x="20" y="76" textLength="616">Fast damage pattern profiling for ancient DNA; a Rust rewrite of DamageProfiler</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="132" class="b">damageprofiler-rs</text>
+<text x="215" y="112" textLength="70">&lt;COMMAND&gt;</text>
+<text x="20" y="148" textLength="70" class="b u">Commands:</text>
+<text x="35" y="166" textLength="54" class="b">profile</text>
+<text x="105" y="166" textLength="686">Count damage patterns, fragment lengths, edit distances, identities and base composition</text>
+<text x="35" y="184" textLength="46" class="b">legacy</text>
+<text x="105" y="184" textLength="436">Run with the command line of the Java DamageProfiler 1.1</text>
+<text x="35" y="202" textLength="46" class="b">report</text>
+<text x="105" y="202" textLength="538">Draw the plots and report.html again from the summary file of profile</text>
+<text x="35" y="220" textLength="23" class="b">fit</text>
+<text x="105" y="220" textLength="592">Estimate the parameters of the damage model from the summary file of profile</text>
+<text x="35" y="238" textLength="39" class="b">score</text>
+<text x="105" y="238" textLength="374">Compute post-mortem damage (PMD) scores per read</text>
+<text x="35" y="256" textLength="54" class="b">rescale</text>
+<text x="105" y="256" textLength="413">Lower the base qualities of bases that may be damaged</text>
+<text x="35" y="274" textLength="31" class="b">trim</text>
+<text x="105" y="274" textLength="273">Mask or soft-clip the ends of reads</text>
+<text x="35" y="292" textLength="31" class="b">help</text>
+<text x="105" y="292" textLength="444">Print this message or the help of the given subcommand(s)</text>
+<text x="20" y="328" textLength="62" class="b u">Options:</text>
+<text x="35" y="346" textLength="15" class="b">-h</text>
+<text x="51" y="346" textLength="7">,</text>
+<text x="66" y="346" textLength="46" class="b">--help</text>
+<text x="152" y="346" textLength="78">Print help</text>
+<text x="35" y="364" textLength="15" class="b">-V</text>
+<text x="51" y="364" textLength="7">,</text>
+<text x="66" y="364" textLength="70" class="b">--version</text>
+<text x="152" y="364" textLength="101">Print version</text>
+</svg>

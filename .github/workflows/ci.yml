@@ -130,8 +130,9 @@ jobs:
           (cd ../base && cargo build --release -p damageprofiler-rs --target-dir "$GITHUB_WORKSPACE/target/base")
           cargo xtask regression --base target/base/release/damageprofiler-rs | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The site builds without a broken link, and the commands of the tutorials
-  # print what the pages say (docs/decisions/0045-documentation-site.md).
+  # The site builds without a broken link, the command reference is that of the
+  # program, and the commands of the tutorials print what the pages say
+  # (docs/decisions/0045-documentation-site.md, 0046-command-reference.md).
   docs:
     name: Documentation
     runs-on: ubuntu-latest
@@ -153,6 +154,7 @@ jobs:
       - run: >
           cargo xtask data fetch jk2782-mammoth-mt mammoth-mt-reference
           modern-bwa-mem chr22-40kb-reference sarscov2-minimap2 sarscov2-reference
+      - run: cargo xtask docs --check
       - run: cargo xtask tutorials
 
   msrv:
