@@ -13,8 +13,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Manifest, OURS, Programs, Settings, Step, load, make_folder, make_input, missing_outputs,
-    ready, with_threads,
+    Manifest, OURS, Programs, Settings, Step, compare, load, make_folder, make_input,
+    missing_outputs, ready, with_threads,
 };
 use crate::golden;
 
@@ -460,14 +460,9 @@ fn cases<'a>(
 ) -> Result<Vec<(&'a Step, &'a str, u32)>> {
     let threads = options.threads.unwrap_or(manifest.settings.threads);
     ensure!(threads > 0, "at least one thread is needed");
-    let can_be_made = |id: &str| {
-        manifest
-            .input
-            .iter()
-            .any(|i| i.id == id && i.make.is_some())
-    };
+    let is_there = |id: &str| manifest.input.iter().any(|i| i.id == id);
     for id in &options.inputs {
-        ensure!(can_be_made(id), "there is no input `{id}` that can be made");
+        ensure!(is_there(id), "there is no input `{id}`");
     }
     let mut cases = Vec::new();
     for command in &manifest.command {
@@ -479,12 +474,7 @@ fn cases<'a>(
         }
         if options.inputs.is_empty() {
             let inputs = &manifest.tasks[&command.task].inputs;
-            cases.extend(
-                inputs
-                    .iter()
-                    .filter(|id| can_be_made(id))
-                    .map(|id| (command, id.as_str(), threads)),
-            );
+            cases.extend(inputs.iter().map(|id| (command, id.as_str(), threads)));
         } else {
             cases.extend(
                 options
@@ -537,6 +527,7 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let version = commit(&root)?;
     let mut all = measurements(&root)?;
+    let mut differ = 0;
     for (number, (command, input, threads)) in cases.iter().copied().enumerate() {
         let place = format!("[{}/{}]", number + 1, cases.len());
         if !options.again
@@ -548,9 +539,7 @@ pub fn run(options: &Options) -> Result<()> {
             continue;
         }
         let made = make_input(&places, &programs, &manifest, input)?;
-        let work = root
-            .join("benchmarks/work/run")
-            .join(format!("{input}/{}-{threads}", command.id));
+        let work = work_folder(&root, input, &command.id, threads);
         let load = load_average()?;
         let measured = harness.measure(command, &made, &work, threads)?;
         let one = Measurement {
@@ -576,8 +565,62 @@ pub fn run(options: &Options) -> Result<()> {
         all.retain(|m| !m.is_of(command, input, threads));
         all.push(one);
         save(&root, &mut all)?;
+        differ += compare_ready(&root, &manifest, &programs, &all, command, input, threads)?;
     }
+    ensure!(
+        differ == 0,
+        "{differ} outputs differ more than the manifest allows"
+    );
     Ok(())
+}
+
+fn work_folder(root: &Path, input: &str, command: &str, threads: u32) -> PathBuf {
+    root.join("benchmarks/work/run")
+        .join(format!("{input}/{command}-{threads}"))
+}
+
+/// Compares a command that was just measured with its counterpart, or with
+/// every command it is the counterpart of, if that one has succeeded too.
+/// Returns how many differ too much.
+fn compare_ready(
+    root: &Path,
+    manifest: &Manifest,
+    programs: &Programs,
+    all: &[Measurement],
+    command: &Step,
+    input: &str,
+    threads: u32,
+) -> Result<usize> {
+    let succeeded = |id: &str| {
+        all.iter().any(|m| {
+            m.command == id && m.input == input && m.threads == threads && m.status == Status::Ok
+        }) && work_folder(root, input, id, threads).exists()
+    };
+    let mut differ = 0;
+    for theirs in &manifest.command {
+        let Some(ours) = &theirs.counterpart else {
+            continue;
+        };
+        if (theirs.id != command.id && *ours != command.id)
+            || !succeeded(&theirs.id)
+            || !succeeded(ours)
+        {
+            continue;
+        }
+        let folders = [&theirs.id, ours].map(|id| work_folder(root, input, id, threads));
+        match compare::compare(programs, theirs, (&folders[0], &folders[1]), input, threads) {
+            Ok(found) => {
+                println!("    {}", found.line());
+                differ += usize::from(!found.passes());
+                compare::keep(root, found)?;
+            }
+            Err(why) => {
+                println!("    NOT COMPARED {why:#}");
+                differ += 1;
+            }
+        }
+    }
+    Ok(differ)
 }
 
 /// A measurement for the terminal.

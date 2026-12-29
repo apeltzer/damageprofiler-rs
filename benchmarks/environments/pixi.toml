@@ -63,6 +63,17 @@ samtools = "==1.25"
 xz = "*"
 zlib = "*"
 
+# What the inputs are made with (benchmarks/prepare.sh). AdapterRemoval 2, as in
+# the paper: version 3 has other options.
+[feature.data.dependencies]
+adapterremoval = "==2.3.4"
+bowtie2 = "==2.5.5"
+bwa = "==0.7.19"
+minimap2 = "==2.31"
+picard-slim = "==3.5.0"
+samtools = "==1.25"
+sra-tools = "==3.4.1"
+
 [environments]
 damageprofiler = { features = ["damageprofiler"], no-default-feature = true }
 damageprofiler-049 = { features = ["damageprofiler-049"], no-default-feature = true }
@@ -73,3 +84,4 @@ metadmg = { features = ["metadmg"], no-default-feature = true }
 pydamage = { features = ["pydamage"], no-default-feature = true }
 bamutil = { features = ["bamutil"], no-default-feature = true }
 built = { features = ["built"], no-default-feature = true }
+data = { features = ["data"], no-default-feature = true }

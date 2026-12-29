@@ -103,6 +103,17 @@ enum BenchAction {
     },
     /// Install and build the original tools into `data/cache/benchmarks` and check their versions
     Setup,
+    /// Make the inputs from the downloaded datasets, and describe them
+    Prepare {
+        /// Write the record `benchmarks/inputs.md`, of the inputs that are there
+        #[arg(long)]
+        record: bool,
+        /// Run DamageProfiler 1.1 and `legacy` on them and compare their files
+        #[arg(long)]
+        verify: bool,
+        /// Only these inputs, and those they are made from; without any, all
+        ids: Vec<String>,
+    },
     /// Run every command once on a small input and check that it writes what it should
     Try {
         /// Another input than the small one of the task
@@ -116,7 +127,7 @@ enum BenchAction {
     },
     /// Time commands with hyperfine and add the measurements to `benchmarks/results`
     Run {
-        /// Only these inputs, separated by commas; without it, those of each task that can be made
+        /// Only these inputs, separated by commas; without it, those of each task
         #[arg(long, value_delimiter = ',')]
         input: Vec<String>,
         /// Threads of the tools that take them; other tools are left out above one
@@ -176,6 +187,11 @@ fn main() -> ExitCode {
             BenchAction::Check => bench::check(),
             BenchAction::List { filter } => bench::list(filter.as_deref()),
             BenchAction::Setup => bench::setup(),
+            BenchAction::Prepare {
+                record,
+                verify,
+                ids,
+            } => bench::prepare(&ids, record, verify),
             BenchAction::Try {
                 input,
                 record,

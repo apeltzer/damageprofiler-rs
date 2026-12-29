@@ -17,14 +17,19 @@ use serde::Deserialize;
 
 use crate::{data, differential, golden};
 
+mod compare;
+mod inputs;
 mod measure;
 
+pub use inputs::prepare;
 pub use measure::{Options, run};
+
+use inputs::make_input;
 
 /// Our own entry under `[tools]`: the release build of this repository.
 const OURS: &str = "damageprofiler-rs";
-/// The environment that has samtools, which the inputs are made with.
-const INPUT_ENVIRONMENT: &str = "built";
+/// The environment of the programs that inputs are made with.
+const INPUT_ENVIRONMENT: &str = "data";
 /// Commands that `try` runs at the same time.
 const TRIED_AT_ONCE: usize = 4;
 
@@ -96,10 +101,12 @@ struct Source {
 #[serde(deny_unknown_fields)]
 struct Input {
     id: String,
+    /// The datasets it is made from; empty if it is made `from` another input.
+    #[serde(default)]
     datasets: Vec<String>,
+    from: Option<String>,
     description: String,
-    make: Option<Vec<String>>,
-    open: Option<String>,
+    make: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,7 +118,7 @@ struct Task {
 }
 
 /// `[[command]]`: what one tool runs for one task.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
     id: String,
@@ -125,6 +132,10 @@ struct Step {
     outputs: Vec<String>,
     counterpart: Option<String>,
     same: Option<String>,
+    /// How the outputs are compared, and how large the difference may be.
+    check: Option<compare::Check>,
+    #[serde(default)]
+    allow: f64,
     #[serde(default)]
     differs: Vec<String>,
 }
@@ -295,17 +306,23 @@ fn validate(manifest: &Manifest, known: &Known) -> Result<()> {
             is_plain(id) && !id.contains('/') && !input.description.is_empty(),
             "input `{id}` needs a plain name and a description"
         );
-        ensure!(!input.datasets.is_empty(), "input `{id}` names no dataset");
+        ensure!(
+            input.datasets.is_empty() == input.from.is_some(),
+            "input `{id}`: give either its datasets or the input it is made `from`"
+        );
+        if let Some(from) = &input.from {
+            ensure!(
+                from != id && inputs.contains_key(from.as_str()),
+                "input `{id}` is made from `{from}`, which has to come before it"
+            );
+        }
         for dataset in &input.datasets {
             ensure!(
                 known.datasets.contains(dataset),
                 "input `{id}`: data/datasets.toml has no dataset `{dataset}`"
             );
         }
-        ensure!(
-            input.make.is_some() != input.open.is_some(),
-            "input `{id}`: give either `make` or what is `open`"
-        );
+        ensure!(!input.make.is_empty(), "input `{id}`: say how to `make` it");
     }
 
     for (id, task) in &manifest.tasks {
@@ -320,10 +337,9 @@ fn validate(manifest: &Manifest, known: &Known) -> Result<()> {
             );
         }
         ensure!(
-            inputs
-                .get(task.r#try.as_str())
-                .is_some_and(|i| i.make.is_some()),
-            "task {id}: `try` has to be an input that can be made"
+            inputs.contains_key(task.r#try.as_str()),
+            "task {id}: there is no input `{}`",
+            task.r#try
         );
         ensure!(
             manifest
@@ -435,9 +451,10 @@ fn validate_commands(manifest: &Manifest) -> Result<()> {
             ensure!(
                 command.counterpart.is_none()
                     && command.same.is_none()
+                    && command.check.is_none()
                     && command.differs.is_empty()
                     && command.prepare.is_empty(),
-                "command `{id}`: `counterpart`, `same`, `differs` and `prepare` are for the other tools"
+                "command `{id}`: `counterpart`, `same`, `check`, `differs` and `prepare` are for the other tools"
             );
             continue;
         }
@@ -455,6 +472,10 @@ fn validate_commands(manifest: &Manifest) -> Result<()> {
         ensure!(
             command.same.as_ref().is_some_and(|s| !s.is_empty()),
             "command `{id}`: say what has to be the `same`"
+        );
+        ensure!(
+            command.check.is_some() && (0.0..1.0).contains(&command.allow),
+            "command `{id}`: say how to `check` it, and what to `allow` from 0 to 1"
         );
         ensure!(
             commands[counterpart].given == command.given,
@@ -487,12 +508,11 @@ pub fn check() -> Result<()> {
     let manifest = load(&root)?;
     validate(&manifest, &known(&root)?)?;
     println!(
-        "benchmarks/manifest.toml is valid: {} tasks, {} tools, {} commands, {} inputs of which {} can be made now",
+        "benchmarks/manifest.toml is valid: {} tasks, {} tools, {} commands, {} inputs",
         manifest.tasks.len(),
         manifest.tools.len(),
         manifest.command.len(),
-        manifest.input.len(),
-        manifest.input.iter().filter(|i| i.make.is_some()).count()
+        manifest.input.len()
     );
     Ok(())
 }
@@ -537,10 +557,7 @@ pub fn list(filter: Option<&str>) -> Result<()> {
     }
     println!("\nInputs:");
     for input in &manifest.input {
-        match &input.open {
-            None => println!("  {:<18} {}", input.id, input.description),
-            Some(open) => println!("  {:<18} {} (open: {open})", input.id, input.description),
-        }
+        println!("  {:<24} {}", input.id, input.description);
     }
     Ok(())
 }
@@ -807,6 +824,38 @@ impl Programs {
             );
             variables.insert(id.clone(), own);
         }
+        let mut data = activation(places, manifest, INPUT_ENVIRONMENT)?;
+        let path = data.get("PATH").cloned().unwrap_or_default();
+        for (name, value) in [
+            ("PATH", format!("{path}:/usr/bin:/bin:/usr/sbin:/sbin")),
+            ("HOME", home.display().to_string()),
+            ("TMPDIR", std::env::temp_dir().display().to_string()),
+            (
+                "DATA",
+                places
+                    .root
+                    .join("data/cache/datasets")
+                    .display()
+                    .to_string(),
+            ),
+            ("SHARED", places.cache.join("genomes").display().to_string()),
+            (
+                "PREPARE",
+                places
+                    .root
+                    .join("benchmarks/prepare.sh")
+                    .display()
+                    .to_string(),
+            ),
+        ] {
+            data.insert(name.to_owned(), value);
+        }
+        ensure!(
+            variables
+                .insert(INPUT_ENVIRONMENT.to_owned(), data)
+                .is_none(),
+            "no tool can be named `{INPUT_ENVIRONMENT}`"
+        );
         Ok(Self { variables })
     }
 
@@ -872,55 +921,6 @@ pub fn setup() -> Result<()> {
 // ---------------------------------------------------------------------------
 // Trying
 // ---------------------------------------------------------------------------
-
-/// Makes an input, unless it is there from the same recipe.
-fn make_input(
-    places: &Places,
-    programs: &Programs,
-    manifest: &Manifest,
-    id: &str,
-) -> Result<PathBuf> {
-    let input = manifest
-        .input
-        .iter()
-        .find(|i| i.id == id)
-        .with_context(|| format!("there is no input `{id}`"))?;
-    let Some(make) = &input.make else {
-        bail!(
-            "input `{id}` cannot be made yet: {}",
-            input.open.as_deref().unwrap_or_default()
-        );
-    };
-    let folder = places.cache.join("inputs").join(id);
-    let recipe = folder.join("recipe");
-    if fs::read_to_string(&recipe).is_ok_and(|text| text == make.join("\n")) {
-        return Ok(folder);
-    }
-    println!("making input {id}");
-    fs::create_dir_all(&folder)?;
-    let tool = manifest
-        .tools
-        .iter()
-        .find(|(_, t)| t.environment.as_deref() == Some(INPUT_ENVIRONMENT))
-        .map(|(id, _)| id)
-        .context("no tool has the environment of the inputs")?;
-    for line in make {
-        quietly(
-            programs
-                .shell(tool, line, &folder)
-                .env("DATA", places.root.join("data/cache/datasets")),
-            &format!("`{line}`"),
-        )
-        .with_context(|| {
-            format!(
-                "are the datasets there? `cargo xtask data fetch {}`",
-                input.datasets.join(" ")
-            )
-        })?;
-    }
-    fs::write(recipe, make.join("\n"))?;
-    Ok(folder)
-}
 
 /// An output that is there and not empty: a file, or a folder with files.
 fn is_written(path: &Path) -> bool {
@@ -1031,10 +1031,37 @@ pub fn try_all(filter: Option<&str>, input: Option<&str>, write_record: bool) ->
         commands.len()
     );
     println!("{} commands ran and wrote what they should", commands.len());
+    let mut comparisons = Vec::new();
+    for command in &commands {
+        let Some(ours) = &command.counterpart else {
+            continue;
+        };
+        if commands.iter().any(|c| &c.id == ours) {
+            let work = root.join("benchmarks/work/try");
+            let found = compare::compare(
+                &programs,
+                command,
+                (&work.join(&command.id), &work.join(ours)),
+                input.unwrap_or(&manifest.tasks[&command.task].r#try),
+                manifest.settings.threads,
+            )?;
+            println!("{}", found.line());
+            comparisons.push(found);
+        }
+    }
+    // With the few reads of a small input, two models can be far apart.
+    let differ = comparisons
+        .iter()
+        .filter(|c| c.allowed == 0.0 && !c.passes())
+        .count();
+    ensure!(
+        differ == 0,
+        "{differ} outputs that have to be the same are not"
+    );
     if write_record {
         fs::write(
             root.join("benchmarks/trial.md"),
-            record(&manifest, &golden::utc_now()?),
+            record(&manifest, &comparisons, &golden::utc_now()?),
         )?;
         println!("wrote benchmarks/trial.md");
     }
@@ -1042,13 +1069,13 @@ pub fn try_all(filter: Option<&str>, input: Option<&str>, write_record: bool) ->
 }
 
 /// The record of a trial in which every command passed.
-fn record(manifest: &Manifest, date: &str) -> String {
+fn record(manifest: &Manifest, comparisons: &[compare::Comparison], date: &str) -> String {
     let mut text = format!(
         "# Trial of the benchmark commands\n\n\
          Written by `cargo xtask bench try --record` on {}. Every command of \
          [manifest.toml](manifest.toml) ran once on its small input, as a native program on {}, \
          ended without an error and wrote the files the manifest names. This shows that the \
-         commands work. It is not a measurement, and the outputs were not compared: that is M7-04.\n\n\
+         commands work. It is not a measurement.\n\n\
          | Tool | Version | Installed from |\n| --- | --- | --- |\n",
         date.split('T').next().unwrap_or(date),
         manifest.pixi.platform
@@ -1077,6 +1104,22 @@ fn record(manifest: &Manifest, date: &str) -> String {
             "| {} | `{}` | {}{version} | `{}` |",
             command.task, command.id, tool.name, manifest.tasks[&command.task].r#try
         );
+    }
+    text += "\n## Outputs compared\n\n\
+        Each original against its counterpart. Models are far apart on so few reads; the \
+        comparisons on the timed inputs are in the report.\n\n\
+        | Command | Counterpart | Has to be the same | Found |\n| --- | --- | --- | --- |\n";
+    for found in comparisons {
+        let command = manifest.command.iter().find(|c| c.id == found.command);
+        if let Some(command) = command
+            && let (Some(ours), Some(same)) = (&command.counterpart, &command.same)
+        {
+            let _ = writeln!(
+                text,
+                "| `{}` | `{ours}` | {same} | {} |",
+                found.command, found.detail
+            );
+        }
     }
     text
 }
@@ -1176,6 +1219,10 @@ mod tests {
         assert!(text.contains("has no counterpart"), "{text}");
         let text = problem(|m| command(m, "t1-mapdamage").same = None);
         assert!(text.contains("the `same`"), "{text}");
+        let text = problem(|m| command(m, "t1-mapdamage").check = None);
+        assert!(text.contains("how to `check`"), "{text}");
+        let text = problem(|m| command(m, "t1-mapdamage").allow = 1.0);
+        assert!(text.contains("what to `allow`"), "{text}");
         let text = problem(|m| command(m, "t1-mapdamage").counterpart = Some("t1-legacy".into()));
         assert!(text.contains("counterpart of nothing"), "{text}");
         let text = problem(|m| command(m, "t5-rescale-only").given.clear());
@@ -1194,10 +1241,17 @@ mod tests {
     fn inputs_and_tasks_have_to_be_there() {
         let text = problem(|m| m.input[0].datasets.push("nothing".into()));
         assert!(text.contains("no dataset `nothing`"), "{text}");
-        let text = problem(|m| m.input[0].open = Some("x".into()));
-        assert!(text.contains("either `make`"), "{text}");
-        let text = problem(|m| m.tasks.get_mut("T3").unwrap().r#try = "tu7".into());
-        assert!(text.contains("can be made"), "{text}");
+        let text = problem(|m| m.input[0].from = Some("x".into()));
+        assert!(text.contains("either its datasets"), "{text}");
+        let text = problem(|m| {
+            m.input[0].datasets.clear();
+            m.input[0].from = Some("tu7".into());
+        });
+        assert!(text.contains("before it"), "{text}");
+        let text = problem(|m| m.input[0].make.clear());
+        assert!(text.contains("how to `make` it"), "{text}");
+        let text = problem(|m| m.tasks.get_mut("T3").unwrap().r#try = "x".into());
+        assert!(text.contains("no input `x`"), "{text}");
         let text = problem(|m| m.tasks.get_mut("T3").unwrap().inputs.push("x".into()));
         assert!(text.contains("no input `x`"), "{text}");
         let text = problem(|m| m.settings.threads = 2);
@@ -1249,6 +1303,8 @@ mod tests {
             outputs: vec!["a".into()],
             counterpart: None,
             same: None,
+            check: None,
+            allow: 0.0,
             differs: vec![],
         };
         let run =
