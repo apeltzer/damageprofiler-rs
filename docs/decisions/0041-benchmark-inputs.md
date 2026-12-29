@@ -26,12 +26,12 @@
 | `tu7`, `jk2134` | 0.7 MB and 1.5 MB | The same to within 5% |
 | `jorgen533` | 9.6-fold, 21.6 MB; it does not say which of four runs | The run without UDG, 0.8 MB |
 | `motala12` | 5.5 GB, mapped with EAGER | The authors' own mapping, 5.9 GB |
-| `loschbour` | 50.7 GB | Left out |
+| `loschbour` | 50.7 GB | Not among the timed files |
 | `calculus-b61` | Mapped with MALT to all complete microbial genomes of 2018 | Mapped with bwa to the eight species the paper lists |
 
 ## Left out
 
-- **Loschbour**, 870 million reads in 50.7 GB. Unpacking and timing it takes too long.
+- **Loschbour**, 870 million reads in 50.7 GB. Timing it five times with every tool takes too long. It and the whole of Motala12 were [run once](../benchmarks.md#whole-genomes) for the release.
 - **Timing the whole of Motala12.** Some originals need hours for 94.8 million reads, so the timed files have 1 million and, for the series on size and threads, 10 million of them. DamageProfiler 1.1 and `legacy` are compared on the whole.
 - **A file replicated beyond 2^31 reads:** `cargo xtask scale` covers more than 2^31 records with a stream.
 - **MALT, strobealign, mapAD and circularmapper.** The recipes cover the paper's four mappers.
