@@ -618,7 +618,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M8-03 Output and JSON reference
 - [x] M8-04 Migration guides for DamageProfiler, mapDamage2, PMDtools
 - [x] M8-05 Validation report, deviations register, upstream-version policy
-- [ ] M8-06 Screenshot generation for plots, report and MultiQC
+- [x] M8-06 Screenshot generation for plots, report and MultiQC
 - [ ] M8-07 Release automation: binaries, checksums, crates.io
 - [ ] M8-08 Bioconda recipe and container
 - [ ] M8-09 nf-core module and nf-core/eager integration

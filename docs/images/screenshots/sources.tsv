@@ -1,0 +1,6 @@
+picture	source	sha256_or_version
+report.png	results/report.html	2ac5a6b78de3c1170feb64936109aebe9303f5134fa2b4be3a0c689c7556a321
+multiqc.png	legacy/mammoth/dmgprof.json	4528173c087f01903d5a627912e334622fc9723de110996d562d207973128f35
+multiqc.png	legacy/mammoth-2/dmgprof.json	b4d4e22fa9a9db8972e2befd86f01a396b2b782b022c02f818fa81fb395a1614
+multiqc.png	legacy/human/dmgprof.json	b209a3d90a2f9e0965eb38512e832900affe4aabda217417e7edb7c2740eb382
+multiqc.png	MultiQC	1.35

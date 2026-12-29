@@ -15,6 +15,7 @@ mod evidence;
 mod golden;
 mod regression;
 mod scale;
+mod screenshots;
 mod tutorials;
 
 /// Developer tasks for damageprofiler-rs.
@@ -97,6 +98,12 @@ enum Task {
     /// Write the command reference `docs/commands` from what the program's help says
     Docs {
         /// Write nothing; fail if the reference is out of date
+        #[arg(long)]
+        check: bool,
+    },
+    /// Make the pictures of plots, report and `MultiQC` in the documentation; needs `MultiQC` and Chrome
+    Screenshots {
+        /// Write nothing; fail if the plots are out of date. Needs neither `MultiQC` nor Chrome
         #[arg(long)]
         check: bool,
     },
@@ -239,5 +246,6 @@ fn main() -> ExitCode {
         }),
         Task::Tutorials { write, filter } => report(tutorials::run(filter.as_deref(), write)),
         Task::Docs { check } => report(docs::run(check)),
+        Task::Screenshots { check } => report(screenshots::run(check)),
     }
 }
