@@ -14,7 +14,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 work=$root/target/nf-core
 eager=$work/eager
-image=localhost/damageprofiler-rs:test
+# With a port in the name, Nextflow does not put eager's registry before it.
+image=localhost:5000/damageprofiler-rs:test
 
 cargo build --release --locked --manifest-path "$root/Cargo.toml" -p damageprofiler-rs
 mkdir -p "$work/image"
