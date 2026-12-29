@@ -95,6 +95,7 @@ nav:
       - damageprofiler-rs.json: json/summary.md
       - fit.json: json/fit.md
   - Reliability:
+      - Validation report: validation.md
       - Deviations: deviations.md
       - Upstream versions: upstream-versions.md
       - Datasets: datasets.md
