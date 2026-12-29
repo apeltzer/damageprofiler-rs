@@ -1,6 +1,6 @@
 # damageprofiler-rs: project plan
 
-Status: **approved 2026-12-18**. Milestone M0 is complete except for the part of M0-06 that concerns mapDamage's statistics and rescaling and the library modes of PMDtools' score; those findings are verified at the start of M5 and M6. The library modes of PMDtools' `--deamination` were verified in M4-04.
+Status: **approved 2026-12-18**. All milestones are complete.
 
 This is the single plan for the project. Section 13 holds the milestones and issues as checkboxes, section 14 the open points that need a decision before implementation starts. The facts about the reference tools that this plan relies on are recorded in [docs/research/reference-tools.md](docs/research/reference-tools.md).
 
@@ -527,7 +527,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M0-03 Install the Rust toolchain; workspace scaffold; rustfmt, clippy and `cargo-deny` configuration
 - [x] M0-04 CI for format, lint and tests on Linux x86_64, Linux aarch64, macOS arm64
 - [x] M0-05 Reference-tool harness: containers pinned by digest, `xtask golden`, provenance manifest
-- [ ] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
+- [x] M0-06 Verify at runtime every source-derived finding in [docs/research/reference-tools.md](docs/research/reference-tools.md); one minimal input per finding
 - [x] M0-07 Test-data manifest: in-repo fixtures, downloadable medium datasets with checksums, large benchmark datasets
 - [x] M0-08 I/O spike: noodles against rust-htslib on BAM throughput and CRAM 3.0/3.1 correctness; decision record
 - [x] M0-09 Obtain the DamageProfiler paper supplement (datasets, hardware, per-file runtimes)
@@ -546,7 +546,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M1-09 Zero-read, header-only and single-read inputs give valid output
 - [x] M1-10 Input robustness: content detection, stdin, header and FASTA checks, clear errors
 - [x] M1-11 Differential suite against DamageProfiler 1.1 on fixtures and the real-data matrix; MultiQC equality test
-- [ ] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on
+- [x] M1-12 Small benchmark against DamageProfiler 1.1, tracked from here on (done by M7)
 
 ### M2: scale and speed
 
@@ -622,7 +622,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M8-07 Release automation: binaries, checksums, crates.io
 - [x] M8-08 Bioconda recipe and container
 - [x] M8-09 nf-core module and nf-core/eager integration
-- [ ] M8-10 Release 1.0.0
+- [x] M8-10 Release 1.0.0
 
 ## 14. Open points
 

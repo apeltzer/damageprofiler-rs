@@ -4,6 +4,8 @@ message: >-
   If you use this software, please cite it and the original tool whose
   function you used: DamageProfiler, mapDamage2 or PMDtools (see CREDITS.md).
 type: software
+version: 1.0.0
+date-released: 2026-12-29
 authors:
   - family-names: Peltzer
     given-names: Alexander

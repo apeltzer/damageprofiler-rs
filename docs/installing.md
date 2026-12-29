@@ -1,7 +1,5 @@
 # Installing
 
-There is no release yet, so for now the program has to be [built from source](#from-source). The other ways work from the first release on.
-
 The program needs nothing else: no Java, R or Python, and no samtools to read BAM or CRAM files. The tutorials use samtools to merge files and to look at reads.
 
 ## A program ready to run
@@ -31,7 +29,7 @@ The programs are not signed with an Apple certificate. If macOS refuses to start
 
 ## With Conda or a container
 
-The package will be in [Bioconda](https://bioconda.github.io) after the first release:
+The package for [Bioconda](https://bioconda.github.io) is submitted after the first release. Once it is there:
 
 ```sh
 conda install -c conda-forge -c bioconda damageprofiler-rs

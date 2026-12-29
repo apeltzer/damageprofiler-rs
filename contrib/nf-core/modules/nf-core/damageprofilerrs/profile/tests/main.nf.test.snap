@@ -70,12 +70,12 @@
                     [
                         "DAMAGEPROFILERRS_PROFILE",
                         "damageprofiler-rs",
-                        "0.0.0"
+                        "1.0.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-12-29T15:56:57.284607",
+        "timestamp": "2026-12-29T17:10:58.582688",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "26.10.8"
@@ -152,12 +152,12 @@
                     [
                         "DAMAGEPROFILERRS_PROFILE",
                         "damageprofiler-rs",
-                        "0.0.0"
+                        "1.0.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-12-29T15:57:00.980857",
+        "timestamp": "2026-12-29T17:11:02.492621",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "26.10.8"
@@ -218,12 +218,12 @@
                     [
                         "DAMAGEPROFILERRS_PROFILE",
                         "damageprofiler-rs",
-                        "0.0.0"
+                        "1.0.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-12-29T15:57:09.104095",
+        "timestamp": "2026-12-29T17:11:12.828247",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "26.10.8"
@@ -305,9 +305,9 @@
                             [
                                 "3pGtoA_freq.txt:md5,3b300b8d2842441675cb2b56740801f0",
                                 "5pCtoT_freq.txt:md5,4c27465cd02e1fb8bf6fb2b01e98446d",
-                                "dnacomp.txt:md5,66324462c2194769c7e70e30179ff28d",
-                                "lgdistribution.txt:md5,36277475b56634e5f7283aeda6ff7132",
-                                "misincorporation.txt:md5,7036b742e6f9d9d5a8f476ae247ef83b"
+                                "dnacomp.txt:md5,26b7077288c37922726d1229039218b8",
+                                "lgdistribution.txt:md5,ad21911deb1b1c6dc672c5ccd93ec7d9",
+                                "misincorporation.txt:md5,5bd1bad353399f791d27fccd4d18b5cb"
                             ]
                         ],
                         [
@@ -323,12 +323,12 @@
                     [
                         "DAMAGEPROFILERRS_PROFILE",
                         "damageprofiler-rs",
-                        "0.0.0"
+                        "1.0.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-12-29T15:57:04.085237",
+        "timestamp": "2026-12-29T17:11:06.214708",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "26.10.8"

@@ -2,8 +2,7 @@
 
 `damageprofiler-rs` measures the damage of ancient DNA in aligned reads: how often a `C` is read as a `T` towards the ends of the molecules, how long the molecules are, and how much they differ from the reference. It can also estimate the damage model, score single reads, lower the qualities of damaged bases and trim them.
 
-!!! warning "Early development"
-    There is no release yet. Use DamageProfiler, mapDamage2 or PMDtools for real work until one says otherwise. [Deviations](deviations.md) lists every known difference from those tools.
+It takes the place of DamageProfiler, mapDamage2 and PMDtools. The [validation report](validation.md) says what was compared with them, and [Deviations](deviations.md) lists every known difference.
 
 ## Which command
 

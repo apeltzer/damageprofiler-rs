@@ -20,7 +20,7 @@ path = "src/main.rs"
 # float_roundtrip: without it serde_json may read a number one unit in the last place off.
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
-damageprofiler-core = { path = "../damageprofiler-core", version = "0.0.0" }
+damageprofiler-core = { path = "../damageprofiler-core", version = "1.0.0" }
 
 [lints]
 workspace = true

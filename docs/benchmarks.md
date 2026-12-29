@@ -518,7 +518,7 @@ What could not be matched:
 
 ## Next to the paper
 
-The DamageProfiler paper timed DamageProfiler and mapDamage on five samples. Four of them are repeated here; Loschbour, with 50.7 GB, is not. Machine, versions and in part the number of reads are others, so only ratios can be compared: `motala12-1m` has 1 million of the 94.8 million reads. [The decision record](decisions/0041-benchmark-inputs.md) has the details.
+The DamageProfiler paper timed DamageProfiler and mapDamage on five samples. Four of them are repeated here; Loschbour ran [once](#whole-genomes). Machine, versions and in part the number of reads are others, so only ratios can be compared: `motala12-1m` has 1 million of the 94.8 million reads. [The decision record](decisions/0041-benchmark-inputs.md) has the details.
 
 <!-- paper -->
 
@@ -530,6 +530,23 @@ The DamageProfiler paper timed DamageProfiler and mapDamage on five samples. Fou
 | `motala12-1m` | 9.5× | 4.4× | 11× | 14× |
 
 <!-- end -->
+
+## Whole genomes
+
+The two large samples of the paper were run in full once, on 2026-12-29, and are not part of the tables above: Motala12 with 94.8 million reads and Loschbour with 870.7 million.
+
+| Command | Motala12 | Memory | Loschbour | Memory |
+| --- | ---: | ---: | ---: | ---: |
+| `legacy` | 39 s | 197 MiB | 5.6 min | 196 MiB |
+| `legacy --threads 8` | 5.7 s | 217 MiB | 46 s | 221 MiB |
+| DamageProfiler 1.1 | 6.8 min | 8.4 GiB | out of memory after 44 min, with 40 GB for Java | |
+| `profile --emit mapdamage-2.2.3`, with plots and report | 73 s | 375 MiB | 10.6 min | 361 MiB |
+| mapDamage 2.2.3, `--no-stats --no-plot` | 43 min | 210 MiB | not run | |
+
+- **DamageProfiler against `legacy`**: 10 times as long on Motala12, with the same ten files, byte for byte. DamageProfiler keeps values for every read in memory. On chromosome 3 of Loschbour, 59.1 million reads, it takes 3.4 minutes against 23 s, again with the same ten files.
+- **mapDamage against `profile`**: 35 times as long on Motala12, with the same three tables. On 1 million reads the factor is 11, because reading the reference takes most of `profile`'s time there.
+- **How sure this is:** each command ran once. mapDamage and DamageProfiler ran next to each other or next to other work on the same machine, so their times may be somewhat too long.
+- **The files** come from the copies in the Sequence Read Archive, ERR577498 and ERR577490, made into BAM as [the decision record](decisions/0041-benchmark-inputs.md) says. That of Loschbour has 28.7 GB and not the 50.7 GB of the submitted file, since read names and other tags are not in the archive.
 
 ## More threads
 

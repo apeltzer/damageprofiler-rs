@@ -77,7 +77,7 @@ The DamageProfiler paper timed three tools on five samples (Table S1 of its supp
 | JK2134 | A mapped file with more reads than the paper's, and the reads of that file | No; mapped again with the paper's recipe, which gives 30,063 reads where the paper counts 30,064 |
 | Jorgen533 | Four runs; the paper does not say which it used | No |
 | Motala12 | The authors' mapped file of 7.3 GB; the paper's was 5.5 GB | No |
-| Loschbour | A mapped file of 50.7 GB, the size the paper gives | Very probably, but too large to be used here |
+| Loschbour | A mapped file of 50.7 GB, the size the paper gives | Very probably. [Run once](benchmarks.md#whole-genomes) from the archive's copy, and too large for the regular benchmarks |
 
 The research notes, [section 9](research/reference-tools.md), have the details.
 
