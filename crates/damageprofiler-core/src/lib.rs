@@ -1,7 +1,7 @@
 //! Counting engine behind `damageprofiler-rs`.
 //!
-//! The engine is built up through milestone M1 of `PLAN.md`. So far it can take
-//! a record from a file to alignment columns:
+//! It is made for that program: a release may change the interface without notice
+//! other than the version number. A pass takes these steps:
 //!
 //! 1. [`source`] reads SAM, BAM and CRAM into the format-independent [`record`]
 //!    model.

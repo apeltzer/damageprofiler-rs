@@ -376,7 +376,7 @@ Versions are pinned in `Cargo.lock`; the list below names the choice and the rea
 | Tests | `cargo-nextest`, `assert_cmd`, `insta`, `proptest`, `cargo-fuzz`, `cargo-llvm-cov` | |
 | Benchmarks | `criterion` (micro), `hyperfine` and GNU `time` (end to end) | |
 | Supply chain | `cargo-deny` | Licence and advisory checks |
-| Release | `cargo-dist`, Bioconda, BioContainers | Static Linux x86_64 and aarch64 binaries, macOS arm64 and x86_64 |
+| Release | GitHub Actions, Bioconda, BioContainers | Linux x86_64 and aarch64 binaries for glibc 2.17 or later, macOS arm64 and x86_64; changed with M8-07 ([decision record](docs/decisions/0051-release-automation.md)) from `cargo-dist` and static binaries |
 | Documentation | mdBook or MkDocs Material on GitHub Pages | OP-16 |
 
 Reference tools run only in containers pinned by digest; none of them is a build or runtime dependency.
@@ -619,7 +619,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M8-04 Migration guides for DamageProfiler, mapDamage2, PMDtools
 - [x] M8-05 Validation report, deviations register, upstream-version policy
 - [x] M8-06 Screenshot generation for plots, report and MultiQC
-- [ ] M8-07 Release automation: binaries, checksums, crates.io
+- [x] M8-07 Release automation: binaries, checksums, crates.io
 - [ ] M8-08 Bioconda recipe and container
 - [ ] M8-09 nf-core module and nf-core/eager integration
 - [ ] M8-10 Release 1.0.0

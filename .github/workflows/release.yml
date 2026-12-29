@@ -1,0 +1,181 @@
+name: Release
+
+# Builds the program for each platform, checks it and packs it. A tag such as
+# v1.0.0 also makes a draft of a release with these files, which only the
+# maintainers see until one of them publishes it by hand. Nothing goes to
+# crates.io from here (docs/decisions/0051-release-automation.md; the steps of
+# a release are in CONTRIBUTING.md).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - xtask/src/release.rs
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/README.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Version and packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Is everything ready for this version?
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: cargo xtask release check ${TAG:+--tag "$TAG"}
+      # Builds both packages from what would be uploaded, and uploads nothing.
+      - run: cargo publish --dry-run --locked -p damageprofiler-core -p damageprofiler-rs
+
+  # No cache: what is released is built from the sources alone.
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            # 2026.12.26-1
+            image: quay.io/pypa/manylinux2014_x86_64@sha256:f81113e126974508e12937930bb5a5bcee46584068c63bad39b0c2f55b9ed302
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            image: quay.io/pypa/manylinux2014_aarch64@sha256:e4d7d26b1d37a6b0d7a81375578c40f30caeed714f4c4e4ef0d2bce2468dc8db
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    env:
+      TARGET: ${{ matrix.target }}
+      IMAGE: ${{ matrix.image }}
+      # The oldest macOS that runs on Apple silicon.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # In CentOS 7, whose glibc 2.17 is the oldest that Rust supports: a program
+      # runs with the glibc it was linked with and every later one. The compiler
+      # is the one installed above.
+      - name: Build on Linux
+        if: runner.os == 'Linux'
+        run: |
+          rust=$(rustc --print sysroot)
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" -v "$rust:$rust:ro" \
+            -e "PATH=$rust/bin:/opt/rh/devtoolset-10/root/usr/bin:/usr/local/bin:/usr/bin:/bin" \
+            -e "CARGO_HOME=$PWD/target/cargo-home" -e CARGO_TERM_COLOR \
+            "$IMAGE" cargo build --release --locked -p damageprofiler-rs --target "$TARGET"
+          docker run --rm -v "$PWD/target/$TARGET/release:/program:ro" "$IMAGE" \
+            /program/damageprofiler-rs --version
+      - name: Build on macOS
+        if: runner.os == 'macOS'
+        run: cargo build --release --locked -p damageprofiler-rs --target "$TARGET"
+      - name: Does it need anything of the system?
+        run: |
+          program=target/$TARGET/release/damageprofiler-rs
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Only the parts of glibc and the library for unwinding that comes with
+            # GCC, and nothing newer than glibc 2.17.
+            readelf --dynamic "$program" | grep NEEDED
+            if readelf --dynamic "$program" | grep NEEDED \
+                | grep -vE '\[(lib(c|m|dl|rt|pthread|gcc_s)|ld-linux[-a-z0-9_]*)\.so\.[0-9]\]'; then
+              exit 1
+            fi
+            newest=$(readelf --version-info "$program" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+            echo "$newest"
+            test "$(printf '%s\n' "$newest" GLIBC_2.17 | sort -V | tail -1)" = GLIBC_2.17
+          else
+            otool -L "$program"
+            if otool -L "$program" | tail -n +2 | grep -vE '^\s+/(usr/lib|System)/'; then
+              exit 1
+            fi
+            vtool -show-build "$program"
+            vtool -show-build "$program" | grep -qE '(minos|version) 11\.0'
+          fi
+      - run: cargo xtask release archive --target "$TARGET" --binary "target/$TARGET/release/damageprofiler-rs"
+      # The program as it is in the archive, on every fixture.
+      - name: Run it
+        run: |
+          mkdir unpacked
+          tar -xzf target/dist/*.tar.gz -C unpacked --strip-components 1
+          ls -l unpacked
+          cargo xtask determinism --binary "$PWD/unpacked/damageprofiler-rs" --out "checksums/$TARGET.tsv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: target/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: output-${{ matrix.target }}
+          path: checksums/
+          if-no-files-found: error
+          retention-days: 7
+
+  collect:
+    name: Same output, and checksums
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Compare the output of the programs
+        run: |
+          lists=(output-*/*.tsv)
+          test "${#lists[@]}" -eq 4
+          for list in "${lists[@]:1}"; do
+            diff -u "${lists[0]}" "$list"
+          done
+      - name: List the checksums
+        run: |
+          mkdir release
+          mv archive-*/*.tar.gz release/
+          cd release
+          test "$(ls | wc -l)" -eq 4
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          retention-days: 30
+
+  draft:
+    name: Draft of the release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: collect
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - run: cargo xtask release notes > notes.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          options=(--draft --verify-tag --title "$TAG" --notes-file notes.md)
+          case "$TAG" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$TAG" "${options[@]}" release/*
