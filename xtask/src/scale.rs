@@ -133,7 +133,7 @@ fn records_of(bam: &[u8]) -> Result<(usize, u64)> {
 
 /// A BAM file taken apart for repeating: its header and its records, each as
 /// BGZF blocks of their own.
-struct Unit {
+pub struct Unit {
     header: Vec<u8>,
     records: Vec<u8>,
     /// Number of records.
@@ -141,7 +141,7 @@ struct Unit {
 }
 
 impl Unit {
-    fn of(path: &Path) -> Result<Self> {
+    pub fn of(path: &Path) -> Result<Self> {
         let file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let mut bam = Vec::new();
         flate2::read::MultiGzDecoder::new(file)
@@ -156,7 +156,7 @@ impl Unit {
     }
 
     /// Writes a BAM file with the records `copies` times.
-    fn write(&self, mut to: impl Write, copies: u64) -> std::io::Result<()> {
+    pub fn write(&self, mut to: impl Write, copies: u64) -> std::io::Result<()> {
         to.write_all(&self.header)?;
         for _ in 0..copies {
             to.write_all(&self.records)?;
@@ -176,7 +176,7 @@ struct Measured {
 
 /// The peak resident memory in the output of `/usr/bin/time -l` (macOS, bytes)
 /// or `/usr/bin/time -v` (GNU, kilobytes).
-fn peak_memory(stderr: &str) -> Option<u64> {
+pub fn peak_memory(stderr: &str) -> Option<u64> {
     stderr.lines().find_map(|line| {
         let line = line.trim();
         if let Some(bytes) = line.strip_suffix("maximum resident set size") {
