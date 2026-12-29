@@ -963,7 +963,7 @@ mod tests {
             },
             inputs: BTreeMap::from([
                 ("tu7".to_owned(), Described { reads: 21_321 }),
-                ("motala12-10m".to_owned(), Described { reads: 94_818_734 }),
+                ("motala12-1m".to_owned(), Described { reads: 94_818_734 }),
             ]),
             measurements: vec![
                 measurement("t1-legacy", "tu7", 1, &[2.0, 1.0, 3.0]),
@@ -973,13 +973,13 @@ mod tests {
                 measurement("t1-bam2prof", "tu7", 1, &[7.0]),
                 measurement("t1-mapdamage", "tu7", 1, &[]),
                 collated,
-                measurement("t1-legacy", "motala12-10m", 1, &[100.0]),
-                measurement("t1-damageprofiler", "motala12-10m", 1, &[500.0]),
-                measurement("t1-legacy", "motala12-10m", 4, &[25.0]),
+                measurement("t1-legacy", "motala12-1m", 1, &[100.0]),
+                measurement("t1-damageprofiler", "motala12-1m", 1, &[500.0]),
+                measurement("t1-legacy", "motala12-1m", 4, &[25.0]),
             ],
             comparisons: vec![
                 comparison("t1-damageprofiler", "tu7", 0.0),
-                comparison("t1-damageprofiler", "motala12-10m", 0.0),
+                comparison("t1-damageprofiler", "motala12-1m", 0.0),
                 comparison("t1-damageprofiler-0.4.9", "tu7", 1.0),
                 comparison("t1-metadmg", "tu7", 0.0),
             ],
@@ -1009,6 +1009,24 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_counts_for_its_own_threads_only() {
+        let results = results();
+        let mut commands = results.manifest.command.iter();
+        let command = commands.find(|c| c.id == "t1-metadmg").unwrap();
+        assert!(results.agrees(command, "tu7", 1).is_ok());
+        assert!(results.agrees(command, "tu7", 4).is_err());
+    }
+
+    #[test]
+    fn the_peak_is_that_of_the_largest_run() {
+        let runs = [3, 9, 5].map(|peak_bytes| Run {
+            peak_bytes,
+            ..run(1.0)
+        });
+        assert_eq!(peak(&runs), 9);
+    }
+
+    #[test]
     fn the_summary_has_the_range() {
         let table = summary(&results());
         assert!(row(&table, "| T1 | DamageProfiler 1.1 ").contains("| 2 | 5.0× to 10× |"));
@@ -1019,14 +1037,14 @@ mod tests {
     #[test]
     fn threads_and_sizes() {
         let results = results();
-        let table = threads(&results, "motala12-10m");
+        let table = threads(&results, "motala12-1m");
         assert_eq!(
             table.lines().last().unwrap(),
             "| `t1-legacy` | damageprofiler-rs | 1.7 min |  | 25.0 s |  |  | 4.0× |"
         );
         let table = sizes(
             &results,
-            &["tu7", "motala12-10m"],
+            &["tu7", "motala12-1m"],
             &["t1-damageprofiler", "t1-mapdamage"],
         );
         assert!(table.contains("| 21,321 reads | 94,818,734 reads |"));

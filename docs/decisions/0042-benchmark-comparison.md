@@ -6,7 +6,7 @@
 | Issue | M7-04 |
 | Question | How the benchmark makes sure that both tools did the same job |
 | Code | [`xtask/src/bench/compare.rs`](../../xtask/src/bench/compare.rs) |
-| Result | [`benchmarks/results/comparisons.jsonl`](../../benchmarks/results/comparisons.jsonl), shown in [docs/benchmarks.md](../benchmarks.md) |
+| Result | [`benchmarks/results/comparisons.jsonl`](../../benchmarks/results/comparisons.jsonl); the page that shows them comes with M7-06 |
 
 ## Decided
 
