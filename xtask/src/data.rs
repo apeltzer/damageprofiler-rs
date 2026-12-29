@@ -131,6 +131,21 @@ pub fn files() -> Result<std::collections::BTreeMap<String, Option<String>>> {
         .collect())
 }
 
+/// Where every downloadable file is kept, `<dataset id>/<file name>`, by its address.
+pub fn by_address() -> Result<std::collections::BTreeMap<String, String>> {
+    let manifest = load(&repository_root())?;
+    Ok(manifest
+        .dataset
+        .iter()
+        .flat_map(|dataset| {
+            dataset
+                .file
+                .iter()
+                .map(|file| (file.url.clone(), format!("{}/{}", dataset.id, file.name)))
+        })
+        .collect())
+}
+
 /// The ids of the downloadable datasets.
 pub fn ids() -> Result<BTreeSet<String>> {
     let manifest = load(&repository_root())?;

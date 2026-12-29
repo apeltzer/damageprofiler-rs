@@ -21,6 +21,10 @@ cargo build --release
 
 Rust 1.91 or later is required.
 
+## Documentation
+
+[docs/index.md](docs/index.md) is the start page, with [tutorials](docs/tutorials/single-genome.md) on public data. `mkdocs serve` shows it as a site ([CONTRIBUTING.md](CONTRIBUTING.md#documentation)).
+
 ## Trying it
 
 As a replacement for DamageProfiler 1.1:
