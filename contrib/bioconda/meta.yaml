@@ -22,14 +22,15 @@ requirements:
     - cargo-bundle-licenses
 
 test:
-  source_files:
-    - tests/fixtures/simulated.sam
   commands:
     - damageprofiler-rs --version | grep -F "{{ version }}"
-    - damageprofiler-rs profile -i tests/fixtures/simulated.sam -o profile
+    # One read; the test of the container has no files but those it makes.
+    - printf "@SQ\tSN:chr\tLN:20\nread\t0\tchr\t1\t37\t8M\t*\t0\t0\tTCGTACGT\tIIIIIIII\tMD:Z:0C7\n" > reads.sam
+    - damageprofiler-rs profile -i reads.sam -o profile
     - test -s profile/damageprofiler-rs.json
     - test -s profile/report.html
-    - damageprofiler-rs legacy -i tests/fixtures/simulated.sam -o legacy
+    - damageprofiler-rs legacy -i reads.sam -o legacy
+    - test -s legacy/dmgprof.json
     # The Java tool has this name in its own package.
     - test ! -e "${PREFIX}/bin/damageprofiler"
 

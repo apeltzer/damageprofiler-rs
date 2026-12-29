@@ -503,11 +503,7 @@ mod tests {
         assert!(tried.contains("/archive/f00.tar.gz"));
         assert!(complete(&released, "1.2.3", None, "abc").is_err());
         // Files of the repository that the recipe names.
-        for file in [
-            "LICENSE",
-            "contrib/licences/noodles.txt",
-            "tests/fixtures/simulated.sam",
-        ] {
+        for file in ["LICENSE", "contrib/licences/noodles.txt"] {
             assert!(template.contains(&format!("- {file}\n")), "{file}");
             assert!(root.join(file).is_file(), "{file}");
         }
