@@ -21,7 +21,7 @@ If the program is started under the name `damageprofiler`, for example through a
 
 What to look out for:
 
-- **Leave out `-Xmx…`.** It is an option of Java, and `legacy` refuses it. nf-core/eager and the nf-core module pass it.
+- **Options for Java, such as `-Xmx4g`, are ignored.** `legacy` takes out every argument that begins with `-Xm`, `-XX` or `-D`, as the start script of the Bioconda package does, so a script can keep them.
 - **There is no graphical interface.** Without arguments, DamageProfiler opens one, and `legacy` ends with an error.
 - **Errors have their own exit codes.** A missing input file gives exit code 2, not 0.
 - **No log file is written.**
@@ -72,6 +72,8 @@ nf-core/eager 2 runs this version. `legacy` does not take these options, only th
 | `-useall`, `--use_all_reads` | none | Unmapped reads show no damage |
 | `-xaxis_histo_id_min`, `-xaxis_histo_id_max`, `-xaxis_histo_length_min`, `-xaxis_histo_length_max` | none | |
 | `-version` | `legacy -v` | |
+
+For pipelines in Nextflow, see [nf-core](../nf-core.md).
 
 Version 0.4.9 writes to `<output>/<name of the input>/`, and 1.1 and `legacy` write to `<output>/`.
 

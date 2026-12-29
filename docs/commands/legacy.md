@@ -42,6 +42,8 @@ Options:
                       in dmgprof.json. Not an option of DamageProfiler 1.1.
   --threads <N>       Threads to work with. Default: 1. The files are the same for any
                       number. Not an option of DamageProfiler 1.1.
+  -Xm..., -XX..., -D...
+                      Options of the Java runtime, such as -Xmx4g. Ignored.
   -h, --help          Show this help.
   -v, --version       Show the version.
 
