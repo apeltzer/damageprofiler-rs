@@ -21,6 +21,8 @@ concurrency:
 env:
   NXF_ANSI_LOG: false
   NXF_VER: "26.10.0"
+  # Not in target/, which rust-cache keeps from run to run without all its files
+  NF_CORE_WORK: /tmp/nf-core
 
 jobs:
   modules:

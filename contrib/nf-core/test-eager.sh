@@ -12,7 +12,7 @@ commit=22878d55e9cc3d37aae602ac838bb8aced746c0e
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-work=$root/target/nf-core
+work=${NF_CORE_WORK:-$root/target/nf-core}
 eager=$work/eager
 # With a port in the name, Nextflow does not put eager's registry before it.
 image=localhost:5000/damageprofiler-rs:test

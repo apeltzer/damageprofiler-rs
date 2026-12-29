@@ -12,7 +12,7 @@ commit=7885e3757ef2044b4a50fdca7b8084d1cde2b4da
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-work=$root/target/nf-core
+work=${NF_CORE_WORK:-$root/target/nf-core}
 modules=$work/modules
 ours=modules/nf-core/damageprofilerrs
 
