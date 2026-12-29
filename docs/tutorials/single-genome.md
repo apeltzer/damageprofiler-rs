@@ -50,7 +50,11 @@ lengths.svg
 
 Open `results/report.html` in a browser for all of it on one page. It is a single file and can be sent to others.
 
+![The report: numbers of the sample at the top, the damage at both ends below, then lengths, edit distances and identities](../images/screenshots/report.png)
+
 ## Is there damage?
+
+![Substitution frequencies: C>T rises towards the 5' end, G>A towards the 3' end](../images/plots/damage.svg)
 
 In a double-stranded library, damage is an excess of `C>T` at the 5' end and of `G>A` at the 3' end, falling off into the molecule. `frequencies.tsv` has both. These are the first five bases at the 5' end, with `C>T` in the third column:
 

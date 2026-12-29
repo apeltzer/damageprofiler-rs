@@ -12,6 +12,8 @@ Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler
 
 The scope, the compatibility rules and the test and benchmark strategy are in [PLAN.md](PLAN.md). What was learned about the original tools is in [docs/research/reference-tools.md](docs/research/reference-tools.md). Decisions with their evidence are in [docs/decisions](docs/decisions).
 
+![Substitution frequencies at both ends of the molecules of a mammoth sample, as profile draws them](docs/images/plots/damage.svg)
+
 ## Building
 
 ```sh

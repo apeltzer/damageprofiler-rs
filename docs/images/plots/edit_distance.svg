@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" viewBox="0 0 720 420" role="img" aria-labelledby="title description" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title id="title">mammoth.bam</title>
+<desc id="description">Edit distances from 0 to 7, as columns of the number of reads, on a scale from 0 to 800.</desc>
+<rect width="720" height="420" fill="#ffffff"/>
+<text x="24" y="34" font-size="18" font-weight="600" fill="#191919">mammoth.bam</text>
+<text x="24" y="56" font-size="13" fill="#666666">Edit distances of 1,197 reads</text>
+<line x1="61" x2="696" y1="364.5" y2="364.5" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="61" x2="696" y1="294.5" y2="294.5" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="61" x2="696" y1="224.5" y2="224.5" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="61" x2="696" y1="154.5" y2="154.5" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="61" x2="696" y1="84.5" y2="84.5" stroke="#e7e7e7" stroke-width="1"/>
+<text x="53" y="368" font-size="12" fill="#666666" text-anchor="end">0</text>
+<text x="53" y="298" font-size="12" fill="#666666" text-anchor="end">200</text>
+<text x="53" y="228" font-size="12" fill="#666666" text-anchor="end">400</text>
+<text x="53" y="158" font-size="12" fill="#666666" text-anchor="end">600</text>
+<text x="53" y="88" font-size="12" fill="#666666" text-anchor="end">800</text>
+<text x="18" y="224" font-size="12" fill="#666666" text-anchor="middle" transform="rotate(-90 18 224)">Reads</text>
+<path d="M88.69 364 L88.69 141.2 Q88.69 137.2 92.69 137.2 L108.69 137.2 Q112.69 137.2 112.69 141.2 L112.69 364 Z" fill="#257de0"><title>0: 648 reads</title></path>
+<path d="M168.06 364 L168.06 255.3 Q168.06 251.3 172.06 251.3 L188.06 251.3 Q192.06 251.3 192.06 255.3 L192.06 364 Z" fill="#257de0"><title>1: 322 reads</title></path>
+<path d="M247.44 364 L247.44 315.5 Q247.44 311.5 251.44 311.5 L267.44 311.5 Q271.44 311.5 271.44 315.5 L271.44 364 Z" fill="#257de0"><title>2: 150 reads</title></path>
+<path d="M326.81 364 L326.81 350.15 Q326.81 346.15 330.81 346.15 L346.81 346.15 Q350.81 346.15 350.81 350.15 L350.81 364 Z" fill="#257de0"><title>3: 51 reads</title></path>
+<path d="M406.19 364 L406.19 361.35 Q406.19 357.35 410.19 357.35 L426.19 357.35 Q430.19 357.35 430.19 361.35 L430.19 364 Z" fill="#257de0"><title>4: 19 reads</title></path>
+<path d="M485.56 364 L485.56 364 Q485.56 361.9 487.66 361.9 L507.46 361.9 Q509.56 361.9 509.56 364 L509.56 364 Z" fill="#257de0"><title>5: 6 reads</title></path>
+<path d="M644.31 364 L644.31 364 Q644.31 363.65 644.66 363.65 L667.96 363.65 Q668.31 363.65 668.31 364 L668.31 364 Z" fill="#257de0"><title>7: 1 read</title></path>
+<text x="100.69" y="382" font-size="12" fill="#666666" text-anchor="middle">0</text>
+<text x="180.06" y="382" font-size="12" fill="#666666" text-anchor="middle">1</text>
+<text x="259.44" y="382" font-size="12" fill="#666666" text-anchor="middle">2</text>
+<text x="338.81" y="382" font-size="12" fill="#666666" text-anchor="middle">3</text>
+<text x="418.19" y="382" font-size="12" fill="#666666" text-anchor="middle">4</text>
+<text x="497.56" y="382" font-size="12" fill="#666666" text-anchor="middle">5</text>
+<text x="576.94" y="382" font-size="12" fill="#666666" text-anchor="middle">6</text>
+<text x="656.31" y="382" font-size="12" fill="#666666" text-anchor="middle">7</text>
+<text x="378.5" y="406" font-size="12" fill="#666666" text-anchor="middle">Edit distance: mismatches, inserted and deleted bases</text>
+</svg>

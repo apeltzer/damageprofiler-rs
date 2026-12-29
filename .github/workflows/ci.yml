@@ -153,8 +153,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y samtools
       - run: >
           cargo xtask data fetch jk2782-mammoth-mt mammoth-mt-reference
+          jk2802-mammoth-mt jk2067-downsampled
           modern-bwa-mem chr22-40kb-reference sarscov2-minimap2 sarscov2-reference
       - run: cargo xtask docs --check
+      - run: cargo xtask screenshots --check
       - run: cargo xtask tutorials
 
   msrv:

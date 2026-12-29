@@ -441,6 +441,16 @@ Unless `--no-plots` is given, `profile` draws four plots of all reads into `plot
 | `edit_distance.svg` | A column for each edit distance of `edit_distance.tsv` |
 | `identity.svg` | A column for each whole percent of `identity.tsv`: the reads from 97.0 to 97.9 are the column at 97 |
 
+These are the plots of a small mammoth sample:
+
+![damage.svg](images/plots/damage.svg)
+
+![lengths.svg](images/plots/lengths.svg)
+
+![edit_distance.svg](images/plots/edit_distance.svg)
+
+![identity.svg](images/plots/identity.svg)
+
 | Option | Effect |
 | --- | --- |
 | `--plot-positions N` | Positions from each end in the damage plot: 25, or the window if it is smaller, unless given. More than `--window` is an error on the command line |

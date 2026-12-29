@@ -13,6 +13,10 @@ damageprofiler-rs legacy -i sample.bam -r reference.fa -o results -l 100 -t 25 -
 
 The text files and `dmgprof.json` are those of DamageProfiler 1.1 byte for byte, its known defects included, and MultiQC reads them as before. The plots have the same names and show the same numbers in another style.
 
+The output of `legacy` for three samples in MultiQC:
+
+![MultiQC with a row for each of three samples in the general statistics, and the damage at both ends as lines](../images/screenshots/multiqc.png)
+
 If the program is started under the name `damageprofiler`, for example through a link, it runs as `legacy`, and a script need not change.
 
 What to look out for:
