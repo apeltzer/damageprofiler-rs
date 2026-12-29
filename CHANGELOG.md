@@ -74,6 +74,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `--help` and `-h` break their lines at the width of the terminal, or at 100 columns if there is none.
 - A reference of the output: `docs/files.md` lists every file, and `docs/json` every key of `damageprofiler-rs.json` and `fit.json`, made from their schemas. Tests fail if a file, column or key is not described.
 - `fit.json` has format version 1.0 and a JSON Schema, `schema/fit-1.0.schema.json`. Its content is that of version 0.1.
+- Migration guides for DamageProfiler, mapDamage2 and PMDtools, `docs/migration`: every option of each tool with its counterpart here, or that there is none, and where each output file went.
 
 ### Fixed
 
