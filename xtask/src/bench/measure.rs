@@ -694,10 +694,10 @@ mod tests {
     fn long_commands_run_less_often() {
         let settings = load(&golden::repo_root().unwrap()).unwrap().settings;
         assert_eq!(repeats(1.0, &settings), 5);
-        assert_eq!(repeats(599.0, &settings), 5);
-        assert_eq!(repeats(600.0, &settings), 3);
-        assert_eq!(repeats(1799.0, &settings), 3);
-        assert_eq!(repeats(1800.0, &settings), 0);
+        assert_eq!(repeats(119.0, &settings), 5);
+        assert_eq!(repeats(120.0, &settings), 3);
+        assert_eq!(repeats(299.0, &settings), 3);
+        assert_eq!(repeats(300.0, &settings), 0);
     }
 
     fn options(inputs: &[&str], threads: u32, filter: &[&str]) -> Options {

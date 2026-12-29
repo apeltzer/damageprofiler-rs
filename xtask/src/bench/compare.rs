@@ -26,7 +26,7 @@ pub(super) enum Check {
     Damageprofiler049,
     /// The tables of mapDamage without comments: files that differ.
     Mapdamage,
-    /// The table of `pmdtools --deamination`: 0 or 1.
+    /// The table of `pmdtools --deamination`: largest difference of a frequency.
     Pmdtools,
     /// C>T at the 5' end and G>A at the 3' end: largest difference of a frequency.
     Frequencies,
@@ -111,10 +111,9 @@ impl Pair<'_> {
                 &self.theirs.join("out"),
                 &self.ours.join("out/compat/mapdamage/results_reads"),
             ),
-            Check::Pmdtools => self.tables(
-                &["deamination.txt"],
-                &self.theirs.join("out"),
-                &self.ours.join("out/compat/pmdtools"),
+            Check::Pmdtools => pmdtools(
+                &read(&self.theirs.join("out/deamination.txt"))?,
+                &read(&self.ours.join("out/compat/pmdtools/deamination.txt"))?,
             ),
             Check::Frequencies => self.frequencies(tool),
             Check::Reads => self.reads(11),
@@ -398,6 +397,34 @@ fn rows(name: &str, text: &str) -> Vec<String> {
         rows.sort();
     }
     rows
+}
+
+/// The tables of `--deamination`, number by number.
+fn pmdtools(theirs: &str, ours: &str) -> Result<(f64, String)> {
+    let (theirs, ours) = (rows("", theirs), rows("", ours));
+    ensure!(
+        theirs.len() == ours.len() && theirs.len() > 1 && theirs[0] == ours[0],
+        "the tables of --deamination have other rows"
+    );
+    let mut largest = 0.0_f64;
+    let mut differ = 0;
+    for (a, b) in theirs.iter().zip(&ours).skip(1) {
+        let (a, b): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+        ensure!(
+            a.len() == b.len() && a[0] == b[0],
+            "a row is of another kind"
+        );
+        for (a, b) in a.iter().zip(&b).filter(|(a, b)| a != b) {
+            largest = largest.max((number(a)? - number(b)?).abs());
+            differ += 1;
+        }
+    }
+    let detail = if differ == 0 {
+        "every number is the same".to_owned()
+    } else {
+        format!("{differ} numbers differ, by at most {largest:.5}")
+    };
+    Ok((largest, detail))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -952,14 +979,18 @@ mod tests {
 
         let ours = "compat/pmdtools/deamination.txt";
         let mut files = [
-            ("theirs", "deamination.txt", "z\t1\n\n"),
-            ("ours", ours, "# x\nz\t1\n"),
+            ("theirs", "deamination.txt", "z\tCT\n0\t0.1\t\n\n"),
+            ("ours", ours, "z\tCT\n0\t0.1\t\n"),
         ];
         assert_eq!(compared(Check::Pmdtools, &files).unwrap().0, 0.0);
-        files[1].2 = "z\t2\n";
-        assert_eq!(compared(Check::Pmdtools, &files).unwrap().0, 1.0);
-        files[0].2 = "";
-        assert!(compared(Check::Pmdtools, &files).is_err());
+        files[1].2 = "z\tCT\n0\t0.3\t\n";
+        let (number, detail) = compared(Check::Pmdtools, &files).unwrap();
+        assert!((number - 0.2).abs() < 1e-12);
+        assert_eq!(detail, "1 numbers differ, by at most 0.20000");
+        for other in ["z\tCT\n1\t0.1\t\n", "z\tCT\n", "z\tCA\n0\t0.1\t\n", ""] {
+            files[1].2 = other;
+            assert!(compared(Check::Pmdtools, &files).is_err(), "{other}");
+        }
     }
 
     #[test]

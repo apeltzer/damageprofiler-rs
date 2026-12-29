@@ -1733,6 +1733,7 @@ dependencies = [
  "anyhow",
  "clap",
  "flate2",
+ "libm",
  "md-5 0.10.6",
  "serde",
  "serde_json",

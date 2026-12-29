@@ -140,6 +140,8 @@ enum BenchAction {
         #[arg(value_delimiter = ',')]
         filter: Vec<String>,
     },
+    /// Fill the tables of `docs/benchmarks.md` and draw its charts from `benchmarks/results`
+    Report,
 }
 
 fn report(result: anyhow::Result<()>) -> ExitCode {
@@ -187,6 +189,7 @@ fn main() -> ExitCode {
             BenchAction::Check => bench::check(),
             BenchAction::List { filter } => bench::list(filter.as_deref()),
             BenchAction::Setup => bench::setup(),
+            BenchAction::Report => bench::report(),
             BenchAction::Prepare {
                 record,
                 verify,

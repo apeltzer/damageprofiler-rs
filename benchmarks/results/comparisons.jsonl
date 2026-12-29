@@ -1,0 +1,107 @@
+{"command":"t1-bam2prof","input":"barley-tu1117","threads":1,"difference":7.237005253402097e-8,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00000 (0.1550 against 0.1550 at 3' position 1 of all)"}
+{"command":"t1-bam2prof","input":"hg00096-chr20","threads":1,"difference":0.0029111394076151917,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00291 (0.0465 against 0.0436 at 5' position 1 of all)"}
+{"command":"t1-bam2prof","input":"jk2134","threads":1,"difference":4.9910661104046745e-8,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00000 (0.0524 against 0.0524 at 5' position 2 of all)"}
+{"command":"t1-bam2prof","input":"jorgen533","threads":1,"difference":4.52175833894064e-8,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00000 (0.0108 against 0.0108 at 3' position 9 of all)"}
+{"command":"t1-bam2prof","input":"motala12-1m","threads":1,"difference":3.364073016508262e-8,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00000 (0.0136 against 0.0136 at 3' position 1 of all)"}
+{"command":"t1-bam2prof","input":"tu7","threads":1,"difference":4.340445056150166e-7,"allowed":0.005,"detail":"50 frequencies, largest difference 0.00000 (0.1138 against 0.1138 at 3' position 4 of all)"}
+{"command":"t1-damageprofiler","input":"barley-tu1117","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"motala12-100k","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"motala12-10m","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"barley-tu1117","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"motala12-100k","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"motala12-10m","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-damageprofiler-0.4.9","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"2 of 2 files are the same"}
+{"command":"t1-mapdamage","input":"barley-tu1117","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"motala12-100k","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"motala12-10m","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-mapdamage","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t1-metadmg","input":"barley-tu1117","threads":1,"difference":0.00021472257774543535,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00021 (0.0231 against 0.0229 at 3' position 4 of all)"}
+{"command":"t1-metadmg","input":"hg00096-chr20","threads":1,"difference":0.0001862605923848085,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00019 (0.0434 against 0.0436 at 5' position 1 of all)"}
+{"command":"t1-metadmg","input":"jk2134","threads":1,"difference":4.614275414538405e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0467 against 0.0467 at 3' position 2 of all)"}
+{"command":"t1-metadmg","input":"jorgen533","threads":1,"difference":4.992402865208745e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0089 against 0.0089 at 5' position 14 of all)"}
+{"command":"t1-metadmg","input":"motala12-100k","threads":1,"difference":4.95246285414034e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0014 against 0.0014 at 5' position 19 of all)"}
+{"command":"t1-metadmg","input":"motala12-10m","threads":1,"difference":8.483480177260902e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0019 against 0.0019 at 3' position 9 of all)"}
+{"command":"t1-metadmg","input":"motala12-10m","threads":2,"difference":8.483480177260902e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0019 against 0.0019 at 3' position 9 of all)"}
+{"command":"t1-metadmg","input":"motala12-10m","threads":4,"difference":8.483480177260902e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0019 against 0.0019 at 3' position 9 of all)"}
+{"command":"t1-metadmg","input":"motala12-10m","threads":8,"difference":8.483480177260902e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0019 against 0.0019 at 3' position 9 of all)"}
+{"command":"t1-metadmg","input":"motala12-10m","threads":16,"difference":8.483480177260902e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0019 against 0.0019 at 3' position 9 of all)"}
+{"command":"t1-metadmg","input":"motala12-1m","threads":1,"difference":4.988285728529419e-7,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000 (0.0028 against 0.0028 at 5' position 5 of all)"}
+{"command":"t1-metadmg","input":"tu7","threads":1,"difference":0.00001914500941620212,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00002 (0.0796 against 0.0796 at 5' position 6 of all)"}
+{"command":"t1-pmdshodh","input":"barley-tu1117","threads":1,"difference":0.000011272759293560856,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00001 (0.0054 against 0.0054 at 5' position 25 of all)"}
+{"command":"t1-pmdshodh","input":"hg00096-chr20","threads":1,"difference":0.00003930906082769137,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00004 (0.0436 against 0.0436 at 5' position 1 of all)"}
+{"command":"t1-pmdshodh","input":"jk2134","threads":1,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-10m","threads":1,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-10m","threads":2,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-10m","threads":4,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-10m","threads":8,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-10m","threads":16,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdshodh","input":"tu7","threads":1,"difference":0.0,"allowed":0.001,"detail":"50 frequencies, largest difference 0.00000"}
+{"command":"t1-pmdtools","input":"barley-tu1117","threads":1,"difference":0.00002000000000002,"allowed":0.005,"detail":"81 numbers differ, by at most 0.00002"}
+{"command":"t1-pmdtools","input":"hg00096-chr20","threads":1,"difference":0.000120000000000009,"allowed":0.005,"detail":"214 numbers differ, by at most 0.00012"}
+{"command":"t1-pmdtools","input":"jk2134","threads":1,"difference":9.999999999999593e-6,"allowed":0.005,"detail":"3 numbers differ, by at most 0.00001"}
+{"command":"t1-pmdtools","input":"jorgen533","threads":1,"difference":0.00022000000000000017,"allowed":0.005,"detail":"15 numbers differ, by at most 0.00022"}
+{"command":"t1-pmdtools","input":"motala12-1m","threads":1,"difference":0.00002000000000002,"allowed":0.005,"detail":"84 numbers differ, by at most 0.00002"}
+{"command":"t1-pmdtools","input":"tu7","threads":1,"difference":0.00023000000000000017,"allowed":0.005,"detail":"3 numbers differ, by at most 0.00023"}
+{"command":"t2-damageprofiler","input":"barley-tu1117","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler-default-heap","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler-default-heap","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-damageprofiler-default-heap","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"10 of 10 files are the same"}
+{"command":"t2-mapdamage","input":"barley-tu1117","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t2-mapdamage","input":"jk2134","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t2-mapdamage","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t2-mapdamage","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t2-mapdamage","input":"tu7","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t3-bam2prof","input":"calculus-b61","threads":1,"difference":4.9891060852069735e-8,"allowed":0.001,"detail":"350 frequencies, largest difference 0.00000 (0.0341 against 0.0341 at 5' position 24 of NC_021175.1)"}
+{"command":"t3-damageprofiler","input":"calculus-b61","threads":1,"difference":0.0,"allowed":0.0,"detail":"80 of 80 files are the same"}
+{"command":"t3-mapdamage","input":"calculus-b61","threads":1,"difference":0.0,"allowed":0.0,"detail":"3 of 3 files are the same"}
+{"command":"t3-metadmg","input":"calculus-b61","threads":1,"difference":0.00003032025117739867,"allowed":0.001,"detail":"400 frequencies, largest difference 0.00003 (0.0431 against 0.0431 at 3' position 9 of NC_021175.1)"}
+{"command":"t3-pydamage","input":"calculus-b61","threads":1,"difference":0.010945899999999998,"allowed":0.05,"detail":"NC_009009.1 0.0350 against 0.0405, NC_014363.1 0.0230 against 0.0244, NC_016610.1 0.0260 against 0.0342, NC_016630.1 0.0300 against 0.0392, and 3 more"}
+{"command":"t4-mapdamage","input":"jorgen533","threads":1,"difference":0.0035350569143389153,"allowed":0.05,"detail":"delta_d 0.0003 against 0.0038, delta_s 0.0950 against 0.0918, lambda 0.3382 against 0.2981"}
+{"command":"t4-mapdamage","input":"motala12-1m","threads":1,"difference":0.0017404223797792967,"allowed":0.05,"detail":"delta_d 0.0016 against 0.0003, delta_s 0.0546 against 0.0529, lambda 0.5250 against 0.5135"}
+{"command":"t4-metadmg","input":"jorgen533","threads":1,"difference":4.199999999999343e-6,"allowed":0.05,"detail":"amplitude 0.0291 against 0.0291"}
+{"command":"t4-metadmg","input":"motala12-1m","threads":1,"difference":0.0000105999999999995,"allowed":0.05,"detail":"amplitude 0.0117 against 0.0117"}
+{"command":"t4-ngsbriggs","input":"jorgen533","threads":1,"difference":0.0069327,"allowed":0.05,"detail":"delta_d 0.0069 against 0.0036, delta_s 0.0833 against 0.0903, lambda 0.3171 against 0.2910"}
+{"command":"t4-ngsbriggs","input":"motala12-1m","threads":1,"difference":0.002650600000000003,"allowed":0.05,"detail":"delta_d 0.0020 against 0.0003, delta_s 0.0501 against 0.0527, lambda 0.5384 against 0.5126"}
+{"command":"t4-pydamage","input":"jorgen533","threads":1,"difference":0.0007585899999999965,"allowed":0.05,"detail":"all 0.0380 against 0.0372"}
+{"command":"t4-pydamage","input":"motala12-1m","threads":1,"difference":0.0004537900000000008,"allowed":0.05,"detail":"all 0.0140 against 0.0135"}
+{"command":"t5-mapdamage","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 15438 reads are the same"}
+{"command":"t5-mapdamage","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 1000660 reads are the same"}
+{"command":"t5-mapdamage-rescale-only","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 15438 reads are the same"}
+{"command":"t5-mapdamage-rescale-only","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 1000660 reads are the same"}
+{"command":"t6-metadmg","input":"hg00096-chr20","threads":1,"difference":0.09535522140145504,"allowed":0.1,"detail":"correlation 0.905 over 2924253 reads"}
+{"command":"t6-metadmg","input":"jorgen533","threads":1,"difference":1.18274271487806e-8,"allowed":0.1,"detail":"correlation 1.000 over 15438 reads"}
+{"command":"t6-metadmg","input":"motala12-1m","threads":1,"difference":5.338258519671513e-7,"allowed":0.1,"detail":"correlation 1.000 over 1000660 reads"}
+{"command":"t6-pmdshodh","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.01,"detail":"all 8638 reads are the same"}
+{"command":"t6-pmdshodh","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.01,"detail":"all 1170 reads are the same"}
+{"command":"t6-pmdshodh","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.01,"detail":"all 12172 reads are the same"}
+{"command":"t6-pmdtools","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 8802 reads are the same"}
+{"command":"t6-pmdtools","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 1170 reads are the same"}
+{"command":"t6-pmdtools","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 12174 reads are the same"}
+{"command":"t6-pmdtools-eager","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 8802 reads are the same"}
+{"command":"t6-pmdtools-eager","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 1170 reads are the same"}
+{"command":"t6-pmdtools-eager","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 12174 reads are the same"}
+{"command":"t7-bamutil","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 2924253 reads are the same"}
+{"command":"t7-bamutil","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 15438 reads are the same"}
+{"command":"t7-bamutil","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"all 1000660 reads are the same"}
+{"command":"t7-pmd-mask","input":"hg00096-chr20","threads":1,"difference":0.0,"allowed":0.0,"detail":"of 2924253 reads 524159 differ, 0 are only in the original's output and 0 only in ours"}
+{"command":"t7-pmd-mask","input":"jorgen533","threads":1,"difference":0.0,"allowed":0.0,"detail":"of 15438 reads 10284 differ, 0 are only in the original's output and 0 only in ours"}
+{"command":"t7-pmd-mask","input":"motala12-1m","threads":1,"difference":0.0,"allowed":0.0,"detail":"of 1000660 reads 13990 differ, 0 are only in the original's output and 0 only in ours"}

@@ -32,6 +32,6 @@
 ## Left out
 
 - **Loschbour**, 870 million reads in 50.7 GB. Unpacking and timing it takes too long.
-- **Timing the whole of Motala12.** Some originals need hours for 94.8 million reads, so the timed file has 10 million of them. DamageProfiler 1.1 and `legacy` are compared on the whole.
+- **Timing the whole of Motala12.** Some originals need hours for 94.8 million reads, so the timed files have 1 million and, for the series on size and threads, 10 million of them. DamageProfiler 1.1 and `legacy` are compared on the whole.
 - **A file replicated beyond 2^31 reads:** `cargo xtask scale` covers more than 2^31 records with a stream.
 - **MALT, strobealign, mapAD and circularmapper.** The recipes cover the paper's four mappers.

@@ -1,0 +1,12 @@
+{
+  "model": "Mac15,9",
+  "processor": "Apple M3 Max",
+  "performance_cores": 12,
+  "efficiency_cores": 4,
+  "memory_bytes": 68719476736,
+  "storage": "APPLE SSD AP2048Z",
+  "system": "macOS 27.3",
+  "kernel": "Darwin 27.3.0",
+  "hyperfine": "hyperfine 2.0.0",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+}

@@ -481,9 +481,11 @@ Tools do different things, so they are compared per task, each against the tools
 
 As built with M7-01 ([decision record](docs/decisions/0039-benchmark-manifest.md)): `benchmarks/manifest.toml` names tools, inputs and commands, and `cargo xtask bench` checks it, installs the tools and tries every command. All originals run natively, so no container is timed. The JVM uses more than one core beside the one thread of DamageProfiler, so processor time is reported next to wall time.
 
-As built with M7-02 ([decision record](docs/decisions/0040-benchmark-harness.md)): `cargo xtask bench run` times the commands. A first run warms the cache and decides the repeats: five under 10 minutes, three up to 30, none beyond, and a run is stopped after 90.
+As built with M7-02 ([decision record](docs/decisions/0040-benchmark-harness.md)): `cargo xtask bench run` times the commands. A first run warms the cache and decides the repeats: five under 2 minutes, three up to 5, none beyond, and a run is stopped after 30.
 
-As built with M7-03 ([decision record](docs/decisions/0041-benchmark-inputs.md)): `cargo xtask bench prepare` makes 21 inputs from public data with pinned tools; [benchmarks/inputs.md](benchmarks/inputs.md) lists them with their checksums. `--verify` compares DamageProfiler 1.1 with `legacy` on each. Loschbour, the largest file of the paper, is left out as too large (50.7 GB), and so is a replicated file: the stream of `cargo xtask scale` covers more than 2^31 records. Timed inputs have up to 10 million reads. MALT, strobealign, mapAD and circularmapper have no input.
+As built with M7-03 ([decision record](docs/decisions/0041-benchmark-inputs.md)): `cargo xtask bench prepare` makes 21 inputs from public data with pinned tools; [benchmarks/inputs.md](benchmarks/inputs.md) lists them with their checksums. `--verify` compares DamageProfiler 1.1 with `legacy` on each. Loschbour, the largest file of the paper, is left out as too large (50.7 GB), and so is a replicated file: the stream of `cargo xtask scale` covers more than 2^31 records. MALT, strobealign, mapAD and circularmapper have no input.
+
+As built with M7-04 ([decision record](docs/decisions/0042-benchmark-comparison.md)): every original is compared with its counterpart after it was timed, and the report shows no time for one that differs by more than the manifest allows. The tasks are timed on files of 15,000 to 3 million reads, because the slowest originals need 20 minutes and more for 10 million.
 
 ### Reporting
 
@@ -598,7 +600,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M7-01 Benchmark manifest: datasets, tool versions, locked native environments for the original tools, commands per task
 - [x] M7-02 Harness: hyperfine, hardware capture, machine-readable results
 - [x] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset; a differential run against DamageProfiler 1.1 for each prepared file (the rows of the matrix that M1-11 could not cover)
-- [ ] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
+- [x] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
 - [ ] M7-05 Thread and size scaling
 - [ ] M7-06 Report with charts and raw data in `docs/benchmarks.md`
 - [ ] M7-07 Benchmark regression job in CI

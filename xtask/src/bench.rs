@@ -20,9 +20,11 @@ use crate::{data, differential, golden};
 mod compare;
 mod inputs;
 mod measure;
+mod report;
 
 pub use inputs::prepare;
 pub use measure::{Options, run};
+pub use report::report;
 
 use inputs::make_input;
 
