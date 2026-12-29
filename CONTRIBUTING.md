@@ -35,6 +35,18 @@ cargo xtask golden --check         # compare against the stored output, fail on 
 
 The tools run from the containers pinned by digest in `reference-tools/manifest.toml`. The images are built for linux/amd64 and run under emulation on Apple silicon. Logs and plots are not stored, because they contain timestamps and are outside the equivalence rules.
 
+## Documentation
+
+The site is `docs/` as it is, built by MkDocs Material from `mkdocs.yml`. The pages also have to read well on GitHub, so links are relative; `website/hooks.py` turns those that leave `docs/` into links to GitHub. A broken link or anchor ends the build.
+
+```sh
+pip install -r website/requirements.txt    # in a virtual environment
+mkdocs serve                               # the site on http://127.0.0.1:8000
+mkdocs build --strict                      # what CI runs, into target/site
+cargo xtask tutorials                      # run every command of docs/tutorials and compare the output (needs samtools)
+cargo xtask tutorials --write              # put the new output into the pages; read the text around it again
+```
+
 ## Data
 
 Real data for tests and benchmarks is named in `data/datasets.toml` and downloaded, never committed. See [docs/datasets.md](docs/datasets.md).

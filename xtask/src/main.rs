@@ -12,6 +12,7 @@ mod differential;
 mod golden;
 mod regression;
 mod scale;
+mod tutorials;
 
 /// Developer tasks for damageprofiler-rs.
 #[derive(Parser)]
@@ -81,6 +82,14 @@ enum Task {
         /// The program with it; without it, the release build of this repository
         #[arg(long)]
         head: Option<PathBuf>,
+    },
+    /// Run the commands of the pages in `docs/tutorials` and compare what they print with the pages
+    Tutorials {
+        /// Put what they print into the pages
+        #[arg(long)]
+        write: bool,
+        /// Only pages whose name contains this text
+        filter: Option<String>,
     },
     /// Generate the command reference from the `--help` text
     Docs,
@@ -225,6 +234,7 @@ fn main() -> ExitCode {
                 filter,
             }),
         }),
+        Task::Tutorials { write, filter } => report(tutorials::run(filter.as_deref(), write)),
         Task::Docs => unimplemented("docs", "M8-02"),
     }
 }

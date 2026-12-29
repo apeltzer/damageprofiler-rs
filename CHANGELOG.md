@@ -69,6 +69,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Benchmark comparisons: after every timing, the output of an original tool is compared with that of its counterpart, and `cargo xtask bench report` shows no time for a command whose output differs by more than the manifest allows. The timings of all seven tasks are in `benchmarks/results`.
 - `docs/benchmarks.md`: speed and memory next to ten other tools on seven tasks, with charts, series on threads and reads, and the commands.
 - A CI job for every pull request, `cargo xtask regression`: processor time and peak memory of eight commands before and after the change, on the same machine. It fails if one takes over 10% more.
+- A documentation site from `docs/`, with a start page, how to install, and five tutorials on public data: a single genome, many references, UDG and single-stranded libraries, rescaling, and finding ancient reads by their PMD score. `cargo xtask tutorials` runs their commands and compares the output with the pages, also in CI.
 
 ### Fixed
 

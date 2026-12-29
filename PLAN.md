@@ -613,7 +613,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 
 ### M8: documentation, packaging, release
 
-- [ ] M8-01 Documentation site with tutorials
+- [x] M8-01 Documentation site with tutorials
 - [ ] M8-02 Generated command reference and help screenshots
 - [ ] M8-03 Output and JSON reference
 - [ ] M8-04 Migration guides for DamageProfiler, mapDamage2, PMDtools

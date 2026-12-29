@@ -130,6 +130,31 @@ jobs:
           (cd ../base && cargo build --release -p damageprofiler-rs --target-dir "$GITHUB_WORKSPACE/target/base")
           cargo xtask regression --base target/base/release/damageprofiler-rs | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The site builds without a broken link, and the commands of the tutorials
+  # print what the pages say (docs/decisions/0045-documentation-site.md).
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r website/requirements.txt
+      - run: mkdocs build --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: target/site/
+          retention-days: 7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y samtools
+      - run: >
+          cargo xtask data fetch jk2782-mammoth-mt mammoth-mt-reference
+          modern-bwa-mem chr22-40kb-reference sarscov2-minimap2 sarscov2-reference
+      - run: cargo xtask tutorials
+
   msrv:
     name: Minimum supported Rust version
     runs-on: ubuntu-latest
