@@ -305,7 +305,7 @@ Both print `v0.50` for `--version`. Header whitespace of the `--deamination` tab
 - Reference G, double-stranded only: read A contributes P_mismatch at the distance from the 3' end, read G contributes P_match.
 - Score = ln(L_ancient / L_modern), as a product of probabilities followed by one logarithm.
 - `--ss`: reference G is ignored and reference C gets an additional term using both distances.
-- `--CpG`: only C followed by G and G preceded by C. `--UDGhalf`: as CpG plus the first and last base. `--noCpG` does not work for C.
+- `--CpG`: only C followed by G and G preceded by C. `--UDGhalf`: as CpG plus the first and last base. `--noCpG` does not work for C in the score.
 - Written as `DS:Z:` rounded to three decimals; the threshold test uses the unrounded value.
 
 ### Outputs
@@ -320,7 +320,7 @@ Both print `v0.50` for `--version`. Header whitespace of the `--deamination` tab
 
 ### Options that do not work as intended upstream
 
-`--adjustbaseq`, `--adjustbaseq_all`, `--maskterminaldeaminations`, `--basecomposition`, `--noCpG` (for C), `--first` (tagged release). These are implemented by intent, not bug for bug.
+`--adjustbaseq`, `--adjustbaseq_all`, `--maskterminaldeaminations`, `--basecomposition`, `--noCpG` (for C in the score), `--first` (tagged release). Section 8 says what each does.
 
 ### Open issues
 
@@ -425,7 +425,6 @@ No Rust reimplementation of DamageProfiler or mapDamage was found on GitHub or c
 
 - What section 8 does not list of mapDamage and PMDtools is inferred from code, not from running them.
 - The full texts of Skoglund 2014 and Briggs 2007 were not retrieved; the model formulas are from code. The DamageProfiler paper supplement was supplied on 2026-12-18 and is summarised in section 9.
-- Whether lowercase MD bases drop mismatches in DamageProfiler (inferred from htsjdk source).
 - The smoother behind mapDamage's GAM for ν.
 - mapDamage with CRAM input.
 - PMDtools' licence; the licences of metaDMG-cpp, ngsBriggs, schmutzi and bamUtil (the GitHub API reports none).
@@ -560,7 +559,7 @@ Run with `--no-stats`; the Bayesian step was run for M5 and rescaling for M6-03.
 | A read past the end of its reference sequence | **New.** The run stops with `ValueError: invalid coordinates` from pysam in `get_around`, exit 1, and no table is written | `mapdamage/past-the-end` |
 | How R writes the fractions of the freq files | **New.** `write.table` writes up to 15 significant digits, as few as give the number back, and decides how many in 80-bit arithmetic on x86-64; 16,888 fractions recorded with R 4.4.2, see [decision 0017](../decisions/0017-mapdamage-tables.md) | `r/number-formatting` |
 | The steps of the damage model's likelihood | Confirmed for the counts, overhangs, nick frequencies and likelihood. **New:** the HKY85 matrix is transposed, and gam's smoother has a trace of 4.99974 instead of 5, see [decision 0026](../decisions/0026-briggs-likelihood.md) | `r/briggs-library`, `r/briggs-qualities-q20`, `r/briggs-simulated`, `r/briggs-two-refs` |
-| `-n`, `--downsample` | Read in `mapdamage/main.py` of the container and in the help text, not run. A value below 1 keeps a read if the next number of Python's `random.Random(seed)` is below it, in the order of the file. A value of 1 or more is made a whole number, and that many reads are chosen by reservoir sampling: they are held in a list until the file has been read to its end. Without `--downsample-seed` the choice differs from run to run. Which reads are filtered before the choice has not been checked | none |
+| `-n`, `--downsample` | Confirmed as read in `mapdamage/main.py`. A value below 1 keeps a read if the next number of Python's `random.Random(seed)` is below it, in the order of the file: 227 of 1,000 reads of `library.sam` for 0.25 and seed 1, as Python's generator gives. A value of 1 or more keeps that many reads, by reservoir sampling over the whole file, or all if there are fewer. Without `--downsample-seed` two runs chose different reads. The choice is made after secondary, supplementary, QC-fail, duplicate and unmapped reads are left out: `-n 3` on `flags.sam` gives the tables of all its three usable reads | none; run on 2026-12-29 from the locked environment of the benchmarks |
 
 ### PMDtools 0.60
 
@@ -588,12 +587,17 @@ Run with `--no-stats`; the Bayesian step was run for M5 and rescaling for M6-03.
 | The score with `--ss`, `--CpG` and `--UDGhalf` | Confirmed as read from the source: `--ss` adds two terms for each reference `C`; with `--UDGhalf` it takes the first base in any context, not the last | `pmdtools/scores-ds-*`, `pmdtools/scores-ss-*` |
 | `UDG` in the line | **New** (D-46). Without a treatment option, a read whose line has the text `UDG`, and not `noUDG`, is scored by the rules of `--EcoliCpG` for reference `C`, a read group `sample_UDG` included | `pmdtools/scores-ds-none` |
 | `MD` tags without `0` separators | Confirmed: after a deletion the letters that follow are taken for deleted bases (D-48); two letters in a row are read as two substitutions | `pmdtools/scores-ds-none` |
+| `--noCpG` | **Corrected.** `--deamination` leaves out `C` and `G` in CpG context as it should: on `library.sam` the first four rows are those of an independent count. The score leaves out only the `G`: a second test of `options.cpg` stands where `options.nocpg` was meant, and a `C` in CpG context gets the same score with and without the option | none; see below |
+| `--adjustbaseq` | **Refined.** It changes only part of the bases: 432 of 1,079 `C>T` and `G>A` in `library.sam`. Of several `G>A` in a read only the last is adjusted, and a `C>T` only if a `G>A` follows it | none; see below |
+| `--adjustbaseq_all`, `--maskterminalbases` | Confirmed to do nothing: no quality and no base of `library.sam` changes | none; see below |
+| `--maskterminaldeaminations` | Confirmed that it masks at most one base of a read, see [decision 0048](../decisions/0048-migration-guides.md) | none; see below |
+| `--basecomposition` | Confirmed: ends with a `TypeError` under Python 3, with and without `--refseq` | none; see below |
 
-### Still to verify
+The cases without a recorded run were run on 2026-12-29 with PMDtools 0.60 from the locked environment of the benchmarks.
 
-- **DamageProfiler**: lowercase MD bases, CRAM input, key order of `editDistance.txt` with many distinct values, number formatting on values where the Java 11 `Double.toString` is not the shortest form. None of these blocks the start of M1; the last one is covered by the differential tests of M1-04.
-- **mapDamage 2.2.3**: downsampling.
-- **PMDtools 0.60**: the options that are broken upstream other than `--first`.
+### Settled later
+
+The points about DamageProfiler that were open here when M1 began are covered by recorded runs: lowercase `MD` bases above, CRAM input by `cargo xtask differential`, the order of the rows of `editDistance.txt` by D-19 in [deviations.md](../deviations.md), and the numbers of Java 11 by `java11/`.
 
 ## 9. The DamageProfiler paper's supplement
 
