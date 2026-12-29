@@ -7,13 +7,13 @@
   "required": ["tool_name", "tool_version", "format_version", "input", "reference", "settings", "reads", "reference_composition", "strata_counted", "strata"],
   "additionalProperties": false,
   "properties": {
-    "tool_name": { "const": "damageprofiler-rs" },
+    "tool_name": { "const": "damageprofiler-rs", "description": "Always the same, to recognise the file." },
     "tool_version": { "type": "string", "description": "The version of the program that wrote the file." },
-    "format_version": { "const": "1.8" },
+    "format_version": { "const": "1.8", "description": "The version of this layout." },
     "input": { "type": "string", "description": "The input as it was named on the command line; `-` for standard input." },
     "reference": { "type": ["string", "null"], "description": "The FASTA file as it was named with -r; null without one." },
-    "settings": { "$ref": "#/$defs/settings" },
-    "reads": { "$ref": "#/$defs/reads" },
+    "settings": { "$ref": "#/$defs/settings", "description": "How the run was set: the options, with their defaults where they were not given." },
+    "reads": { "$ref": "#/$defs/reads", "description": "What happened to the records of the input." },
     "reference_composition": {
       "description": "The bases of the reference sequences that counted reads lie on, each sequence once, whatever their case; N is every other letter. Null unless reference bases next to the reads were counted (settings.around above 0).",
       "oneOf": [
@@ -23,11 +23,11 @@
           "additionalProperties": false,
           "properties": {
             "sequences": { "$ref": "#/$defs/count", "description": "Number of reference sequences." },
-            "A": { "$ref": "#/$defs/count" },
-            "C": { "$ref": "#/$defs/count" },
-            "G": { "$ref": "#/$defs/count" },
-            "T": { "$ref": "#/$defs/count" },
-            "N": { "$ref": "#/$defs/count" }
+            "A": { "$ref": "#/$defs/count", "description": "How many of their bases are this one." },
+            "C": { "$ref": "#/$defs/count", "description": "How many of their bases are this one." },
+            "G": { "$ref": "#/$defs/count", "description": "How many of their bases are this one." },
+            "T": { "$ref": "#/$defs/count", "description": "How many of their bases are this one." },
+            "N": { "$ref": "#/$defs/count", "description": "How many of their bases are this one." }
           }
         },
         { "type": "null" }
@@ -65,7 +65,7 @@
       "additionalProperties": false,
       "properties": {
         "substitution": { "enum": ["C>T", "G>A"], "description": "Reference base and read base on the strand of the molecule." },
-        "frequencies": { "$ref": "#/$defs/curve" }
+        "frequencies": { "$ref": "#/$defs/curve", "description": "How often the substitution was seen at each position; null where no reference base of it was counted." }
       }
     },
     "pattern_sites": {
@@ -118,8 +118,8 @@
       "required": ["command", "positions", "window", "around", "library", "treatment", "pairs", "excluded_flags", "required_flags", "min_mapping_quality", "only_merged", "min_length", "max_length", "min_base_quality", "by", "min_reads_per_stratum", "subsample", "seed", "max_reads", "references", "regions", "mask"],
       "additionalProperties": false,
       "properties": {
-        "command": { "const": "profile" },
-        "positions": { "const": "native" },
+        "command": { "const": "profile", "description": "The command that wrote the file." },
+        "positions": { "const": "native", "description": "The positions are those of this tool: counted from both ends of the molecule, clipped bases included." },
         "window": { "type": "integer", "minimum": 1, "description": "Positions from each end." },
         "around": { "type": "integer", "minimum": 0, "description": "Reference bases counted next to each end of a molecule; 0 without a reference." },
         "library": { "enum": ["ds", "ss"], "description": "The kind of library of --library: double-stranded, whose damage shows as G>A at the 3' end, or single-stranded, whose damage shows as C>T there. ds unless given." },
@@ -160,8 +160,8 @@
           "minimum": 0,
           "maximum": 93
         },
-        "by": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/key" } },
-        "min_reads_per_stratum": { "$ref": "#/$defs/count" },
+        "by": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/key" }, "description": "The keys of --by; empty without it." },
+        "min_reads_per_stratum": { "$ref": "#/$defs/count", "description": "A smaller group is counted but is in no table but strata.tsv, and not in this file." },
         "subsample": {
           "description": "The fraction of --subsample; null without it.",
           "oneOf": [{ "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, { "type": "null" }]
@@ -170,7 +170,7 @@
           "description": "The seed of --subsample; null without --subsample.",
           "oneOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }]
         },
-        "max_reads": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "max_reads": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "The number of --max-reads; null without it." },
         "references": {
           "description": "The names given with --references or --references-file that the input has, in the order of its header; null without them.",
           "oneOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "null" }]
@@ -183,9 +183,9 @@
               "required": ["file", "regions", "positions"],
               "additionalProperties": false,
               "properties": {
-                "file": { "type": "string" },
-                "regions": { "$ref": "#/$defs/count" },
-                "positions": { "$ref": "#/$defs/count" }
+                "file": { "type": "string", "description": "The file as it was named on the command line." },
+                "regions": { "$ref": "#/$defs/count", "description": "Regions, after those that overlap or touch were joined." },
+                "positions": { "$ref": "#/$defs/count", "description": "Positions in them." }
               }
             },
             { "type": "null" }
@@ -199,9 +199,9 @@
               "required": ["file", "regions", "positions"],
               "additionalProperties": false,
               "properties": {
-                "file": { "type": "string" },
-                "regions": { "$ref": "#/$defs/count" },
-                "positions": { "$ref": "#/$defs/count" }
+                "file": { "type": "string", "description": "The file as it was named on the command line." },
+                "regions": { "$ref": "#/$defs/count", "description": "Regions, after those that overlap or touch were joined." },
+                "positions": { "$ref": "#/$defs/count", "description": "Positions in them." }
               }
             },
             { "type": "null" }
@@ -214,46 +214,47 @@
       "required": ["records", "stopped_at_max_reads", "not_sampled", "used", "filtered", "skipped", "md_replaced_by_reference", "md_differs_from_reference", "first_mates", "last_mates", "masked"],
       "additionalProperties": false,
       "properties": {
-        "records": { "$ref": "#/$defs/count" },
-        "stopped_at_max_reads": { "type": "boolean" },
-        "not_sampled": { "$ref": "#/$defs/count" },
-        "used": { "$ref": "#/$defs/count" },
+        "records": { "$ref": "#/$defs/count", "description": "Records that were read: all of the input unless the run stopped at --max-reads, or those at the places of --references and --regions." },
+        "stopped_at_max_reads": { "type": "boolean", "description": "Whether the run stopped because --max-reads reads were counted." },
+        "not_sampled": { "$ref": "#/$defs/count", "description": "Records outside the share of --subsample; 0 without it." },
+        "used": { "$ref": "#/$defs/count", "description": "Reads that were counted." },
         "filtered": {
           "description": "Reads left out, each under the first reason that applies, in this order.",
           "type": "object",
           "required": ["unmapped", "secondary", "supplementary", "qc_fail", "duplicate", "paired", "proper_pair", "mate_unmapped", "reverse", "mate_reverse", "first", "last", "without_required_flags", "mapping_quality", "not_merged", "length", "no_base_qualities"],
           "additionalProperties": false,
           "properties": {
-            "unmapped": { "$ref": "#/$defs/count" },
-            "secondary": { "$ref": "#/$defs/count" },
-            "supplementary": { "$ref": "#/$defs/count" },
-            "qc_fail": { "$ref": "#/$defs/count" },
-            "duplicate": { "$ref": "#/$defs/count" },
-            "paired": { "$ref": "#/$defs/count" },
-            "proper_pair": { "$ref": "#/$defs/count" },
-            "mate_unmapped": { "$ref": "#/$defs/count" },
-            "reverse": { "$ref": "#/$defs/count" },
-            "mate_reverse": { "$ref": "#/$defs/count" },
-            "first": { "$ref": "#/$defs/count" },
-            "last": { "$ref": "#/$defs/count" },
-            "without_required_flags": { "$ref": "#/$defs/count" },
-            "mapping_quality": { "$ref": "#/$defs/count" },
-            "not_merged": { "$ref": "#/$defs/count" },
-            "length": { "$ref": "#/$defs/count" },
-            "no_base_qualities": { "$ref": "#/$defs/count" }
+            "unmapped": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x4." },
+            "secondary": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x100." },
+            "supplementary": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x800." },
+            "qc_fail": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x200." },
+            "duplicate": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x400." },
+            "paired": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x1." },
+            "proper_pair": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x2." },
+            "mate_unmapped": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x8." },
+            "reverse": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x10." },
+            "mate_reverse": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x20." },
+            "first": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x40." },
+            "last": { "$ref": "#/$defs/count", "description": "Left out for the flag 0x80." },
+            "without_required_flags": { "$ref": "#/$defs/count", "description": "Left out for lacking a flag of --require-flags." },
+            "mapping_quality": { "$ref": "#/$defs/count", "description": "Left out for a mapping quality below --min-mapq." },
+            "not_merged": { "$ref": "#/$defs/count", "description": "Left out by --only-merged." },
+            "length": { "$ref": "#/$defs/count", "description": "Left out by --min-length or --max-length." },
+            "no_base_qualities": { "$ref": "#/$defs/count", "description": "Left out for having no base qualities, with --min-baseq." }
           }
         },
         "skipped": {
+          "description": "Reads that passed the filters but could not be counted.",
           "type": "object",
           "required": ["md_unusable", "past_reference_end", "unplaced"],
           "additionalProperties": false,
           "properties": {
-            "md_unusable": { "$ref": "#/$defs/count" },
-            "past_reference_end": { "$ref": "#/$defs/count" },
-            "unplaced": { "$ref": "#/$defs/count" }
+            "md_unusable": { "$ref": "#/$defs/count", "description": "The MD tag does not fit the CIGAR or the sequence, and there was no reference." },
+            "past_reference_end": { "$ref": "#/$defs/count", "description": "The read has no usable MD tag and runs past the end of its reference sequence." },
+            "unplaced": { "$ref": "#/$defs/count", "description": "The read is not placed on a reference sequence and has no usable MD tag." }
           }
         },
-        "md_replaced_by_reference": { "$ref": "#/$defs/count" },
+        "md_replaced_by_reference": { "$ref": "#/$defs/count", "description": "Reads with an unusable MD tag whose reference bases came from the FASTA." },
         "md_differs_from_reference": { "$ref": "#/$defs/count", "description": "Reads with a usable MD tag that gives other bases than the reference given with -r; the bases of the reference were counted" },
         "first_mates": { "$ref": "#/$defs/count", "description": "Reads used that were the first read of a pair and were counted as the 5' end of their fragment; 0 with --pairs reads" },
         "last_mates": { "$ref": "#/$defs/count", "description": "Reads used that were the last read of a pair and were counted as the 3' end of their fragment; 0 with --pairs reads" },
@@ -264,10 +265,10 @@
       "type": "object",
       "required": ["name", "reads", "reads_forward", "reads_reverse", "length", "damage", "deamination", "pattern", "lengths", "edit_distance", "edit_distance_stats", "identity", "identity_stats", "counts", "composition", "flanks"],
       "properties": {
-        "name": { "type": "string" },
-        "reads": { "$ref": "#/$defs/count" },
+        "name": { "type": "string", "description": "all, or the values of the group joined with ;." },
+        "reads": { "$ref": "#/$defs/count", "description": "Reads that were counted." },
         "reads_forward": { "$ref": "#/$defs/count", "description": "Reads counted on the forward strand; a read of a pair counted as one end of its fragment is on the strand of the fragment." },
-        "reads_reverse": { "$ref": "#/$defs/count" },
+        "reads_reverse": { "$ref": "#/$defs/count", "description": "The same on the reverse strand." },
         "length": {
           "description": "Of the molecule lengths, clipped bases included; null without reads.",
           "oneOf": [
@@ -276,11 +277,11 @@
               "required": ["mean", "median", "std_dev", "min", "max"],
               "additionalProperties": false,
               "properties": {
-                "mean": { "type": "number", "minimum": 0 },
-                "median": { "type": "number", "minimum": 0 },
+                "mean": { "type": "number", "minimum": 0, "description": "The mean." },
+                "median": { "type": "number", "minimum": 0, "description": "The median." },
                 "std_dev": { "type": "number", "minimum": 0, "description": "With n - 1 in the denominator; 0 for one read." },
-                "min": { "$ref": "#/$defs/count" },
-                "max": { "$ref": "#/$defs/count" }
+                "min": { "$ref": "#/$defs/count", "description": "The smallest." },
+                "max": { "$ref": "#/$defs/count", "description": "The largest." }
               }
             },
             { "type": "null" }
@@ -313,6 +314,7 @@
           "additionalProperties": false,
           "properties": {
             "library": {
+              "description": "Whether the reads look double-stranded or single-stranded.",
               "type": "object",
               "required": ["seen", "agrees", "by_cpg"],
               "additionalProperties": false,
@@ -323,6 +325,7 @@
               }
             },
             "treatment": {
+              "description": "Which treatment with UDG the reads look like.",
               "type": "object",
               "required": ["seen", "agrees"],
               "additionalProperties": false,
@@ -332,6 +335,7 @@
               }
             },
             "sites": {
+              "description": "The numbers behind the calls.",
               "type": "object",
               "required": ["5p_first_c_to_t", "5p_second_c_to_t", "5p_background_c_to_t", "5p_first_cpg_c_to_t", "3p_last_c_to_t", "3p_last_g_to_a", "3p_cpg_c_to_t", "3p_cpg_g_to_a"],
               "additionalProperties": false,
@@ -370,11 +374,11 @@
               "required": ["mean", "median", "std_dev", "min", "max"],
               "additionalProperties": false,
               "properties": {
-                "mean": { "type": "number", "minimum": 0 },
-                "median": { "type": "number", "minimum": 0 },
+                "mean": { "type": "number", "minimum": 0, "description": "The mean." },
+                "median": { "type": "number", "minimum": 0, "description": "The median." },
                 "std_dev": { "type": "number", "minimum": 0, "description": "With n - 1 in the denominator; 0 for one read." },
-                "min": { "$ref": "#/$defs/count" },
-                "max": { "$ref": "#/$defs/count" }
+                "min": { "$ref": "#/$defs/count", "description": "The smallest." },
+                "max": { "$ref": "#/$defs/count", "description": "The largest." }
               }
             },
             { "type": "null" }
@@ -392,11 +396,11 @@
               "required": ["mean", "median", "std_dev", "min", "max"],
               "additionalProperties": false,
               "properties": {
-                "mean": { "$ref": "#/$defs/percent" },
-                "median": { "$ref": "#/$defs/percent" },
+                "mean": { "$ref": "#/$defs/percent", "description": "The mean." },
+                "median": { "$ref": "#/$defs/percent", "description": "The median." },
                 "std_dev": { "type": "number", "minimum": 0, "description": "With n - 1 in the denominator; 0 for one read." },
-                "min": { "$ref": "#/$defs/percent" },
-                "max": { "$ref": "#/$defs/percent" }
+                "min": { "$ref": "#/$defs/percent", "description": "The smallest." },
+                "max": { "$ref": "#/$defs/percent", "description": "The largest." }
               }
             },
             { "type": "null" }
@@ -464,10 +468,10 @@
       "required": ["end", "strand", "reference", "read", "context", "counts"],
       "additionalProperties": false,
       "properties": {
-        "end": { "$ref": "#/$defs/end" },
-        "strand": { "$ref": "#/$defs/strand" },
-        "reference": { "$ref": "#/$defs/symbol" },
-        "read": { "$ref": "#/$defs/symbol" },
+        "end": { "$ref": "#/$defs/end", "description": "The end the positions are counted from." },
+        "strand": { "$ref": "#/$defs/strand", "description": "The strand of the read." },
+        "reference": { "$ref": "#/$defs/symbol", "description": "The reference symbol: a base; N for anything else; - under an inserted base." },
+        "read": { "$ref": "#/$defs/symbol", "description": "The read symbol: a base; N for anything else; - over a deleted base." },
         "context": {
           "enum": ["CpG", "nonCpG", "unknown", "."],
           "description": "For a reference C or G, whether it is in CpG context on the forward strand of the reference, or unknown; . for every other reference symbol."

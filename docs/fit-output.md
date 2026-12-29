@@ -57,8 +57,8 @@ One line per set of reads, with a simpler curve that needs fewer reads: the freq
 | `stratum`, `reads` | As in `fit.tsv` |
 | `covered`, `damaged` | The reference bases that can show the damage of the library, `C` at the 5' end and `G` at the 3' end for a double-stranded one, and how many do |
 | `amplitude`, `amplitude_lower`, `amplitude_upper` | How much more frequent damage is at the first base than far from the end, with its 95% confidence interval |
-| `decay`, … | The share of that which is lost from one position to the next; `NA` if its interval is 0 to 1, as where the amplitude is 0 |
-| `background`, … | The frequency far from the ends |
+| `decay`, `decay_lower`, `decay_upper` | The share of that which is lost from one position to the next; `NA` if its interval is 0 to 1, as where the amplitude is 0 |
+| `background`, `background_lower`, `background_upper` | The frequency far from the ends |
 | `constant` | The frequency if it is the same at every position |
 | `statistic` | Twice the difference of the log-likelihoods of the curve and the constant |
 | `p_value` | How likely such a statistic is without decay (chi-squared, two degrees of freedom; on the safe side) |
@@ -87,7 +87,9 @@ See [decision 0032](decisions/0032-too-little-data.md).
 
 With `--mcmc`, `fit` also draws from the posterior distribution of the parameters, with the Markov chain and the priors of mapDamage. It takes about a second for a set of reads. The same `--seed` gives the same draws on every platform, for each group whichever other groups there are. The options are mapDamage's: `--iter` draws are kept, after `--adjust` rounds of `--burn` iterations each, in which the sizes of the steps are adjusted. mapDamage's `--rand` is not needed, since the chain begins at the maximum of the likelihood.
 
-`posterior.tsv` has one line per set of reads and parameter:
+### `posterior.tsv`
+
+One line per set of reads and parameter:
 
 | Column | What it holds |
 | --- | --- |
@@ -99,7 +101,9 @@ With `--mcmc`, `fit` also draws from the posterior distribution of the parameter
 
 `fit.json` has the same under `posterior`, and the settings under `settings.mcmc`.
 
-`correction.tsv` says how likely a substitution is damage and not a difference between the sample and the reference, averaged over the draws:
+### `correction.tsv`
+
+How likely a substitution is damage and not a difference between the sample and the reference, averaged over the draws:
 
 | Column | What it holds |
 | --- | --- |
@@ -109,6 +113,8 @@ With `--mcmc`, `fit` also draws from the posterior distribution of the parameter
 | `G>A` | The probability for an `A` where the reference has a `G` |
 
 `fit.json` has it under `correction`, by end and substitution, as lists that begin at the end of the molecule. The probabilities come from the model and the position alone, not from the read or its qualities. They differ from mapDamage's, which takes each parameter from another draw (D-43) and, with HKY85, a transposed matrix (D-38); see [decision 0029](decisions/0029-correction-probabilities.md).
+
+### The files of mapDamage
 
 `--emit mapdamage-2.2.3` also writes six files of mapDamage, of all reads, into `compat/mapdamage/results_<input>/`, where `profile` puts its tables in mapDamage's layout if it is given the same `-o`:
 
@@ -122,7 +128,7 @@ With `--mcmc`, `fit` also draws from the posterior distribution of the parameter
 
 ## `fit.json`
 
-The same numbers, with `null` for `NA` and `inf` (an estimate of `null` is `inf` if its lower end is above 0, and otherwise `NA`), the settings, and for each set of reads the log-likelihood and the nick frequencies that were used. The layout has `format_version` 0.1: it can still change before the first release.
+The same numbers, with `null` for `NA` and `inf` (an estimate of `null` is `inf` if its lower end is above 0, and otherwise `NA`), the settings, and for each set of reads the log-likelihood and the nick frequencies that were used. The layout has `format_version` 1.0. [Every key](json/fit.md) is described in the JSON Schema [`schema/fit-1.0.schema.json`](../schema/fit-1.0.schema.json), and a change is numbered as in [the summary file](profile-output.md#damageprofiler-rsjson).
 
 ## Reading the numbers
 

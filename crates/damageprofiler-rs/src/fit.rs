@@ -34,6 +34,10 @@ use crate::report::{summary, text_of};
 /// mapDamage.
 const POSITIONS: u32 = 12;
 
+/// Version of the layout of `fit.json`, described by the schema
+/// `schema/fit-<version>.schema.json`.
+const FORMAT_VERSION: &str = "1.0";
+
 /// Where the share of the damage that shows as C>T comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Nicks {
@@ -727,7 +731,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     let mut document = json!({
         "tool_name": "damageprofiler-rs",
         "tool_version": damageprofiler_core::VERSION,
-        "format_version": "0.1",
+        "format_version": FORMAT_VERSION,
         "input": options.input.to_string_lossy(),
         "settings": {
             "command": "fit",

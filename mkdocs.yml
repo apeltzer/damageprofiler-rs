@@ -82,11 +82,14 @@ nav:
       - rescale: commands/rescale.md
       - trim: commands/trim.md
   - Output:
+      - All files: files.md
       - profile: profile-output.md
       - fit: fit-output.md
       - score: score-output.md
       - rescale: rescale-output.md
       - trim: trim-output.md
+      - damageprofiler-rs.json: json/summary.md
+      - fit.json: json/fit.md
   - Reliability:
       - Deviations: deviations.md
       - Upstream versions: upstream-versions.md

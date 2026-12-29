@@ -72,6 +72,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A documentation site from `docs/`, with a start page, how to install, and five tutorials on public data: a single genome, many references, UDG and single-stranded libraries, rescaling, and finding ancient reads by their PMD score. `cargo xtask tutorials` runs their commands and compares the output with the pages, also in CI.
 - A command reference, `docs/commands`, with every option and pictures of the help, which `cargo xtask docs` writes from what the program prints. CI fails if it is out of date.
 - `--help` and `-h` break their lines at the width of the terminal, or at 100 columns if there is none.
+- A reference of the output: `docs/files.md` lists every file, and `docs/json` every key of `damageprofiler-rs.json` and `fit.json`, made from their schemas. Tests fail if a file, column or key is not described.
+- `fit.json` has format version 1.0 and a JSON Schema, `schema/fit-1.0.schema.json`. Its content is that of version 0.1.
 
 ### Fixed
 

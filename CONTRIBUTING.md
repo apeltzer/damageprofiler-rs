@@ -43,7 +43,7 @@ The site is `docs/` as it is, built by MkDocs Material from `mkdocs.yml`. The pa
 pip install -r website/requirements.txt    # in a virtual environment
 mkdocs serve                               # the site on http://127.0.0.1:8000
 mkdocs build --strict                      # what CI runs, into target/site
-cargo xtask docs                           # write docs/commands and its pictures from the program's help
+cargo xtask docs                           # write docs/commands from the program's help and docs/json from the schemas
 cargo xtask tutorials                      # run every command of docs/tutorials and compare the output (needs samtools)
 cargo xtask tutorials --write              # put the new output into the pages; read the text around it again
 ```

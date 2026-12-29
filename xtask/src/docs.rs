@@ -4,6 +4,9 @@
 //! and a picture of what `-h` shows in a terminal of 100 columns, in the
 //! program's own colours. A word of the help that is on no table is an error, so
 //! a form that the reader here does not know cannot get lost unseen.
+//!
+//! The pages of the JSON files, `docs/json`, are made from their schemas. A key
+//! without a description is an error.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,6 +15,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Map, Value};
 
 use crate::golden;
 
@@ -51,6 +55,23 @@ const COMMANDS: [(&str, &str); 7] = [
     (
         "trim",
         "[What it writes](../trim-output.md) · Tutorial: [UDG and single-stranded libraries](../tutorials/library-types.md)",
+    ),
+];
+
+/// The JSON files: the page, the file, the beginning of the names of its schemas, and
+/// what comes before the tables.
+const JSON: [(&str, &str, &str, &str); 2] = [
+    (
+        "summary",
+        "damageprofiler-rs.json",
+        "damageprofiler-rs-",
+        "The summary file that [`profile`](../commands/profile.md) writes and that `report`, `fit` and `trim --profile` read. A program that reads it needs no other file. [Output of profile](../profile-output.md#damageprofiler-rsjson) explains the terms and lists the changes from version to version.",
+    ),
+    (
+        "fit",
+        "fit.json",
+        "fit-",
+        "What [`fit`](../commands/fit.md) writes, with the numbers of all its tables. [Output of fit](../fit-output.md) explains the terms.",
     ),
 ];
 
@@ -372,6 +393,219 @@ fn printed(root: &Path, arguments: &[&str], columns: usize, styled: bool) -> Res
     Ok(String::from_utf8(output.stdout)?)
 }
 
+/// A node of a schema with what it refers to put in; its own keys win, and
+/// the properties of both are kept.
+fn resolved(schema: &Value, node: &Value) -> Result<Map<String, Value>> {
+    let mut own = node.as_object().context("not an object")?.clone();
+    let Some(Value::String(address)) = own.remove("$ref") else {
+        return Ok(own);
+    };
+    let pointer = address.strip_prefix('#').context("a reference elsewhere")?;
+    let target = schema.pointer(pointer).context("a reference to nothing")?;
+    let mut all = resolved(schema, target)?;
+    for (key, value) in own {
+        match (all.get_mut(&key), value) {
+            (Some(Value::Object(old)), Value::Object(new)) if key == "properties" => {
+                old.extend(new);
+            }
+            (_, value) => {
+                all.insert(key, value);
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The node without the `null` that it may be as well, and whether it may.
+fn without_null(schema: &Value, node: Map<String, Value>) -> Result<(Map<String, Value>, bool)> {
+    let Some(choices) = node.get("oneOf").and_then(Value::as_array) else {
+        let null = node
+            .get("type")
+            .and_then(Value::as_array)
+            .is_some_and(|types| types.iter().any(|kind| kind == "null"));
+        return Ok((node, null));
+    };
+    let real: Vec<&Value> = choices
+        .iter()
+        .filter(|choice| choice["type"] != "null")
+        .collect();
+    ensure!(
+        real.len() == 1 && choices.len() == 2,
+        "a choice of more than a value and null"
+    );
+    Ok((resolved(schema, real[0])?, true))
+}
+
+/// What kind of value a node is, in words.
+fn kind(schema: &Value, node: &Map<String, Value>, null: bool) -> Result<String> {
+    let literal = |value: &Value| match value {
+        Value::Null => "null".to_owned(),
+        value => format!("`{value}`"),
+    };
+    let mut kind = if let Some(value) = node.get("const") {
+        literal(value)
+    } else if let Some(values) = node.get("enum").and_then(Value::as_array) {
+        let values: Vec<String> = values.iter().map(literal).collect();
+        return Ok(values.join(", "));
+    } else {
+        let name = match node.get("type").context("no type")? {
+            Value::String(name) => name.clone(),
+            Value::Array(names) => names
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| *name != "null")
+                .collect::<Vec<_>>()
+                .join(" or "),
+            _ => bail!("a type that is no name"),
+        };
+        match (name.as_str(), node.get("items")) {
+            ("array", Some(items)) => {
+                let items = resolved(schema, items)?;
+                if items.contains_key("prefixItems") {
+                    "array of pairs".to_owned()
+                } else if items.contains_key("enum") {
+                    format!("array of {}", self::kind(schema, &items, false)?)
+                } else {
+                    let of = without_null(schema, items)?;
+                    format!("array of {}s", self::kind(schema, &of.0, false)?)
+                        + if of.1 { " or null" } else { "" }
+                }
+            }
+            _ => name,
+        }
+    };
+    if null {
+        kind.push_str(" or null");
+    }
+    Ok(kind)
+}
+
+/// Adds a row for every key of a node. Keys in a row that say the same
+/// share one.
+fn keys(schema: &Value, node: &Map<String, Value>, before: &str, rows: &mut String) -> Result<()> {
+    let Some(Value::Object(properties)) = node.get("properties") else {
+        return Ok(());
+    };
+    let mut groups: Vec<(Vec<&str>, &Value)> = Vec::new();
+    for (name, value) in properties {
+        match groups.last_mut() {
+            Some((names, same)) if *same == value => names.push(name),
+            _ => groups.push((vec![name], value)),
+        }
+    }
+    let mut shared: (Option<&str>, Vec<String>) = (None, Vec::new());
+    for (at, (names, value)) in groups.iter().enumerate() {
+        let name = match names.as_slice() {
+            [name] => (*name).to_owned(),
+            names => format!("{{{}}}", names.join(",")),
+        };
+        let path = format!("{before}{name}");
+        let property = resolved(schema, value)?;
+        let description = property
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let (inner, null) = without_null(schema, property)?;
+        let kind = kind(schema, &inner, null).with_context(|| path.clone())?;
+        let mut below = String::new();
+        keys(schema, &inner, &format!("{path}."), &mut below)?;
+        if let Some(items) = inner.get("items").filter(|items| items.is_object()) {
+            keys(
+                schema,
+                &resolved(schema, items)?,
+                &format!("{path}[]."),
+                &mut below,
+            )?;
+        }
+        if let Some(other) = inner.get("additionalProperties").filter(|o| o.is_object()) {
+            let other = resolved(schema, other)?;
+            keys(schema, &other, &format!("{path}.<name>."), &mut below)?;
+        }
+        if let Some(text) = description {
+            let _ = writeln!(rows, "| `{path}` | {kind} | {} |", cell(&text));
+        } else {
+            ensure!(!below.is_empty(), "{path} has no description");
+        }
+        // Neighbours that refer to the same definition have the same keys
+        // below them, which come once, after the last of them.
+        let definition = value.get("$ref").and_then(Value::as_str);
+        if definition.is_none() || definition != shared.0 {
+            shared = (definition, Vec::new());
+        }
+        shared.1.push(name);
+        let next = groups.get(at + 1).and_then(|(_, next)| next.get("$ref"));
+        if definition.is_some() && next.and_then(Value::as_str) == definition {
+            continue;
+        }
+        if shared.1.len() > 1 {
+            let names = format!("{before}{{{}}}.", shared.1.join(","));
+            below = below.replace(&format!("| `{path}."), &format!("| `{names}"));
+        }
+        rows.push_str(&below);
+    }
+    Ok(())
+}
+
+/// The page of a JSON file, from its schema.
+fn json_page(schema: &Value, file: &str, schema_file: &str, about: &str) -> Result<String> {
+    const HEAD: &str = "| Key | Value | Meaning |\n| --- | --- | --- |\n";
+    let version = schema["properties"]["format_version"]["const"]
+        .as_str()
+        .context("a schema without a version")?;
+    let mut page = format!(
+        "{}# `{file}`\n\n{about}\n\nThis page is made from the JSON Schema of format {version}, [`schema/{schema_file}`](../../schema/{schema_file}). A name in `{{}}` stands for each of its parts, `[]` for each entry of an array.\n",
+        MADE.replace(
+            "the program's help. Change the help",
+            "a schema. Change the schema"
+        )
+    );
+    let top = schema["properties"].as_object().context("no keys")?;
+    let mut rows = String::new();
+    let mut sections = String::new();
+    for (name, value) in top {
+        let node = resolved(schema, value)?;
+        let mut inside = String::new();
+        let item = if let Some(items) = node.get("items") {
+            keys(schema, &resolved(schema, items)?, "", &mut inside)?;
+            format!("{name}[]")
+        } else {
+            keys(schema, &node, "", &mut inside)?;
+            name.clone()
+        };
+        let description = node["description"].as_str().context("no description")?;
+        let (inner, null) = without_null(schema, node.clone())?;
+        let kind = kind(schema, &inner, null)?;
+        let _ = writeln!(rows, "| `{name}` | {kind} | {} |", cell(description));
+        if !inside.is_empty() {
+            let _ = write!(sections, "\n## In `{item}`\n\n{HEAD}{inside}");
+        }
+    }
+    let _ = write!(page, "\n## The whole file\n\n{HEAD}{rows}{sections}");
+    Ok(page)
+}
+
+/// The newest schema whose name begins like this: its name and its text.
+fn newest_schema(root: &Path, begin: &str) -> Result<(String, Value)> {
+    let mut found: Option<((u32, u32), String)> = None;
+    for entry in fs::read_dir(root.join("schema"))? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        let Some(version) = name
+            .strip_prefix(begin)
+            .and_then(|rest| rest.strip_suffix(".schema.json"))
+        else {
+            continue;
+        };
+        let (first, second) = version.split_once('.').context("not a version")?;
+        let version = (first.parse()?, second.parse()?);
+        if found.as_ref().is_none_or(|(newest, _)| *newest < version) {
+            found = Some((version, name));
+        }
+    }
+    let (_, name) = found.with_context(|| format!("no schema {begin}"))?;
+    let text = fs::read_to_string(root.join("schema").join(&name))?;
+    Ok((name, serde_json::from_str(&text)?))
+}
+
 const MADE: &str = "<!-- Written by `cargo xtask docs` from the program's help. Change the help, not this page. -->\n\n";
 
 /// Every file of the reference, by its path from the repository.
@@ -422,6 +656,11 @@ fn files(root: &Path) -> Result<BTreeMap<String, String>> {
     );
     files.insert(format!("{PAGES}/index.md"), index);
     files.extend(pages);
+    for (page, file, begin, about) in JSON {
+        let (name, schema) = newest_schema(root, begin)?;
+        let text = json_page(&schema, file, &name, about).with_context(|| name.clone())?;
+        files.insert(format!("docs/json/{page}.md"), text);
+    }
     Ok(files)
 }
 
@@ -526,6 +765,44 @@ A last sentence.
             cell("a|b <x> `c<d` --by, a_b"),
             "a\\|b &lt;x> `c<d` `--by`, a\\_b"
         );
+    }
+
+    fn schema(leaf: &str) -> Value {
+        let text = format!(
+            r##"{{"properties": {{
+                "format_version": {{"const": "1.2", "description": "V"}},
+                "list": {{"type": "array", "description": "L", "items": {{"$ref": "#/$defs/item"}}}}}},
+              "$defs": {{
+                "n": {{"type": "integer"}},
+                "item": {{"type": "object", "properties": {{
+                  "A": {{"$ref": "#/$defs/n", "description": "Bases"}},
+                  "C": {{"$ref": "#/$defs/n", "description": "Bases"}},
+                  "z": {{"description": "Z", "oneOf": [{{"type": "object", "properties": {{"y": {leaf}}}}}, {{"type": "null"}}]}}}}}}}}}}"##
+        );
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn every_key_of_a_schema_has_a_row() {
+        let schema = schema(r#"{"type": ["number", "null"], "description": "Y"}"#);
+        let page = json_page(&schema, "x.json", "x-1.2.schema.json", "About.").unwrap();
+        for row in [
+            "| `format_version` | `\"1.2\"` | V |",
+            "| `list` | array of objects | L |",
+            "## In `list[]`",
+            "| `{A,C}` | integer | Bases |",
+            "| `z` | object or null | Z |",
+            "| `z.y` | number or null | Y |",
+        ] {
+            assert!(page.contains(row), "{row}\n{page}");
+        }
+    }
+
+    #[test]
+    fn a_key_without_a_description_is_an_error() {
+        let schema = schema(r#"{"type": "number"}"#);
+        let error = json_page(&schema, "x.json", "x", "About.").unwrap_err();
+        assert!(error.to_string().contains("z.y has no description"));
     }
 
     #[test]
