@@ -3,14 +3,15 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    INPUT_ENVIRONMENT, Input, Manifest, OURS, Places, Programs, compare, digest, load, quietly,
-    ready, try_one,
+    INPUT_ENVIRONMENT, Input, Manifest, OURS, Places, Programs, Step, compare, digest, load,
+    quietly, ready, try_one,
 };
 use crate::golden;
 
@@ -155,6 +156,25 @@ fn verified(places: &Places, id: &str, recipe: &str) -> Result<Option<Verified>>
     Ok((found.recipe == recipe).then_some(found))
 }
 
+fn is_cram(path: &Path) -> Result<bool> {
+    let mut start = Vec::new();
+    fs::File::open(path)?.take(4).read_to_end(&mut start)?;
+    Ok(start == b"CRAM")
+}
+
+/// The command, reading `reads.cram` if that is what the file is: DamageProfiler
+/// opens a file by the end of its name.
+fn named(command: &Step, cram: bool) -> Step {
+    let mut command = command.clone();
+    if cram {
+        command.given.push("ln -s reads.bam reads.cram".into());
+        for line in &mut command.run {
+            *line = line.replace("reads.bam", "reads.cram");
+        }
+    }
+    command
+}
+
 /// Runs DamageProfiler 1.1 and `legacy` as users start them, and compares
 /// their files byte for byte.
 fn verify(places: &Places, programs: &Programs, manifest: &Manifest, id: &str) -> Result<()> {
@@ -169,11 +189,13 @@ fn verify(places: &Places, programs: &Programs, manifest: &Manifest, id: &str) -
         .find(|c| c.tool == OURS && theirs.counterpart.as_ref() == Some(&c.id))
         .context("it has no counterpart")?;
     let input = folder(places, id);
+    let cram = is_cram(&input.join("reads.bam"))?;
+    let (theirs, ours) = (named(theirs, cram), named(ours, cram));
     let work = places.root.join("benchmarks/work/verify").join(id);
     let (at, of) = (work.join(&theirs.id), work.join(&ours.id));
     let (first, second) = std::thread::scope(|scope| {
-        let first = scope.spawn(|| try_one(theirs, programs, &input, &at, 1));
-        let second = try_one(ours, programs, &input, &of, 1);
+        let first = scope.spawn(|| try_one(&theirs, programs, &input, &at, 1));
+        let second = try_one(&ours, programs, &input, &of, 1);
         (first.join(), second)
     });
     if let Some(problem) = second? {
@@ -184,7 +206,7 @@ fn verify(places: &Places, programs: &Programs, manifest: &Manifest, id: &str) -
         // The whole message is in the folder of the command.
         (false, "DamageProfiler 1.1 did not finish".to_owned())
     } else {
-        let found = compare::compare(programs, theirs, (&at, &of), id, 1)?;
+        let found = compare::compare(programs, &theirs, (&at, &of), id, 1)?;
         (found.passes(), found.detail)
     };
     println!("  {id}: {detail}");
@@ -320,6 +342,23 @@ mod tests {
             of("motala12-10m-cram", &motala)
         );
         assert_eq!(of("tu7", &same), of("tu7", &motala));
+    }
+
+    #[test]
+    fn a_cram_file_gets_its_name() {
+        let manifest = load(&golden::repo_root().unwrap()).unwrap();
+        let command = manifest.command.iter().find(|c| c.id == "t2-legacy");
+        let command = command.unwrap();
+        assert_eq!(named(command, false).run, command.run);
+        let cram = named(command, true);
+        assert!(cram.run[0].contains("-i reads.cram") && !cram.run[0].contains("reads.bam"));
+        assert_eq!(cram.given.len(), 1);
+        let file = std::env::temp_dir().join(format!("xtask-cram-{}", std::process::id()));
+        fs::write(&file, b"CRAM\x03").unwrap();
+        assert!(is_cram(&file).unwrap());
+        fs::write(&file, b"\x1f\x8b").unwrap();
+        assert!(!is_cram(&file).unwrap());
+        fs::remove_file(file).unwrap();
     }
 
     /// What was found on an input that has been made anew since says nothing.

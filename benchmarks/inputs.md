@@ -1,0 +1,27 @@
+# Inputs of the benchmark
+
+Written by `cargo xtask bench prepare --verify --record`. The recipes are in [manifest.toml](manifest.toml) and [prepare.sh](prepare.sh). The checksum is that of the records as `samtools view` prints them. The last column compares the nine text files and `dmgprof.json` of DamageProfiler 1.1 with those of `legacy`, byte for byte.
+
+| Input | What it is | Reads | Size in MB | Sequences | Bases of the reference | SHA-256 of the records | DamageProfiler 1.1 and `legacy` |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| `jk2067-chr20-21` | Small input to try the commands on: the 4,233 reads of an ancient human on chromosomes 20 and 21, single-end, two reference sequences | 4,233 | 0.2 | 2 | 111,155,415 | `b8fed59a62afb7ffea7bde967979759170a271667913c03eaee00556017c489d` | 10 of 10 files are the same |
+| `hg00096-chr20` | Modern human without damage, 1000 Genomes low coverage: 2,924,253 mapped reads of 100 bases on chromosome 20, unmerged pairs | 2,924,253 | 316.7 | 1 | 63,025,520 | `97e8095916a1f7c5c01458f0101d537b36343b3ba4a0063b35de73d86924c073` | 10 of 10 files are the same |
+| `tu7` | The paper's file 1: cave bear, mitochondrial capture, merged pairs | 21,321 | 0.6 | 1 | 16,780 | `503fc1557f8a885e83d72903a1128c473babf39b936b38f030efd22672860713` | 10 of 10 files are the same |
+| `jk2134` | The paper's file 2: Egyptian mummy, human mitochondrial genome | 30,067 | 1.4 | 1 | 16,569 | `8554fb0933e4794dbdbbb70f8461a10c337a8b557928d44637caaa7bbdd523f9` | 10 of 10 files are the same |
+| `jk2134-bowtie2` | The reads of jk2134 mapped with bowtie2, as in the paper's comparison of mappers | 29,879 | 1.4 | 1 | 16,569 | `dc1d13c657fbae7f536f8fabd2cdc3f49b0abf8e37bc92802f647faf56a622d2` | 10 of 10 files are the same |
+| `jk2134-bwa-mem` | The reads of jk2134 mapped with bwa mem, as in the paper's comparison of mappers | 30,117 | 1.4 | 1 | 16,569 | `9fda2afad926282ed6aab394649b1e370339baec4fa212d3f063bbedb4e1bb8a` | 10 of 10 files are the same |
+| `jk2134-minimap2` | The reads of jk2134 mapped with minimap2, which writes = and X, as in the paper's comparison of mappers | 23,664 | 1.4 | 1 | 16,569 | `10a6a25768c8f554b8903d00e239552754c236b20eebc7df98d211f50ec92efd` | 10 of 10 files are the same |
+| `jorgen533` | The paper's file 3: Mycobacterium leprae, a bacterial genome, library without UDG, merged pairs | 15,438 | 0.8 | 1 | 3,268,203 | `694d973edf860277368b1c7fdb483f71da1cd91d7f9bc7ec1adf922b620585e6` | 10 of 10 files are the same |
+| `jorgen533-udg` | The same individual, library with full UDG treatment, merged pairs | 27,944 | 1.5 | 1 | 3,268,203 | `3f0aaae71ebdfc7e8e653ddfe7229870951996db33bcd5b16b24e3798c0f44d2` | 10 of 10 files are the same |
+| `motala12` | The paper's file 4: Mesolithic human, 94.8 million reads, as mapped by its authors. Not timed; its subsamples are made from it | 94,818,734 | 5,882.6 | 84 | 3,101,804,739 | `f08f409d399b8d13dca8ea76980e12acadeeadc9836203b9ebf4d05c2675e366` | 10 of 10 files are the same |
+| `motala12-10m` | About 10 million reads of motala12, chosen at random | 10,001,600 | 700.9 | 84 | 3,101,804,739 | `89ede458f37624ef606c5641038f4f48a997fe14986695d5d01f3f79cb542e0d` | 10 of 10 files are the same |
+| `motala12-1m` | About 1 million reads of motala12, chosen at random | 1,000,660 | 72.9 | 84 | 3,101,804,739 | `cda2f69a2042ea13188560974ad4edacee75bd30346985e97a135a75a12a95dc` | 10 of 10 files are the same |
+| `motala12-100k` | About 100,000 reads of motala12, chosen at random | 100,084 | 7.6 | 84 | 3,101,804,739 | `a5d79f5ea5d15190b3848cf23da99fe5aebda0b7ddcd4aafe24d591bee1d0e96` | 10 of 10 files are the same |
+| `motala12-10m-cram` | motala12-10m as CRAM 3.0, under the name reads.bam | 10,001,600 | 240.5 | 84 | 3,101,804,739 | `0b32aa76bf0dfbc4217ff51dec6f18272cc60967087fef17ef6e42065b00d7e2` | 10 of 10 files are the same |
+| `calculus-b61` | Dental calculus, mapped to the genomes of eight oral species: a metagenome with several references | 945,005 | 74.7 | 8 | 20,733,802 | `3ff14d1aed50a633979c733134de0f1b61f8529c3d85e072e18cd1f4a97f665b` | 10 of 10 files are the same |
+| `post6-udg-half` | Yersinia pestis, UDG-half, single-end, four-colour chemistry | 73,894 | 3.0 | 1 | 4,653,728 | `c28529db11aa04f47cbc19bbad59fbb82f0bc5408fdacffba4a3d08b3c4faa75` | 10 of 10 files are the same |
+| `post6-two-colour` | The same individual and treatment on two-colour chemistry, merged pairs | 92,010 | 3.9 | 1 | 4,653,728 | `663f2ecd6999fd7450e41f460995085d2b87ce067243cb6f4ef59cb0018284ab` | 10 of 10 files are the same |
+| `barley-tu1117` | Archaeological barley, the first 5 million pairs, merged and mapped with bwa mem: a plant genome of 4.2 gigabases with chromosomes beyond 512 megabases | 692,464 | 33.5 | 290 | 4,225,577,519 | `674bea0366597907d342df2e112d8260e7fde941618acf4d9c7b1b71bd33f0bd` | 10 of 10 files are the same |
+| `wolf-bgiseq` | Ancient wolf sequenced on BGISEQ-500, mapped with bwa mem | 1,576,126 | 148.6 | 3,268 | 2,410,976,875 | `8ced4593f5da54ce86a7b15cd4f07f66228fc704b225e57d0a02929945c8432f` | 10 of 10 files are the same |
+| `wolf-hiseq` | The same wolf on Illumina HiSeq 2500, mapped with bwa mem | 1,640,892 | 112.5 | 3,268 | 2,410,976,875 | `cbda31e38368c05f6ded9b8e823d9a399f688bb35f2050f5c006fd8826acc8fd` | 10 of 10 files are the same |
+| `gretzinger-i20653` | Early medieval human, single-stranded library, enriched for sites of the nuclear genome | 2,751,580 | 131.0 | 86 | 3,137,454,505 | `6156762cec605795fa9aed55c1aa6d17d4a05eba56f288e00702fb8eb3a31718` | 10 of 10 files are the same |
