@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 682" width="820" height="682" role="img" aria-label="What damageprofiler-rs fit -h prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="682" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="187" class="b">damageprofiler-rs fit -h</text>
+<text x="20" y="76" textLength="592">Estimate the parameters of the damage model from the summary file of profile</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="163" class="b">damageprofiler-rs fit</text>
+<text x="246" y="112" textLength="70">[OPTIONS]</text>
+<text x="324" y="112" textLength="54" class="b">--input</text>
+<text x="386" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="441" y="112" textLength="62" class="b">--outdir</text>
+<text x="511" y="112" textLength="39">&lt;DIR&gt;</text>
+<text x="20" y="148" textLength="62" class="b u">Options:</text>
+<text x="35" y="166" textLength="15" class="b">-i</text>
+<text x="51" y="166" textLength="7">,</text>
+<text x="66" y="166" textLength="54" class="b">--input</text>
+<text x="129" y="166" textLength="663">&lt;FILE&gt;         The summary file of a run of profile, damageprofiler-rs.json, or - for</text>
+<text x="246" y="184" textLength="109">standard input</text>
+<text x="35" y="202" textLength="15" class="b">-o</text>
+<text x="51" y="202" textLength="7">,</text>
+<text x="66" y="202" textLength="62" class="b">--outdir</text>
+<text x="137" y="202" textLength="663">&lt;DIR&gt;         Directory for fit.tsv, decay.tsv and fit.json; it is created if it does</text>
+<text x="246" y="220" textLength="70">not exist</text>
+<text x="66" y="238" textLength="85" class="b">--positions</text>
+<text x="160" y="238" textLength="624">&lt;N&gt;        Positions from each end to fit, at most the window of the run. 12, or</text>
+<text x="246" y="256" textLength="319">the window if it is smaller, unless given</text>
+<text x="66" y="274" textLength="109" class="b">--jukes-cantor</text>
+<text x="246" y="274" textLength="507">Substitutions after Jukes and Cantor in place of HKY85: all bases</text>
+<text x="246" y="292" textLength="483">equally frequent, and transversions as frequent as transitions</text>
+<text x="66" y="310" textLength="54" class="b">--nicks</text>
+<text x="129" y="310" textLength="624">&lt;NICKS&gt;        Where the share of the damage that shows as C&gt;T comes from, for a</text>
+<text x="246" y="328" textLength="553">double-stranded library [default: smoothed] [possible values: smoothed,</text>
+<text x="246" y="346" textLength="85">raw, fixed]</text>
+<text x="66" y="364" textLength="163" class="b">--different-overhangs</text>
+<text x="246" y="364" textLength="343">Fit the overhangs of the 3' end on their own</text>
+<text x="66" y="382" textLength="46" class="b">--ends</text>
+<text x="121" y="382" textLength="631">&lt;ENDS&gt;          Which ends to fit [default: both] [possible values: both, 5p, 3p]</text>
+<text x="35" y="400" textLength="15" class="b">-@</text>
+<text x="51" y="400" textLength="7">,</text>
+<text x="66" y="400" textLength="70" class="b">--threads</text>
+<text x="144" y="400" textLength="655">&lt;N&gt;          Threads for the groups. The files are the same for any number [default:</text>
+<text x="246" y="418" textLength="15">1]</text>
+<text x="35" y="436" textLength="15" class="b">-h</text>
+<text x="51" y="436" textLength="7">,</text>
+<text x="66" y="436" textLength="46" class="b">--help</text>
+<text x="246" y="436" textLength="273">Print help (see more with '--help')</text>
+<text x="20" y="472" textLength="179" class="b u">Posterior distribution:</text>
+<text x="66" y="490" textLength="46" class="b">--mcmc</text>
+<text x="199" y="490" textLength="592">Also draw from the posterior distribution of the parameters, with the Markov</text>
+<text x="199" y="508" textLength="600">chain and the priors of mapDamage, and write posterior.tsv and correction.tsv</text>
+<text x="66" y="526" textLength="46" class="b">--seed</text>
+<text x="121" y="526" textLength="663">&lt;SEED&gt;    Seed of the random numbers. The same seed gives the same draws [default: 0]</text>
+<text x="66" y="544" textLength="46" class="b">--iter</text>
+<text x="121" y="544" textLength="397">&lt;N&gt;       Iterations that are kept [default: 50000]</text>
+<text x="66" y="562" textLength="46" class="b">--burn</text>
+<text x="121" y="562" textLength="483">&lt;N&gt;       Iterations of each round of burn-in [default: 10000]</text>
+<text x="66" y="580" textLength="62" class="b">--adjust</text>
+<text x="137" y="580" textLength="663">&lt;N&gt;     Rounds of burn-in, after each of which the sizes of the steps are adjusted; 0</text>
+<text x="199" y="598" textLength="265">is one round without [default: 10]</text>
+<text x="66" y="616" textLength="78" class="b">--var-disp</text>
+<text x="199" y="616" textLength="553">Draw the dispersion of the lengths of overhangs too, which are negative</text>
+<text x="199" y="634" textLength="241">binomial then and not geometric</text>
+<text x="66" y="652" textLength="46" class="b">--emit</text>
+<text x="121" y="652" textLength="631">&lt;FORMAT&gt;  Also write the files of another tool [possible values: mapdamage-2.2.3]</text>
+</svg>

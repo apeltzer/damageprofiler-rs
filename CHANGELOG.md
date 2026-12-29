@@ -70,6 +70,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `docs/benchmarks.md`: speed and memory next to ten other tools on seven tasks, with charts, series on threads and reads, and the commands.
 - A CI job for every pull request, `cargo xtask regression`: processor time and peak memory of eight commands before and after the change, on the same machine. It fails if one takes over 10% more.
 - A documentation site from `docs/`, with a start page, how to install, and five tutorials on public data: a single genome, many references, UDG and single-stranded libraries, rescaling, and finding ancient reads by their PMD score. `cargo xtask tutorials` runs their commands and compares the output with the pages, also in CI.
+- A command reference, `docs/commands`, with every option and pictures of the help, which `cargo xtask docs` writes from what the program prints. CI fails if it is out of date.
+- `--help` and `-h` break their lines at the width of the terminal, or at 100 columns if there is none.
 
 ### Fixed
 

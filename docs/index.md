@@ -27,4 +27,4 @@
     - [Rescaling base qualities](tutorials/rescaling.md) before calling variants
     - [Finding ancient reads](tutorials/pmd-filtering.md) by their PMD score
 
-The pages under *Output* describe every file and column.
+The pages under *Commands* list [every option](commands/index.md), those under *Output* every file and column.

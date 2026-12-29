@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 610" width="820" height="610" role="img" aria-label="What damageprofiler-rs score -h prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="610" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="202" class="b">damageprofiler-rs score -h</text>
+<text x="20" y="76" textLength="374">Compute post-mortem damage (PMD) scores per read</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="179" class="b">damageprofiler-rs score</text>
+<text x="261" y="112" textLength="70">[OPTIONS]</text>
+<text x="339" y="112" textLength="54" class="b">--input</text>
+<text x="402" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="20" y="148" textLength="62" class="b u">Options:</text>
+<text x="35" y="166" textLength="15" class="b">-i</text>
+<text x="51" y="166" textLength="7">,</text>
+<text x="66" y="166" textLength="54" class="b">--input</text>
+<text x="129" y="166" textLength="639">&lt;FILE&gt;             Alignments to score: a SAM, BAM or CRAM file, or - for standard</text>
+<text x="277" y="184" textLength="39">input</text>
+<text x="35" y="202" textLength="15" class="b">-o</text>
+<text x="51" y="202" textLength="7">,</text>
+<text x="66" y="202" textLength="62" class="b">--output</text>
+<text x="137" y="202" textLength="608">&lt;FILE&gt;            File for the reads with their scores in the tag DS, or - for</text>
+<text x="277" y="220" textLength="436">standard output. SAM, BAM or CRAM by the end of its name</text>
+<text x="66" y="238" textLength="54" class="b">--table</text>
+<text x="129" y="238" textLength="647">&lt;TSV&gt;              File for a table with the score of every read, or - for standard</text>
+<text x="277" y="256" textLength="46">output</text>
+<text x="66" y="274" textLength="117" class="b">--output-format</text>
+<text x="191" y="274" textLength="561">&lt;FORMAT&gt;   Format of --output, whatever its name; BAM on standard output</text>
+<text x="277" y="292" textLength="358">unless given [possible values: sam, bam, cram]</text>
+<text x="35" y="310" textLength="15" class="b">-r</text>
+<text x="51" y="310" textLength="7">,</text>
+<text x="66" y="310" textLength="85" class="b">--reference</text>
+<text x="160" y="310" textLength="631">&lt;FASTA&gt;        Reference the reads were aligned to, as FASTA. Needed for CRAM and</text>
+<text x="277" y="328" textLength="210">for reads without an MD tag</text>
+<text x="35" y="346" textLength="15" class="b">-t</text>
+<text x="51" y="346" textLength="7">,</text>
+<text x="66" y="346" textLength="85" class="b">--threshold</text>
+<text x="160" y="346" textLength="585">&lt;SCORE&gt;        Write only reads with this score or a higher one to --output</text>
+<text x="66" y="364" textLength="132" class="b">--upper-threshold</text>
+<text x="207" y="364" textLength="514">&lt;SCORE&gt;  Write only reads with a lower score than this to --output</text>
+<text x="66" y="382" textLength="62" class="b">--no-tag</text>
+<text x="277" y="382" textLength="163">Do not add the tag DS</text>
+<text x="66" y="400" textLength="70" class="b">--library</text>
+<text x="144" y="400" textLength="600">&lt;TYPE&gt;           Kind of library, which says where damage shows [default: ds]</text>
+<text x="277" y="418" textLength="195">[possible values: ds, ss]</text>
+<text x="66" y="436" textLength="85" class="b">--treatment</text>
+<text x="160" y="436" textLength="616">&lt;UDG&gt;          Treatment of the library with UDG, which says which reference Cs</text>
+<text x="277" y="454" textLength="491">keep their damage [default: none] [possible values: none, half,</text>
+<text x="277" y="472" textLength="39">full]</text>
+<text x="66" y="490" textLength="85" class="b">--min-baseq</text>
+<text x="160" y="490" textLength="624">&lt;Q&gt;            Leave bases of a lower base quality out of the score [default: 0]</text>
+<text x="66" y="508" textLength="62" class="b">--compat</text>
+<text x="137" y="508" textLength="616">&lt;TOOL&gt;            Give the scores of another tool, its slips included [possible</text>
+<text x="277" y="526" textLength="171">values: pmdtools-0.60]</text>
+<text x="35" y="544" textLength="15" class="b">-@</text>
+<text x="51" y="544" textLength="7">,</text>
+<text x="66" y="544" textLength="70" class="b">--threads</text>
+<text x="144" y="544" textLength="592">&lt;N&gt;              Threads to work with. The output is the same for any number</text>
+<text x="277" y="562" textLength="93">[default: 1]</text>
+<text x="35" y="580" textLength="15" class="b">-h</text>
+<text x="51" y="580" textLength="7">,</text>
+<text x="66" y="580" textLength="46" class="b">--help</text>
+<text x="277" y="580" textLength="273">Print help (see more with '--help')</text>
+</svg>

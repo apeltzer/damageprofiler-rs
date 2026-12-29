@@ -72,6 +72,15 @@ nav:
       - UDG and single-stranded libraries: tutorials/library-types.md
       - Rescaling base qualities: tutorials/rescaling.md
       - Finding ancient reads: tutorials/pmd-filtering.md
+  - Commands:
+      - Overview: commands/index.md
+      - profile: commands/profile.md
+      - legacy: commands/legacy.md
+      - report: commands/report.md
+      - fit: commands/fit.md
+      - score: commands/score.md
+      - rescale: commands/rescale.md
+      - trim: commands/trim.md
   - Output:
       - profile: profile-output.md
       - fit: fit-output.md

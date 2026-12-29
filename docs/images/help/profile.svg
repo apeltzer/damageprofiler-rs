@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 1762" width="820" height="1762" role="img" aria-label="What damageprofiler-rs profile -h prints">
+<style>text { font: 13px ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #d6deeb; white-space: pre; } .b { font-weight: 700; fill: #ffffff; } .u { text-decoration: underline; } .p { fill: #7fdbca; }</style>
+<rect width="820" height="1762" rx="8" fill="#1b2230"/>
+<circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="38" cy="18" r="5" fill="#febc2e"/><circle cx="56" cy="18" r="5" fill="#28c840"/>
+<text x="20" y="58" textLength="7" class="p">$</text>
+<text x="35" y="58" textLength="218" class="b">damageprofiler-rs profile -h</text>
+<text x="20" y="76" textLength="686">Count damage patterns, fragment lengths, edit distances, identities and base composition</text>
+<text x="20" y="112" textLength="46" class="b u">Usage:</text>
+<text x="74" y="112" textLength="195" class="b">damageprofiler-rs profile</text>
+<text x="277" y="112" textLength="70">[OPTIONS]</text>
+<text x="355" y="112" textLength="54" class="b">--input</text>
+<text x="417" y="112" textLength="46">&lt;FILE&gt;</text>
+<text x="472" y="112" textLength="62" class="b">--outdir</text>
+<text x="542" y="112" textLength="39">&lt;DIR&gt;</text>
+<text x="20" y="148" textLength="62" class="b u">Options:</text>
+<text x="35" y="166" textLength="15" class="b">-i</text>
+<text x="51" y="166" textLength="7">,</text>
+<text x="66" y="166" textLength="54" class="b">--input</text>
+<text x="129" y="166" textLength="670">&lt;FILE&gt;               Alignments to profile: a SAM, BAM or CRAM file, or - for standard</text>
+<text x="293" y="184" textLength="39">input</text>
+<text x="35" y="202" textLength="15" class="b">-o</text>
+<text x="51" y="202" textLength="7">,</text>
+<text x="66" y="202" textLength="62" class="b">--outdir</text>
+<text x="137" y="202" textLength="624">&lt;DIR&gt;               Directory for the output files; it is created if it does not</text>
+<text x="293" y="220" textLength="39">exist</text>
+<text x="35" y="238" textLength="15" class="b">-r</text>
+<text x="51" y="238" textLength="7">,</text>
+<text x="66" y="238" textLength="85" class="b">--reference</text>
+<text x="160" y="238" textLength="616">&lt;FASTA&gt;          Reference the reads were aligned to, as FASTA. Needed for CRAM</text>
+<text x="293" y="256" textLength="288">input and for reads without an MD tag</text>
+<text x="66" y="274" textLength="62" class="b">--window</text>
+<text x="137" y="274" textLength="608">&lt;N&gt;                 Number of positions to count from each end of the molecule</text>
+<text x="293" y="292" textLength="101">[default: 25]</text>
+<text x="66" y="310" textLength="62" class="b">--around</text>
+<text x="137" y="310" textLength="608">&lt;N&gt;                 Number of reference bases to count next to each end of the</text>
+<text x="293" y="328" textLength="499">molecule, 0 for none. Needs --reference; 10 with it unless given</text>
+<text x="66" y="346" textLength="70" class="b">--library</text>
+<text x="144" y="346" textLength="631">&lt;TYPE&gt;             Kind of library, which says which substitution shows damage at</text>
+<text x="293" y="364" textLength="460">the 3' end in the summary file and the report [default: ds]</text>
+<text x="293" y="382" textLength="195">[possible values: ds, ss]</text>
+<text x="66" y="400" textLength="85" class="b">--treatment</text>
+<text x="160" y="400" textLength="631">&lt;UDG&gt;            Treatment of the library with UDG, which says which reference Cs</text>
+<text x="293" y="418" textLength="483">keep their damage in the summary file and the report [default:</text>
+<text x="293" y="436" textLength="319">none] [possible values: none, half, full]</text>
+<text x="66" y="454" textLength="54" class="b">--pairs</text>
+<text x="129" y="454" textLength="663">&lt;AS&gt;                 How the two reads of a pair that were not merged are counted: as</text>
+<text x="293" y="472" textLength="507">the two ends of their fragment, with its template length, or each</text>
+<text x="293" y="490" textLength="491">as a molecule of its own [default: fragments] [possible values:</text>
+<text x="293" y="508" textLength="132">fragments, reads]</text>
+<text x="66" y="526" textLength="31" class="b">--by</text>
+<text x="105" y="526" textLength="694">&lt;KEYS&gt;                  Count the reads per group as well as all together. One or more of</text>
+<text x="293" y="544" textLength="460">reference, sample, library, read-group, separated by commas</text>
+<text x="66" y="562" textLength="179" class="b">--min-reads-per-stratum</text>
+<text x="254" y="562" textLength="514">&lt;N&gt;  Fewest reads a group needs to get rows in the tables. Smaller</text>
+<text x="293" y="580" textLength="483">groups are still counted and listed in strata.tsv [default: 1]</text>
+<text x="66" y="598" textLength="93" class="b">--references</text>
+<text x="168" y="598" textLength="616">&lt;NAMES&gt;         Count only the reads on these reference sequences: their names,</text>
+<text x="293" y="616" textLength="148">separated by commas</text>
+<text x="66" y="634" textLength="132" class="b">--references-file</text>
+<text x="207" y="634" textLength="561">&lt;FILE&gt;     Count only the reads on the reference sequences named in this</text>
+<text x="293" y="652" textLength="187">file, one name on a line</text>
+<text x="66" y="670" textLength="70" class="b">--regions</text>
+<text x="144" y="670" textLength="608">&lt;BED&gt;              Count only the reads that overlap a region of this BED file</text>
+<text x="66" y="688" textLength="78" class="b">--mask-bed</text>
+<text x="152" y="688" textLength="639">&lt;BED&gt;             Take the reference bases at the positions of this BED file as N,</text>
+<text x="293" y="706" textLength="429">as if the reference were masked there: they count as no</text>
+<text x="293" y="724" textLength="499">substitution, and a C or G beside them has no known context. The</text>
+<text x="293" y="742" textLength="429">edit distances are those against the reference as it is</text>
+<text x="66" y="760" textLength="78" class="b">--no-index</text>
+<text x="293" y="760" textLength="507">Read the whole input also when --references or --regions is given</text>
+<text x="293" y="778" textLength="499">and the input has an index. The counts are the same; a run takes</text>
+<text x="293" y="796" textLength="46">longer</text>
+<text x="66" y="814" textLength="85" class="b">--subsample</text>
+<text x="160" y="814" textLength="639">&lt;FRACTION&gt;       Count only a random share of the reads, a fraction above 0 and at</text>
+<text x="293" y="832" textLength="507">most 1. Reads are chosen by their names and --seed, the two reads</text>
+<text x="293" y="850" textLength="140">of a pair together</text>
+<text x="66" y="868" textLength="46" class="b">--seed</text>
+<text x="121" y="868" textLength="631">&lt;N&gt;                   Seed for --subsample. The same seed chooses the same reads;</text>
+<text x="293" y="886" textLength="312">another seed chooses others [default: 0]</text>
+<text x="66" y="904" textLength="85" class="b">--max-reads</text>
+<text x="160" y="904" textLength="600">&lt;N&gt;              Stop when this many reads have been counted. The rest of the</text>
+<text x="293" y="922" textLength="132">input is not read</text>
+<text x="66" y="940" textLength="117" class="b">--exclude-flags</text>
+<text x="191" y="940" textLength="600">&lt;FLAGS&gt;      Leave out reads with any of these flags: a number such as 0xf04,</text>
+<text x="293" y="958" textLength="452">or names separated by commas, such as secondary,duplicate.</text>
+<text x="293" y="976" textLength="343">Unmapped reads are always left out [default:</text>
+<text x="293" y="994" textLength="405">unmapped,secondary,supplementary, qc_fail,duplicate]</text>
+<text x="66" y="1012" textLength="117" class="b">--require-flags</text>
+<text x="191" y="1012" textLength="538">&lt;FLAGS&gt;      Leave out reads without all of these flags, given as for</text>
+<text x="293" y="1030" textLength="117">--exclude-flags</text>
+<text x="66" y="1048" textLength="78" class="b">--min-mapq</text>
+<text x="152" y="1048" textLength="647">&lt;Q&gt;               Leave out reads with a lower mapping quality. Reads whose mapping</text>
+<text x="293" y="1066" textLength="405">quality is not available (255) are kept [default: 0]</text>
+<text x="66" y="1084" textLength="101" class="b">--only-merged</text>
+<text x="293" y="1084" textLength="499">Count only merged reads: those whose names begin with M_ or MT_,</text>
+<text x="293" y="1102" textLength="218">as AdapterRemoval names them</text>
+<text x="66" y="1120" textLength="93" class="b">--min-length</text>
+<text x="168" y="1120" textLength="577">&lt;N&gt;             Leave out molecules shorter than this, in bases with those</text>
+<text x="293" y="1138" textLength="85">clipped off</text>
+<text x="66" y="1156" textLength="93" class="b">--max-length</text>
+<text x="168" y="1156" textLength="405">&lt;N&gt;             Leave out molecules longer than this</text>
+<text x="66" y="1174" textLength="85" class="b">--min-baseq</text>
+<text x="160" y="1174" textLength="569">&lt;Q&gt;              Do not count read bases of a lower base quality, nor the</text>
+<text x="293" y="1192" textLength="507">reference bases they are aligned to. Reads without base qualities</text>
+<text x="293" y="1210" textLength="195">are left out [default: 0]</text>
+<text x="35" y="1228" textLength="15" class="b">-@</text>
+<text x="51" y="1228" textLength="7">,</text>
+<text x="66" y="1228" textLength="70" class="b">--threads</text>
+<text x="144" y="1228" textLength="608">&lt;N&gt;                Threads to work with. The output is the same for any number</text>
+<text x="293" y="1246" textLength="93">[default: 1]</text>
+<text x="66" y="1264" textLength="78" class="b">--no-plots</text>
+<text x="293" y="1264" textLength="202">Write no plots into plots/</text>
+<text x="66" y="1282" textLength="85" class="b">--no-report</text>
+<text x="293" y="1282" textLength="156">Write no report.html</text>
+<text x="66" y="1300" textLength="124" class="b">--plot-positions</text>
+<text x="199" y="1300" textLength="600">&lt;N&gt;         Positions from each end in the damage plot, at most --window. 25,</text>
+<text x="293" y="1318" textLength="343">or the window if it is smaller, unless given</text>
+<text x="66" y="1336" textLength="46" class="b">--ymax</text>
+<text x="121" y="1336" textLength="655">&lt;FREQUENCY&gt;           Top of the frequency axis of the damage plot, to give plots of</text>
+<text x="293" y="1354" textLength="475">several samples the same scale: above 0 and at most 1. Chosen</text>
+<text x="293" y="1372" textLength="202">from the data unless given</text>
+<text x="66" y="1390" textLength="54" class="b">--title</text>
+<text x="129" y="1390" textLength="639">&lt;TEXT&gt;               Title of the plots and the report; the name of the input file</text>
+<text x="293" y="1408" textLength="93">unless given</text>
+<text x="66" y="1426" textLength="46" class="b">--emit</text>
+<text x="121" y="1426" textLength="616">&lt;FORMAT&gt;              Write the files of another tool too, in its layout, under</text>
+<text x="293" y="1444" textLength="491">compat/. Formats separated by commas, or the option given again</text>
+<text x="293" y="1462" textLength="382">[possible values: mapdamage-2.2.3, pmdtools-0.60]</text>
+<text x="35" y="1480" textLength="15" class="b">-h</text>
+<text x="51" y="1480" textLength="7">,</text>
+<text x="66" y="1480" textLength="46" class="b">--help</text>
+<text x="293" y="1480" textLength="273">Print help (see more with '--help')</text>
+<text x="20" y="1516" textLength="187" class="b u">Scores in the same pass:</text>
+<text x="66" y="1534" textLength="109" class="b">--score-output</text>
+<text x="183" y="1534" textLength="592">&lt;FILE&gt;            File for all reads with their PMD scores in the tag DS, as</text>
+<text x="324" y="1552" textLength="475">the command score writes them, or - for standard output. SAM,</text>
+<text x="324" y="1570" textLength="265">BAM or CRAM by the end of its name</text>
+<text x="66" y="1588" textLength="101" class="b">--score-table</text>
+<text x="176" y="1588" textLength="592">&lt;TSV&gt;              File for a table with the PMD score of every read, as the</text>
+<text x="324" y="1606" textLength="382">command score writes it, or - for standard output</text>
+<text x="66" y="1624" textLength="163" class="b">--score-output-format</text>
+<text x="238" y="1624" textLength="553">&lt;FORMAT&gt;   Format of --score-output, whatever its name; BAM on standard</text>
+<text x="324" y="1642" textLength="413">output unless given [possible values: sam, bam, cram]</text>
+<text x="66" y="1660" textLength="132" class="b">--score-threshold</text>
+<text x="207" y="1660" textLength="514">&lt;SCORE&gt;        Write only reads with this score or a higher one to</text>
+<text x="324" y="1678" textLength="109">--score-output</text>
+<text x="66" y="1696" textLength="179" class="b">--score-upper-threshold</text>
+<text x="254" y="1696" textLength="444">&lt;SCORE&gt;  Write only reads with a lower score than this to</text>
+<text x="324" y="1714" textLength="109">--score-output</text>
+<text x="66" y="1732" textLength="109" class="b">--score-no-tag</text>
+<text x="324" y="1732" textLength="405">Do not add the tag DS to the reads of --score-output</text>
+</svg>
