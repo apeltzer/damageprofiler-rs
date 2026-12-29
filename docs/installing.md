@@ -1,6 +1,6 @@
 # Installing
 
-There is no release yet, so for now the program has to be [built from source](#from-source). The other two ways work from the first release on.
+There is no release yet, so for now the program has to be [built from source](#from-source). The other ways work from the first release on.
 
 The program needs nothing else: no Java, R or Python, and no samtools to read BAM or CRAM files. The tutorials use samtools to merge files and to look at reads.
 
@@ -28,6 +28,16 @@ damageprofiler-rs --version
 ```
 
 The programs are not signed with an Apple certificate. If macOS refuses to start one that a browser downloaded, run `xattr -d com.apple.quarantine ~/.local/bin/damageprofiler-rs`.
+
+## With Conda or a container
+
+The package will be in [Bioconda](https://bioconda.github.io) after the first release:
+
+```sh
+conda install -c conda-forge -c bioconda damageprofiler-rs
+```
+
+[BioContainers](https://biocontainers.pro) makes a container of every Bioconda package, for Docker, Podman, Singularity and Apptainer. Its name is `quay.io/biocontainers/damageprofiler-rs`, with the version and build as the tag. The package can be installed next to the one of the Java tool, `damageprofiler`.
 
 ## With Cargo
 

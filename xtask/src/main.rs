@@ -137,6 +137,15 @@ enum ReleaseAction {
         #[arg(long, default_value = "target/dist")]
         out: PathBuf,
     },
+    /// Write the recipe for Bioconda with version and checksum of the released sources
+    Recipe {
+        /// The sources of this commit on GitHub instead of those of the release, to try the recipe
+        #[arg(long)]
+        commit: Option<String>,
+        /// The folder for `recipes/damageprofiler-rs`
+        #[arg(long, default_value = "target/bioconda")]
+        out: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -285,6 +294,7 @@ fn main() -> ExitCode {
                 binary,
                 out,
             } => release::archive(&target, &binary, &out),
+            ReleaseAction::Recipe { commit, out } => release::recipe(commit.as_deref(), &out),
         }),
     }
 }

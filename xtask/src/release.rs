@@ -3,7 +3,8 @@
 //! `check` compares the version in every place that has it, and with a tag also
 //! the changelog and the pages that say there is no release. `notes` prints the
 //! section of the changelog. `archive` packs a built program with its licences
-//! (docs/decisions/0051-release-automation.md).
+//! (docs/decisions/0051-release-automation.md). `recipe` completes the recipe
+//! for Bioconda (docs/decisions/0052-bioconda.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -13,6 +14,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::golden;
 
@@ -27,6 +29,9 @@ const NO_RELEASE: [(&str, &str); 3] = [
     ("docs/index.md", "There is no release yet"),
     ("docs/installing.md", "There is no release yet"),
 ];
+/// The recipe for Bioconda, without version and checksum.
+const RECIPE: &str = "contrib/bioconda";
+const REPOSITORY: &str = "https://github.com/apeltzer/damageprofiler-rs";
 /// GitHub takes no longer text for a release.
 const LONGEST_NOTES: usize = 125_000;
 
@@ -353,6 +358,72 @@ pub fn archive(target: &str, binary: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Puts version, address and checksum of the sources into the recipe.
+fn complete(recipe: &str, version: &str, commit: Option<&str>, sum: &str) -> Result<String> {
+    let mut text = recipe.to_owned();
+    let mut put = |from: &str, to: &str| {
+        ensure!(
+            text.matches(from).count() == 1,
+            "{RECIPE}/meta.yaml: {from:?} should be there once"
+        );
+        text = text.replace(from, to);
+        Ok(())
+    };
+    put("\"VERSION\"", &format!("\"{version}\""))?;
+    put("sha256: SHA256", &format!("sha256: {sum}"))?;
+    if let Some(commit) = commit {
+        put(
+            "/archive/refs/tags/v{{ version }}.tar.gz",
+            &format!("/archive/{commit}.tar.gz"),
+        )?;
+    }
+    Ok(text)
+}
+
+/// Writes the recipe for the release of this version, or for a commit to try it,
+/// into `out`. The sources are downloaded for their checksum.
+pub fn recipe(commit: Option<&str>, out: &Path) -> Result<()> {
+    let root = golden::repo_root()?;
+    let version = version(&root)?;
+    if let Some(commit) = commit {
+        ensure!(
+            commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{commit:?} is not the full checksum of a commit"
+        );
+    }
+    let source = commit.map_or_else(|| format!("refs/tags/v{version}"), str::to_owned);
+    let folder = out.join("recipes").join(PROGRAM);
+    fs::create_dir_all(&folder)?;
+    let archive = out.join("source.tar.gz");
+    if archive.exists() {
+        fs::remove_file(&archive)?;
+    }
+    let address = format!("{REPOSITORY}/archive/{source}.tar.gz");
+    output(
+        Command::new("curl")
+            .args(["-fsSL", "--retry", "3", "-o"])
+            .arg(&archive)
+            .arg(&address),
+    )
+    .with_context(|| format!("downloading {address}"))?;
+    // The curl of macOS can end with 0 after an error of the server.
+    ensure!(archive.is_file(), "{address} could not be downloaded");
+    let sum = Sha256::digest(fs::read(&archive)?)
+        .iter()
+        .fold(String::new(), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        });
+    let template = fs::read_to_string(root.join(RECIPE).join("meta.yaml"))?;
+    fs::write(
+        folder.join("meta.yaml"),
+        complete(&template, &version, commit, &sum)?,
+    )?;
+    fs::copy(root.join(RECIPE).join("build.sh"), folder.join("build.sh"))?;
+    println!("{}", folder.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +489,24 @@ mod tests {
             .map(|p| text(p, "name"))
             .collect();
         assert_eq!(names, ["deep", "used"]);
+    }
+
+    #[test]
+    fn the_recipe_can_be_completed() {
+        let root = golden::repo_root().unwrap();
+        let template = fs::read_to_string(root.join(RECIPE).join("meta.yaml")).unwrap();
+        let released = complete(&template, "1.2.3", None, "abc").unwrap();
+        assert!(released.contains("{% set version = \"1.2.3\" %}"));
+        assert!(released.contains("sha256: abc\n"));
+        assert!(released.contains("/archive/refs/tags/v{{ version }}.tar.gz"));
+        let tried = complete(&template, "1.2.3", Some("f00"), "abc").unwrap();
+        assert!(tried.contains("/archive/f00.tar.gz"));
+        assert!(complete(&released, "1.2.3", None, "abc").is_err());
+        // Files of the repository that the recipe names.
+        for file in ["LICENSE", "contrib/licences/noodles.txt"] {
+            assert!(template.contains(&format!("- {file}\n")), "{file}");
+            assert!(root.join(file).is_file(), "{file}");
+        }
     }
 
     #[test]
