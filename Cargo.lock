@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "damageprofiler-benches"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "criterion",
  "damageprofiler-core",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "damageprofiler-core"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "crossbeam-channel",
  "libm",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "damageprofiler-rs"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "assert_cmd",
  "clap",
