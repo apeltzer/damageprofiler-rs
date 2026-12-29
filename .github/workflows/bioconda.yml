@@ -1,0 +1,75 @@
+name: Bioconda recipe
+
+# Builds and tests the recipe for Bioconda with Bioconda's own tool, as its CI
+# does: lint, package, and the container that BioContainers makes of it. The
+# sources are those of the commit, since there may be no release. Nothing is
+# uploaded (docs/decisions/0052-bioconda.md).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - contrib/bioconda/**
+      - contrib/licences/**
+      - xtask/src/release.rs
+      - Cargo.lock
+      - .github/workflows/bioconda.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bioconda-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipe:
+    name: Package and container (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-64
+            os: ubuntu-latest
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: bioconda
+          create-args: bioconda-utils=6.1.1
+          condarc: |
+            channels: [conda-forge, bioconda]
+      - name: Write the recipe for this commit
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          cargo xtask release recipe --commit "$COMMIT"
+          printf 'channels:\n  - conda-forge\n  - bioconda\n' > target/bioconda/config.yml
+          cat target/bioconda/recipes/damageprofiler-rs/meta.yaml
+      - name: Lint, build and test
+        shell: bash -el {0}
+        working-directory: target/bioconda
+        run: >
+          bioconda-utils build recipes config.yml --packages damageprofiler-rs
+          --lint --docker --container-build --container-export images
+      # The container on real work: the same files as a build of this commit.
+      - name: Compare with a build of this commit
+        run: |
+          cargo build --release --locked -p damageprofiler-rs
+          ls -l target/bioconda/images
+          for image in target/bioconda/images/*; do
+            docker load -i "$image" | tee loaded.txt
+          done
+          name=$(sed -n 's/^Loaded image: //p' loaded.txt | tail -1)
+          docker images "$name"
+          mkdir -p compare
+          arguments=(profile -i tests/fixtures/simulated.sam --by reference)
+          target/release/damageprofiler-rs "${arguments[@]}" -o compare/here
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" "$name" \
+            damageprofiler-rs "${arguments[@]}" -o compare/container
+          diff -r compare/here compare/container
+          docker run --rm "$name" sh -c '! command -v damageprofiler'

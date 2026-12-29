@@ -137,6 +137,7 @@ A tag starts the workflow `release.yml`, which builds and checks the program for
 7. When the workflow is done, look at the draft on GitHub, download the archive for your machine and run the program.
 8. Upload the packages from the tagged commit: `cargo login`, then `cargo publish --locked -p damageprofiler-core -p damageprofiler-rs`.
 9. Publish the draft on GitHub.
+10. For Bioconda, run `cargo xtask release recipe`. The first time, copy `target/bioconda/recipes/damageprofiler-rs` into a fork of [bioconda-recipes](https://github.com/bioconda/bioconda-recipes) and open a pull request; the container of BioContainers follows by itself. Later versions are proposed there by Bioconda's bot. A change of the recipe goes into `contrib/bioconda` too.
 
 If the workflow fails, nothing has been published: delete the tag, fix the problem and tag again. A version with a hyphen, such as `1.0.0-rc.1`, becomes a pre-release. To build the archives without a release, start the workflow by hand; they are kept with the run for 30 days.
 

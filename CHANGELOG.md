@@ -79,6 +79,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Pictures of the plots, the report and MultiQC in the documentation, which `cargo xtask screenshots` makes from real output.
 - Release automation: a tag builds the program for Linux and macOS on x86_64 and ARM, checks that all four write the same output, and makes a draft of a release with the archives and `SHA256SUMS`. The Linux programs run with glibc 2.17 or later, which every common distribution since CentOS 7 has. Each archive has the licences of the libraries in the program.
 - The packages for crates.io have a README and the licence, and leave out the tests, which need the fixtures of the repository.
+- A recipe for Bioconda in `contrib/bioconda`, to be submitted with the first release. CI builds the package and its container with Bioconda's tool.
 
 ### Fixed
 

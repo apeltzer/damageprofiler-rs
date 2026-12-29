@@ -1,0 +1,54 @@
+{% set name = "damageprofiler-rs" %}
+{% set version = "VERSION" %}
+
+package:
+  name: {{ name }}
+  version: {{ version }}
+
+source:
+  url: https://github.com/apeltzer/{{ name }}/archive/refs/tags/v{{ version }}.tar.gz
+  sha256: SHA256
+
+build:
+  number: 0
+  run_exports:
+    - {{ pin_subpackage(name, max_pin="x") }}
+
+requirements:
+  build:
+    - {{ compiler('c') }}
+    - {{ stdlib('c') }}
+    - {{ compiler('rust') }}
+    - cargo-bundle-licenses
+
+test:
+  source_files:
+    - tests/fixtures/simulated.sam
+  commands:
+    - damageprofiler-rs --version | grep -F "{{ version }}"
+    - damageprofiler-rs profile -i tests/fixtures/simulated.sam -o profile
+    - test -s profile/damageprofiler-rs.json
+    - test -s profile/report.html
+    - damageprofiler-rs legacy -i tests/fixtures/simulated.sam -o legacy
+    # The Java tool has this name in its own package.
+    - test ! -e "${PREFIX}/bin/damageprofiler"
+
+about:
+  home: https://github.com/apeltzer/damageprofiler-rs
+  license: GPL-3.0-or-later
+  license_family: GPL3
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+    # Its packages have no licence file for cargo-bundle-licenses to find.
+    - contrib/licences/noodles.txt
+  summary: Damage patterns of ancient DNA from SAM, BAM and CRAM files, a Rust rewrite of DamageProfiler
+  dev_url: https://github.com/apeltzer/damageprofiler-rs
+  doc_url: https://github.com/apeltzer/damageprofiler-rs/blob/v{{ version }}/docs/index.md
+
+extra:
+  additional-platforms:
+    - linux-aarch64
+    - osx-arm64
+  recipe-maintainers:
+    - apeltzer
