@@ -75,6 +75,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A reference of the output: `docs/files.md` lists every file, and `docs/json` every key of `damageprofiler-rs.json` and `fit.json`, made from their schemas. Tests fail if a file, column or key is not described.
 - `fit.json` has format version 1.0 and a JSON Schema, `schema/fit-1.0.schema.json`. Its content is that of version 0.1.
 - Migration guides for DamageProfiler, mapDamage2 and PMDtools, `docs/migration`: every option of each tool with its counterpart here, or that there is none, and where each output file went.
+- A validation report, `docs/validation.md`: what each feature was compared with, on which data and with what result, the known gaps, and how to repeat it. The version policy lists every compatibility mode.
 
 ### Fixed
 

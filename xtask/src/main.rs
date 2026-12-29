@@ -10,6 +10,8 @@ mod data;
 mod determinism;
 mod differential;
 mod docs;
+#[cfg(test)]
+mod evidence;
 mod golden;
 mod regression;
 mod scale;

@@ -153,7 +153,7 @@ The tolerances for the last three rows are proposals until you approve them (OP-
 
 ### Deviations register
 
-Every place where native behaviour differs from an original is recorded in [docs/deviations.md](docs/deviations.md) with an identifier, an input that shows it, and the mode that restores the original behaviour. The register started in this section with D-01 to D-13 and moved to that file with M1-08; it holds D-01 to D-20 now, all for DamageProfiler 1.1. Identifiers are never reused.
+Every place where native behaviour differs from an original is recorded in [docs/deviations.md](docs/deviations.md) with an identifier, an input that shows it, and the mode that restores the original behaviour. The register started in this section with D-01 to D-13 and moved to that file with M1-08. Identifiers are never reused.
 
 ## 7. Interfaces
 
@@ -617,7 +617,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M8-02 Generated command reference and help screenshots
 - [x] M8-03 Output and JSON reference
 - [x] M8-04 Migration guides for DamageProfiler, mapDamage2, PMDtools
-- [ ] M8-05 Validation report, deviations register, upstream-version policy
+- [x] M8-05 Validation report, deviations register, upstream-version policy
 - [ ] M8-06 Screenshot generation for plots, report and MultiQC
 - [ ] M8-07 Release automation: binaries, checksums, crates.io
 - [ ] M8-08 Bioconda recipe and container
