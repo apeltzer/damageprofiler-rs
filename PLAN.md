@@ -487,6 +487,8 @@ As built with M7-03 ([decision record](docs/decisions/0041-benchmark-inputs.md))
 
 As built with M7-04 ([decision record](docs/decisions/0042-benchmark-comparison.md)): every original is compared with its counterpart after it was timed, and the report shows no time for one that differs by more than the manifest allows. The tasks are timed on files of 15,000 to 3 million reads, because the slowest originals need 20 minutes and more for 10 million.
 
+As built with M7-05 ([decision record](docs/decisions/0043-scaling.md)): Motala12 with 100,000, 1 million and 10 million reads, and 1 to 16 threads on the 10 million. The whole file is not timed.
+
 ### Reporting
 
 `docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. All numbers come from one machine, an Apple M3 Max with 16 cores and 64 GB running macOS (OP-14). The report says so at the top, and says that no Linux timing exists.
@@ -601,7 +603,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M7-02 Harness: hyperfine, hardware capture, machine-readable results
 - [x] M7-03 Dataset preparation: mapping of the raw-read datasets with the paper's recipe, subsample series, MD tags, CRAM conversion, replicated large file; a single-stranded dataset; a differential run against DamageProfiler 1.1 for each prepared file (the rows of the matrix that M1-11 could not cover)
 - [x] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
-- [ ] M7-05 Thread and size scaling
+- [x] M7-05 Thread and size scaling
 - [ ] M7-06 Report with charts and raw data in `docs/benchmarks.md`
 - [ ] M7-07 Benchmark regression job in CI
 
