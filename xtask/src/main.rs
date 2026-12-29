@@ -10,6 +10,7 @@ mod data;
 mod determinism;
 mod differential;
 mod golden;
+mod regression;
 mod scale;
 
 /// Developer tasks for damageprofiler-rs.
@@ -71,6 +72,15 @@ enum Task {
     Bench {
         #[command(subcommand)]
         action: BenchAction,
+    },
+    /// Compare processor time and peak memory of two builds of the tool
+    Regression {
+        /// The program before the change
+        #[arg(long)]
+        base: PathBuf,
+        /// The program with it; without it, the release build of this repository
+        #[arg(long)]
+        head: Option<PathBuf>,
     },
     /// Generate the command reference from the `--help` text
     Docs,
@@ -184,6 +194,9 @@ fn main() -> ExitCode {
                 out,
                 real,
             }))
+        }
+        Task::Regression { base, head } => {
+            report(regression::run(&regression::Options { base, head }))
         }
         Task::Bench { action } => report(match action {
             BenchAction::Check => bench::check(),

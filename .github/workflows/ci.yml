@@ -97,6 +97,39 @@ jobs:
           done
           exit $status
 
+  # Builds the program of the base branch and that of the pull request, and runs
+  # both by turns on this machine (docs/decisions/0044-regression.md).
+  speed:
+    name: Not slower than before
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # The merge of the pull request and, as its first parent, the base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Does the program change?
+        id: changed
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- crates Cargo.toml Cargo.lock \
+              xtask/src/regression.rs .github/workflows/ci.yml; then
+            echo "The program is the same as before." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "program=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.changed.outputs.program
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.program
+      - name: Build both and compare
+        if: steps.changed.outputs.program
+        shell: bash
+        run: |
+          test -x /usr/bin/time || sudo apt-get install -y time
+          git worktree add ../base HEAD^1
+          (cd ../base && cargo build --release -p damageprofiler-rs --target-dir "$GITHUB_WORKSPACE/target/base")
+          cargo xtask regression --base target/base/release/damageprofiler-rs | tee -a "$GITHUB_STEP_SUMMARY"
+
   msrv:
     name: Minimum supported Rust version
     runs-on: ubuntu-latest

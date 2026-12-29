@@ -491,6 +491,8 @@ As built with M7-05 ([decision record](docs/decisions/0043-scaling.md)): Motala1
 
 As built with M7-06: [docs/benchmarks.md](docs/benchmarks.md) is written by `cargo xtask bench report` around its prose, with charts in `docs/images/benchmarks`; a test fails if it does not match the results. For the run with a cold cache, the input was written past the page cache, because clearing it needs administrator rights.
 
+As built with M7-07 ([decision record](docs/decisions/0044-regression.md)): a job of every pull request builds the program before and after the change and runs both by turns on the same machine. It fails if a command takes over 10% more processor time or memory. This replaces the nightly benchmark with a threshold that section 10 had.
+
 ### Reporting
 
 `docs/benchmarks.md` holds the hardware (CPU model, cores, memory, storage, kernel), dataset accessions and checksums, tool versions and digests, exact commands, date, tables and charts, and the raw result files. Where performance varies by data type the report shows it. All numbers come from one machine, an Apple M3 Max with 16 cores and 64 GB running macOS (OP-14). The report says so at the top, and says that no Linux timing exists.
@@ -607,7 +609,7 @@ Each issue is done when its tests pass and, where a reference tool exists, the d
 - [x] M7-04 Tasks T1 to T7 for all tools, with output comparison per run
 - [x] M7-05 Thread and size scaling
 - [x] M7-06 Report with charts and raw data in `docs/benchmarks.md`
-- [ ] M7-07 Benchmark regression job in CI
+- [x] M7-07 Benchmark regression job in CI
 
 ### M8: documentation, packaging, release
 
