@@ -30,24 +30,11 @@ const NO_RELEASE: [(&str, &str); 3] = [
 /// GitHub takes no longer text for a release.
 const LONGEST_NOTES: usize = 125_000;
 
-const MIT: &str = r#"Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-"#;
+/// Packages without a licence file, by their repository, and a copy of the one there.
+const WITHOUT_FILE: [(&str, &str); 1] = [(
+    "https://github.com/zaeleus/noodles",
+    "contrib/licences/noodles.txt",
+)];
 
 fn toml(root: &Path, file: &str) -> Result<toml::Table> {
     let text = fs::read_to_string(root.join(file)).with_context(|| format!("reading {file}"))?;
@@ -269,7 +256,7 @@ fn licence_files(folder: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
 }
 
 /// The licences of all libraries in the program, each text once.
-fn third_party(metadata: &Value, target: &str) -> Result<String> {
+fn third_party(root: &Path, metadata: &Value, target: &str) -> Result<String> {
     let mut page = format!(
         "{PROGRAM} is free software under the GNU General Public License, version 3 or\n\
          later (LICENSE). The program for {target}\n\
@@ -298,21 +285,12 @@ fn third_party(metadata: &Value, target: &str) -> Result<String> {
             add(text.trim().to_owned(), &name);
         }
         if files.is_empty() {
-            // The noodles packages.
-            ensure!(
-                licence == "MIT",
-                "{name} comes without the text of its licence, {licence}"
-            );
-            let authors: Vec<&str> = package["authors"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            let text = format!(
-                "MIT License (the package has no licence file; its authors are {})\n\n{MIT}",
-                authors.join(", ")
-            );
+            let (_, copy) = WITHOUT_FILE
+                .iter()
+                .find(|(repository, _)| text(package, "repository") == *repository)
+                .with_context(|| format!("{name} comes without the text of its licence"))?;
+            let text =
+                fs::read_to_string(root.join(copy)).with_context(|| format!("reading {copy}"))?;
             add(text.trim().to_owned(), &name);
         }
     }
@@ -356,7 +334,7 @@ pub fn archive(target: &str, binary: &Path, out: &Path) -> Result<()> {
     let metadata: Value = serde_json::from_str(&metadata)?;
     fs::write(
         folder.join("LICENSES-THIRD-PARTY.txt"),
-        third_party(&metadata, target)?,
+        third_party(&root, &metadata, target)?,
     )?;
     let sysroot = output(Command::new("rustc").args(["--print", "sysroot"]))?;
     let rust = Path::new(sysroot.trim()).join("share/doc/rust/COPYRIGHT-library.html");

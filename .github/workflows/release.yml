@@ -79,7 +79,7 @@ jobs:
           rust=$(rustc --print sysroot)
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:$PWD" -w "$PWD" -v "$rust:$rust:ro" \
-            -e "PATH=$rust/bin:/opt/rh/devtoolset-10/root/usr/bin:/usr/bin:/bin" \
+            -e "PATH=$rust/bin:/opt/rh/devtoolset-10/root/usr/bin:/usr/local/bin:/usr/bin:/bin" \
             -e "CARGO_HOME=$PWD/target/cargo-home" -e CARGO_TERM_COLOR \
             "$IMAGE" cargo build --release --locked -p damageprofiler-rs --target "$TARGET"
           docker run --rm -v "$PWD/target/$TARGET/release:/program:ro" "$IMAGE" \
