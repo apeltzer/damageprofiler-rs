@@ -305,6 +305,10 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
             .and_then(|name| name.to_str())
             .expect("a name in UTF-8")
             .to_owned();
+        // That of `fit.json` is checked in `documented.rs`.
+        if name.starts_with("fit-") {
+            continue;
+        }
         let version = name
             .strip_prefix("damageprofiler-rs-")
             .and_then(|rest| rest.strip_suffix(".schema.json"))
@@ -325,8 +329,8 @@ fn the_schema_is_a_schema_of_draft_2020_12() {
             )
         );
         assert_eq!(
-            schema["properties"]["format_version"],
-            json!({ "const": version }),
+            schema["properties"]["format_version"]["const"],
+            json!(version),
             "{name}"
         );
         versions.push(version.to_owned());
@@ -351,8 +355,8 @@ fn the_schema_is_that_of_the_version_written() {
         format!("https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/{name}")
     );
     assert_eq!(
-        schema["properties"]["format_version"],
-        json!({ "const": FORMAT_VERSION })
+        schema["properties"]["format_version"]["const"],
+        json!(FORMAT_VERSION)
     );
     assert!(
         schema_path().ends_with(&name),

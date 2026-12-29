@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/fit-1.0.schema.json",
+  "title": "fit.json, format 1.0",
+  "description": "What `damageprofiler-rs fit` writes: the settings, and for all reads and for each group of them the parameters of the damage model, the exponential decay and, with --mcmc, the posterior distribution and the probabilities of damage. Described in docs/fit-output.md. A key added raises the second number of format_version; anything else that changes raises the first.",
+  "type": "object",
+  "required": ["tool_name", "tool_version", "format_version", "input", "settings", "strata"],
+  "additionalProperties": false,
+  "properties": {
+    "tool_name": { "const": "damageprofiler-rs", "description": "Always the same, to recognise the file." },
+    "tool_version": { "type": "string", "description": "The version of the program that wrote the file." },
+    "format_version": { "const": "1.0", "description": "The version of this layout." },
+    "input": { "type": "string", "description": "The summary file of `profile` as it was named on the command line; `-` for standard input." },
+    "settings": { "$ref": "#/$defs/settings", "description": "How the run was set: the options, with their defaults where they were not given." },
+    "strata": {
+      "type": "array",
+      "description": "All reads first, then each group of the summary file, in its order.",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/stratum" }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "share": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "settings": {
+      "type": "object",
+      "required": ["command", "positions", "substitutions", "composition", "nicks", "different_overhangs", "ends", "confidence"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "const": "fit", "description": "The command that wrote the file." },
+        "positions": { "type": "integer", "minimum": 1, "description": "Positions from each end that were fitted." },
+        "substitutions": { "enum": ["hky85", "jukes-cantor"], "description": "The model of the substitutions that are not damage." },
+        "composition": {
+          "description": "The bases whose shares are taken as those of the genome.",
+          "type": "object",
+          "required": ["from", "A", "C", "G", "T"],
+          "additionalProperties": false,
+          "properties": {
+            "from": { "enum": ["reference", "reads", "equal"], "description": "The reference sequences; the reference bases under the reads if `profile` had no reference; or equal with Jukes and Cantor, which takes all bases as equally frequent." },
+            "A": { "$ref": "#/$defs/count", "description": "How many of them are this one." },
+            "C": { "$ref": "#/$defs/count", "description": "How many of them are this one." },
+            "G": { "$ref": "#/$defs/count", "description": "How many of them are this one." },
+            "T": { "$ref": "#/$defs/count", "description": "How many of them are this one." }
+          }
+        },
+        "nicks": { "$ref": "#/$defs/nicks", "description": "Where the share of the damage that shows as C>T was to come from, as --nicks says." },
+        "different_overhangs": { "type": "boolean", "description": "Whether the overhangs of the 3' end were fitted on their own." },
+        "ends": { "enum": ["both", "5p", "3p"], "description": "The ends that were fitted." },
+        "confidence": { "const": 0.95, "description": "What the intervals cover." },
+        "mcmc": {
+          "description": "The settings of --mcmc; not there without it.",
+          "type": "object",
+          "required": ["seed", "iterations", "burn_in", "adjust", "varying_dispersion"],
+          "additionalProperties": false,
+          "properties": {
+            "seed": { "$ref": "#/$defs/count", "description": "Seed of the random numbers." },
+            "iterations": { "type": "integer", "minimum": 1, "description": "Iterations that were kept." },
+            "burn_in": { "$ref": "#/$defs/count", "description": "Iterations of each round of burn-in." },
+            "adjust": { "$ref": "#/$defs/count", "description": "Rounds of burn-in after which the steps were adjusted." },
+            "varying_dispersion": { "type": "boolean", "description": "Whether the dispersion of the lengths of overhangs was drawn too." }
+          }
+        }
+      }
+    },
+    "nicks": { "enum": ["smoothed", "raw", "fixed"] },
+    "stratum": {
+      "type": "object",
+      "required": ["name", "reads", "nicks", "log_likelihood", "parameters", "decay"],
+      "additionalProperties": false,
+      "dependentRequired": { "posterior": ["correction"], "correction": ["posterior"] },
+      "properties": {
+        "name": { "type": "string", "description": "all, or the name of the group as in the summary file." },
+        "reads": { "$ref": "#/$defs/count", "description": "Its reads." },
+        "nicks": { "$ref": "#/$defs/nicks", "description": "Where that share came from: fixed if the data had too little for settings.nicks." },
+        "log_likelihood": { "type": ["number", "null"], "description": "Of the fitted damage model; null if there was nothing to fit." },
+        "parameters": {
+          "description": "The damage model, as in fit.tsv. Which parameters are there depends on the options.",
+          "type": "object",
+          "required": ["theta", "delta_d", "delta_s", "lambda"],
+          "additionalProperties": false,
+          "properties": {
+            "theta": { "$ref": "#/$defs/estimate", "description": "Substitutions between the sample and the reference, per base." },
+            "rho": { "$ref": "#/$defs/estimate", "description": "The rate of transversions relative to that of transitions; not there with Jukes and Cantor." },
+            "delta_d": { "$ref": "#/$defs/estimate", "description": "The probability that a C in the double-stranded part is deaminated." },
+            "delta_s": { "$ref": "#/$defs/estimate", "description": "The same in the single-stranded overhangs." },
+            "lambda": { "$ref": "#/$defs/estimate", "description": "The probability that an overhang ends at a base." },
+            "lambda_right": { "$ref": "#/$defs/estimate", "description": "The same at the 3' end; only with different_overhangs." }
+          }
+        },
+        "decay": {
+          "description": "The exponential decay and its test, as in decay.tsv.",
+          "type": "object",
+          "required": ["covered", "damaged", "amplitude", "decay", "background", "constant", "statistic", "p_value", "q_value"],
+          "additionalProperties": false,
+          "properties": {
+            "covered": { "$ref": "#/$defs/count", "description": "Reference bases that can show the damage of the library." },
+            "damaged": { "$ref": "#/$defs/count", "description": "Those of them that do." },
+            "amplitude": { "$ref": "#/$defs/estimate", "description": "How much more frequent damage is at the first base than far from the end." },
+            "decay": { "$ref": "#/$defs/estimate", "description": "The share of that which is lost from one position to the next." },
+            "background": { "$ref": "#/$defs/estimate", "description": "The frequency far from the ends." },
+            "constant": { "$ref": "#/$defs/share", "description": "The frequency if it is the same at every position; null without a base that can show damage." },
+            "statistic": { "type": ["number", "null"], "minimum": 0, "description": "Twice the difference of the log-likelihoods of the curve and the constant; null without such a base." },
+            "p_value": { "$ref": "#/$defs/share", "description": "How likely such a statistic is without decay; null without such a base." },
+            "q_value": { "$ref": "#/$defs/share", "description": "The p-value adjusted for the number of groups; null for all reads." }
+          }
+        },
+        "posterior": {
+          "description": "The posterior distribution of each parameter, as in posterior.tsv; null if there was nothing to fit, and not there without --mcmc.",
+          "type": ["object", "null"],
+          "propertyNames": { "enum": ["theta", "rho", "delta_d", "delta_s", "lambda", "lambda_right", "dispersion"] },
+          "additionalProperties": { "$ref": "#/$defs/draws" }
+        },
+        "correction": {
+          "description": "How likely a substitution is damage, as in correction.tsv; null if there was nothing to fit, and not there without --mcmc.",
+          "type": ["object", "null"],
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "5p": { "$ref": "#/$defs/correction_at_end", "description": "From this end, if it was fitted." },
+            "3p": { "$ref": "#/$defs/correction_at_end", "description": "From this end, if it was fitted." }
+          }
+        }
+      }
+    },
+    "estimate": {
+      "type": "object",
+      "required": ["estimate", "lower", "upper"],
+      "additionalProperties": false,
+      "properties": {
+        "estimate": { "type": ["number", "null"], "minimum": 0, "description": "The most likely value; null if the data say nothing of it, or if it is infinite, with lower above 0." },
+        "lower": { "type": ["number", "null"], "minimum": 0, "description": "The lower end of the 95% confidence interval; null if it is infinite." },
+        "upper": { "type": ["number", "null"], "minimum": 0, "description": "The upper end; null if it is infinite." }
+      }
+    },
+    "draws": {
+      "type": "object",
+      "required": ["mean", "sd", "median", "lower", "upper", "effective_draws", "acceptance"],
+      "additionalProperties": false,
+      "properties": {
+        "mean": { "type": "number", "minimum": 0, "description": "The mean of the draws." },
+        "sd": { "type": "number", "minimum": 0, "description": "Their standard deviation." },
+        "median": { "type": "number", "minimum": 0, "description": "Their median." },
+        "lower": { "type": "number", "minimum": 0, "description": "The lower end of their central 95%." },
+        "upper": { "type": "number", "minimum": 0, "description": "The upper end." },
+        "effective_draws": { "type": "number", "minimum": 0, "description": "How many independent draws would give the mean as precisely." },
+        "acceptance": { "type": "number", "minimum": 0, "maximum": 1, "description": "The share of draws that differ from the one before." }
+      }
+    },
+    "correction_at_end": {
+      "type": "object",
+      "required": ["C>T", "G>A"],
+      "additionalProperties": false,
+      "properties": {
+        "C>T": { "$ref": "#/$defs/probabilities", "description": "For a T over a reference C at each position, the first from the end first." },
+        "G>A": { "$ref": "#/$defs/probabilities", "description": "For an A over a reference G at each position, the first from the end first." }
+      }
+    },
+    "probabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "number", "minimum": 0, "maximum": 1 }
+    }
+  }
+}

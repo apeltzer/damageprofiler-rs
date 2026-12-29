@@ -291,8 +291,9 @@ One row per end and position, both strands together.
 
 | Column | Content |
 | --- | --- |
+| `end`, `position` | As in `counts.tsv` |
 | `A`, `C`, `G`, `T` | How often this reference base was under an `A`, `C`, `G` or `T` of the read |
-| `A>C` … `T>G` | The share of that reference base which the read shows as the other base: the count of the pair divided by the column of the reference base. `NA` where that column is 0 |
+| `A>C`, `A>G`, `A>T`, `C>A`, `C>G`, `C>T`, `G>A`, `G>C`, `G>T`, `T>A`, `T>C`, `T>G` | The share of that reference base which the read shows as the other base: the count of the pair divided by the column of the reference base. `NA` where that column is 0 |
 
 `C>T` at the 5' end and `G>A` at the 3' end are the damage curves of a double-stranded library. For reads without clipped bases, insertions and deletions they are the numbers of DamageProfiler's `5pCtoT_freq.txt` and `3pGtoA_freq.txt`.
 
@@ -316,7 +317,7 @@ This is the `NM` tag that `samtools calmd` writes, with one difference: samtools
 
 ### `composition.tsv`
 
-One row per group, end, strand and position with the number of read bases `A`, `C`, `G`, `T` and `N` there. Inserted bases are in it; clipped bases and deletions are not.
+One row per group, `end`, `strand` and `position` with the number of read bases `A`, `C`, `G`, `T` and `N` there. Inserted bases are in it; clipped bases and deletions are not.
 
 With `-r`, rows with negative positions come before them, with the bases of the reference next to the molecule: at the 5' end, -1 is the reference base just before the molecule's first base, -2 the one before that; at the 3' end, -1 is the base just after its last base. They are taken on the strand of the molecule, so for a reverse-strand read they are complemented and the 5' side is the right one on the reference. `N` counts every base of the FASTA other than `A`, `C`, `G` and `T`, in either case. `--around N` sets how many positions, 10 unless given and at most 1,000; `--around 0` leaves the rows out, and so does a run without `-r`, where `--around` above 0 is an error on the command line.
 
@@ -411,7 +412,7 @@ What was run, what happened to the reads, and for all reads and each group a sum
 
 The other frequencies of `frequencies.tsv` follow from `counts`: the count of a pair, both strands and all contexts together, divided by how often the reference base was under an `A`, `C`, `G` or `T` of the read. A group too small for the tables, which `strata.tsv` lists, is not in the file.
 
-**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.8.schema.json`](../schema/damageprofiler-rs-1.8.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.8.schema.json. The schema refuses every key that it does not describe.
+**Schema.** The JSON Schema [`schema/damageprofiler-rs-1.8.schema.json`](../schema/damageprofiler-rs-1.8.schema.json) (draft 2020-12) describes the file. Its identifier is its address, https://raw.githubusercontent.com/apeltzer/damageprofiler-rs/main/schema/damageprofiler-rs-1.8.schema.json. The schema refuses every key that it does not describe. [Every key on one page](json/summary.md).
 
 **Versions.** `format_version` says which layout a file has. A key added, or a name added to those that a list can hold, raises the second number, and a program written for the first can pass over keys and names it does not know. Anything else, a key removed or renamed or a value that means something else, raises the first. The schema of every version stays in `schema/`: a file of 1.4 does not fit the schema of 1.3, which refuses its new key.
 
