@@ -33,6 +33,8 @@ if [ "${1:-}" = --update-snapshot ]; then
 else
     options=(--ci)
 fi
+# This downloads nf-test's plugins, which the two runs below share.
+nf-test list "$ours" >/dev/null
 # Both modules at once, each with a folder of its own
 running=()
 for name in legacy profile; do
