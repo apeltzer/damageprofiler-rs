@@ -1,0 +1,183 @@
+name: Release
+
+# Builds the program for each platform, checks it and packs it. A tag such as
+# v1.0.0 also makes a draft of a release with these files, which only the
+# maintainers see until one of them publishes it by hand. Nothing goes to
+# crates.io from here (docs/decisions/0051-release-automation.md; the steps of
+# a release are in CONTRIBUTING.md).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - xtask/src/release.rs
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/README.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Version and packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Is everything ready for this version?
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: cargo xtask release check ${TAG:+--tag "$TAG"}
+      # Builds both packages from what would be uploaded, and uploads nothing.
+      - run: cargo publish --dry-run --locked -p damageprofiler-core -p damageprofiler-rs
+
+  # No cache: what is released is built from the sources alone.
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    env:
+      TARGET: ${{ matrix.target }}
+      # The oldest macOS that runs on Apple silicon.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install the C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p damageprofiler-rs --target "$TARGET"
+      - name: Does it need anything of the system?
+        run: |
+          program=target/$TARGET/release/damageprofiler-rs
+          if [ "$RUNNER_OS" = Linux ]; then
+            file "$program"
+            # Static programs have no interpreter and need no library.
+            if readelf --program-headers --dynamic "$program" | grep -E 'INTERP|NEEDED'; then
+              exit 1
+            fi
+          else
+            otool -L "$program"
+            if otool -L "$program" | tail -n +2 | grep -vE '^\s+/(usr/lib|System)/'; then
+              exit 1
+            fi
+            vtool -show-build "$program"
+            vtool -show-build "$program" | grep -qE '(minos|version) 11\.0'
+          fi
+      - run: cargo xtask release archive --target "$TARGET" --binary "target/$TARGET/release/damageprofiler-rs"
+      # The program as it is in the archive, on every fixture.
+      - name: Run it
+        run: |
+          mkdir unpacked
+          tar -xzf target/dist/*.tar.gz -C unpacked --strip-components 1
+          ls -l unpacked
+          cargo xtask determinism --binary "$PWD/unpacked/damageprofiler-rs" --out "checksums/$TARGET.tsv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: target/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: output-${{ matrix.target }}
+          path: checksums/
+          if-no-files-found: error
+          retention-days: 7
+
+  collect:
+    name: Same output, and checksums
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Compare the output of the programs
+        run: |
+          lists=(output-*/*.tsv)
+          test "${#lists[@]}" -eq 4
+          for list in "${lists[@]:1}"; do
+            diff -u "${lists[0]}" "$list"
+          done
+      - name: List the checksums
+        run: |
+          mkdir release
+          mv archive-*/*.tar.gz release/
+          cd release
+          test "$(ls | wc -l)" -eq 4
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          retention-days: 30
+
+  draft:
+    name: Draft of the release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: collect
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - run: cargo xtask release notes > notes.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          options=(--draft --verify-tag --title "$TAG" --notes-file notes.md)
+          case "$TAG" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$TAG" "${options[@]}" release/*
+
+  temporary:
+    name: Static against dynamic (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: x86_64-unknown-linux-musl, os: ubuntu-latest}
+          - {target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools time
+      - run: cargo build --release --locked -p damageprofiler-rs --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p damageprofiler-rs
+      - run: cargo xtask regression --base target/release/damageprofiler-rs --head target/${{ matrix.target }}/release/damageprofiler-rs || true
+      - run: |
+          cp target/${{ matrix.target }}/release/damageprofiler-rs tests/fixtures/simulated.sam /tmp/
+          for image in centos:7 alpine:3; do
+            docker run --rm -v /tmp:/t $image /t/damageprofiler-rs profile -i /t/simulated.sam -o /tmp/out && echo "$image ok"
+          done

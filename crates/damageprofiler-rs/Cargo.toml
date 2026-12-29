@@ -9,6 +9,8 @@ repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
+# They need the fixtures of the repository.
+exclude = ["/tests"]
 
 [[bin]]
 name = "damageprofiler-rs"

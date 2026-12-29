@@ -14,6 +14,7 @@ mod docs;
 mod evidence;
 mod golden;
 mod regression;
+mod release;
 mod scale;
 mod screenshots;
 mod tutorials;
@@ -106,6 +107,35 @@ enum Task {
         /// Write nothing; fail if the plots are out of date. Needs neither `MultiQC` nor Chrome
         #[arg(long)]
         check: bool,
+    },
+    /// What the workflow `release.yml` needs: the check before a release, its notes and archives
+    Release {
+        #[command(subcommand)]
+        action: ReleaseAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReleaseAction {
+    /// Check that every place has the same version, and with a tag that all is ready for it
+    Check {
+        /// The tag of the release, such as v1.0.0
+        #[arg(long)]
+        tag: Option<String>,
+    },
+    /// Print the section of `CHANGELOG.md` for the version
+    Notes,
+    /// Pack a built program and its licences into a `.tar.gz` file
+    Archive {
+        /// The platform it was built for, as Rust calls it
+        #[arg(long)]
+        target: String,
+        /// The program; it has to run on this machine
+        #[arg(long)]
+        binary: PathBuf,
+        /// The folder for the archive
+        #[arg(long, default_value = "target/dist")]
+        out: PathBuf,
     },
 }
 
@@ -247,5 +277,14 @@ fn main() -> ExitCode {
         Task::Tutorials { write, filter } => report(tutorials::run(filter.as_deref(), write)),
         Task::Docs { check } => report(docs::run(check)),
         Task::Screenshots { check } => report(screenshots::run(check)),
+        Task::Release { action } => report(match action {
+            ReleaseAction::Check { tag } => release::check(tag.as_deref()),
+            ReleaseAction::Notes => release::notes(),
+            ReleaseAction::Archive {
+                target,
+                binary,
+                out,
+            } => release::archive(&target, &binary, &out),
+        }),
     }
 }
