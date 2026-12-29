@@ -7,7 +7,7 @@ Fast damage pattern profiling for ancient DNA: a Rust rewrite of [DamageProfiler
 ## What it will be
 
 - A drop-in replacement for the Java DamageProfiler 1.1: same command line, same output files, same numbers, so the existing MultiQC module and nf-core module keep working.
-- Much faster, with memory use that does not grow with the number of reads or the size of the reference.
+- Much faster, with memory use that does not grow with the number of reads. [docs/benchmarks.md](docs/benchmarks.md) has the times next to those of the original tools.
 - A superset that also covers what [mapDamage2](https://github.com/ginolhac/mapDamage) and [PMDtools](https://github.com/pontussk/PMDtools) offer: flanking base composition, damage model estimation, base-quality rescaling, PMD scores and filtering, CpG and UDG-aware counting, single-stranded libraries.
 
 The scope, the compatibility rules and the test and benchmark strategy are in [PLAN.md](PLAN.md). What was learned about the original tools is in [docs/research/reference-tools.md](docs/research/reference-tools.md). Decisions with their evidence are in [docs/decisions](docs/decisions).
@@ -121,7 +121,7 @@ With `--emit mapdamage-2.2.3`, `profile` also writes four tables of mapDamage 2.
 
 ## Validation status
 
-No comparison of speed or memory with the original tools has been measured yet. How this tool's own time changes with the number of threads, on three files and one machine, is in [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md), and how it was before that work in [docs/decisions/0002-threads.md](docs/decisions/0002-threads.md). This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
+Speed and memory next to the original tools, on one machine, are in [docs/benchmarks.md](docs/benchmarks.md). How this tool's own time changes with the number of threads, on three files and one machine, is in [docs/decisions/0007-speed.md](docs/decisions/0007-speed.md), and how it was before that work in [docs/decisions/0002-threads.md](docs/decisions/0002-threads.md). This section lists, per feature, the version of the original it was compared with, the datasets, the commands and the date.
 
 | Feature | Compared with | Data | Result | Date |
 | --- | --- | --- | --- | --- |

@@ -452,7 +452,7 @@ const SURFACE: &str = "#ffffff";
 const INK: &str = "#191919";
 const SOFT: &str = "#666666";
 const GRID: &str = "#e6e6e6";
-/// Ours, in every chart; the original tools of a line chart follow in this order.
+/// Ours, DamageProfiler, metaDMG, and the one other tool of a line chart.
 const SERIES: [&str; 4] = ["#257de0", "#f47230", "#00b894", "#6a4ce2"];
 const OTHERS: &str = "#8c8c8c";
 
@@ -591,6 +591,7 @@ fn dots(title: &str, below: &str, marks: &[Mark], tick: &dyn Fn(f64) -> String) 
 
 struct Line {
     name: String,
+    ink: &'static str,
     points: Vec<(f64, f64)>,
 }
 
@@ -633,7 +634,8 @@ fn lines(
         );
     }
     let mut x = 20.0;
-    for (line, ink) in series.iter().zip(SERIES) {
+    for line in series {
+        let ink = line.ink;
         svg.line((x, 72.0), (x + 18.0, 72.0), ink, 2.0);
         svg.text((x + 25.0, 76.0), "start", (INK, 12, 400), &line.name);
         #[allow(clippy::cast_precision_loss)]
@@ -723,7 +725,7 @@ const SCALED: [&str; 4] = [
     "t1-mapdamage",
 ];
 const THREADS_ON: &str = "motala12-10m";
-const THREADED: [&str; 4] = ["t1-profile", "t1-legacy", "t1-metadmg", "t1-pmdshodh"];
+const THREADED: [&str; 3] = ["t1-profile", "t1-metadmg", "t1-pmdshodh"];
 /// Of one sample, so that nothing but the size differs.
 const SIZES: [&str; 3] = ["motala12-100k", "motala12-1m", "motala12-10m"];
 
@@ -761,7 +763,14 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
         } else {
             results.tool(&command.tool)
         };
-        (points.len() > 1).then_some(Line { name, points })
+        // A tool has the same colour in every chart.
+        let ink = SERIES[match command.tool.as_str() {
+            OURS => 0,
+            "damageprofiler" => 1,
+            "metadmg" => 2,
+            _ => 3,
+        }];
+        (points.len() > 1).then_some(Line { name, ink, points })
     };
     let command = |id: &str| results.manifest.command.iter().find(|c| c.id == id);
     let series: Vec<Line> = THREADED
@@ -773,8 +782,8 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
                 .thread_series
                 .iter()
                 .filter_map(|n| {
-                    let m = results.measurement(id, THREADS_ON, *n)?;
-                    Some((f64::from(*n), wall(&m.runs)?))
+                    let seconds = results.wall(command(id)?, THREADS_ON, *n)?;
+                    Some((f64::from(*n), seconds))
                 })
                 .collect();
             line(id, points)
@@ -821,7 +830,7 @@ fn charts(results: &Results, page: &str) -> Vec<(String, String)> {
         .iter()
         .filter_map(|input| {
             let n = reads(input)?;
-            Some((n, format!("{:.1} million", n / 1e6)))
+            Some((n, format!("{} million", (n / 1e5).round() / 10.0)))
         })
         .collect();
     if series.len() > 1 && ticks.len() > 1 {
