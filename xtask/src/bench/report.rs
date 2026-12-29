@@ -341,8 +341,8 @@ fn paper(results: &Results) -> String {
         ("tu7", 3.3, 2.0),
         ("jk2134", 4.2, 2.1),
         ("jorgen533", 28.3, 6.1),
-        // All 94.8 million reads there, 10 million here.
-        ("motala12-10m", 7603.6, 803.7),
+        // All 94.8 million reads there, 1 million here.
+        ("motala12-1m", 7603.6, 803.7),
     ];
     let mut text = "| Input | mapDamage against DamageProfiler, in the paper | Here | mapDamage against `profile` | DamageProfiler against `legacy` |\n\
         | --- | ---: | ---: | ---: | ---: |\n"

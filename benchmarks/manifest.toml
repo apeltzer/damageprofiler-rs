@@ -13,12 +13,12 @@
 # long that takes decides how often hyperfine runs it afterwards.
 runs = 5
 # From `long_minutes` on.
-long_minutes = 10
+long_minutes = 2
 long_runs = 3
 # From `single_minutes` on, the first run is the only one.
-single_minutes = 30
+single_minutes = 5
 # A run is stopped after this long, and reported as such.
-limit_minutes = 90
+limit_minutes = 30
 # The headline comparison is single-threaded.
 threads = 1
 # The series on threads (M7-05), for the tools whose commands take {threads}.
@@ -366,19 +366,19 @@ make = ["$PREPARE map single hs37d5 gretzinger-i20653/ERR10036263"]
 # ---------------------------------------------------------------------------
 # Tasks
 #
-# Each has the inputs it is timed on, of up to 10 million reads: some originals
-# need hours for the whole of Motala12 (94.8 million). `try` is the small one the commands are
+# Each has the inputs it is timed on, of up to 3 million reads: some originals
+# need half an hour for 10 million. Those are for the series on size and threads. `try` is the small one the commands are
 # checked on.
 # ---------------------------------------------------------------------------
 
 [tasks.T1]
 title = "Damage profile, tables only"
-inputs = ["tu7", "jk2134", "jorgen533", "motala12-10m", "hg00096-chr20", "barley-tu1117"]
+inputs = ["tu7", "jk2134", "jorgen533", "motala12-1m", "hg00096-chr20", "barley-tu1117"]
 try = "jk2067-chr20-21"
 
 [tasks.T2]
 title = "Default run as users start it, with plots"
-inputs = ["tu7", "jk2134", "jorgen533", "motala12-10m"]
+inputs = ["tu7", "jk2134", "jorgen533", "motala12-1m"]
 try = "jk2067-chr20-21"
 
 [tasks.T3]
@@ -388,22 +388,22 @@ try = "jk2067-chr20-21"
 
 [tasks.T4]
 title = "Estimating the damage model"
-inputs = ["jorgen533", "motala12-10m"]
+inputs = ["jorgen533", "motala12-1m"]
 try = "jk2067-chr20-21"
 
 [tasks.T5]
 title = "Rescaling base qualities"
-inputs = ["jorgen533", "motala12-10m"]
+inputs = ["jorgen533", "motala12-1m"]
 try = "jk2067-chr20-21"
 
 [tasks.T6]
 title = "Scoring reads for damage and filtering by score"
-inputs = ["jorgen533", "motala12-10m", "hg00096-chr20"]
+inputs = ["jorgen533", "motala12-1m", "hg00096-chr20"]
 try = "jk2067-chr20-21"
 
 [tasks.T7]
 title = "Trimming and masking the ends of reads"
-inputs = ["jorgen533", "motala12-10m", "hg00096-chr20"]
+inputs = ["jorgen533", "motala12-1m", "hg00096-chr20"]
 try = "jk2067-chr20-21"
 
 # ---------------------------------------------------------------------------
@@ -491,14 +491,17 @@ tool = "pmdtools"
 run = ["samtools view reads.bam | pmdtools --deamination > out/deamination.txt"]
 outputs = ["deamination.txt"]
 counterpart = "t1-profile-pmdtools"
-same = "the table of deamination.txt"
+same = "every number of deamination.txt, apart from reads with a deletion and a clip or insertion, whose bases PMDtools pairs wrongly (D-29)"
 check = "pmdtools"
+allow = 0.005
 
 [[command]]
 id = "t1-profile"
 task = "T1"
 tool = "damageprofiler-rs"
-run = ["damageprofiler-rs profile -i reads.bam -o out --window 25 --no-plots --no-report -@ {threads}"]
+# pmdshodh and metaDMG count each read of an unmerged pair as a molecule of its
+# own. Without --pairs reads, the pair is one fragment.
+run = ["damageprofiler-rs profile -i reads.bam -o out --pairs reads --window 25 --no-plots --no-report -@ {threads}"]
 outputs = ["counts.tsv", "frequencies.tsv", "damageprofiler-rs.json"]
 
 [[command]]
@@ -508,9 +511,9 @@ tool = "bam2prof"
 run = ["bam2prof -classic -length 25 -minl 0 -paired -o out/profile reads.bam"]
 outputs = ["profile"]
 counterpart = "t1-profile"
-same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
+same = "C>T at the 5' end and G>A at the 3' end, the same for merged and single reads; of a pair it counts the 5' end of the first read and the 3' end of the second only"
 check = "frequencies"
-allow = 0.01
+allow = 0.005
 differs = ["writes the two substitution profiles only, no lengths, edit distances or composition"]
 
 [[command]]
@@ -522,7 +525,7 @@ outputs = ["damage.json"]
 counterpart = "t1-profile"
 same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
 check = "frequencies"
-allow = 0.01
+allow = 0.001
 differs = ["also scores every read, for its histogram of scores"]
 
 [[command]]
@@ -535,7 +538,7 @@ outputs = ["damage.bdamage.gz"]
 counterpart = "t1-profile"
 same = "C>T at the 5' end and G>A at the 3' end, within the difference of the read filters"
 check = "frequencies"
-allow = 0.01
+allow = 0.001
 differs = ["needs the reads grouped by name"]
 
 # T2 ------------------------------------------------------------------------
@@ -635,7 +638,7 @@ outputs = ["profile"]
 counterpart = "t3-profile"
 same = "C>T at the 5' end and G>A at the 3' end of every reference, within the difference of the read filters"
 check = "frequencies"
-allow = 0.01
+allow = 0.001
 differs = ["writes the two substitution profiles only, no lengths, edit distances or composition"]
 
 [[command]]
@@ -648,7 +651,7 @@ outputs = ["damage.bdamage.gz"]
 counterpart = "t3-profile"
 same = "C>T at the 5' end and G>A at the 3' end of every reference, within the difference of the read filters"
 check = "frequencies"
-allow = 0.01
+allow = 0.001
 differs = ["needs the reads grouped by name"]
 
 [[command]]
@@ -870,7 +873,7 @@ outputs = ["scores.txt"]
 counterpart = "t6-score-table"
 same = "a score for every read; the models differ, so the scores are only correlated"
 check = "scores"
-allow = 0.5
+allow = 0.1
 differs = ["writes scores and cannot filter"]
 
 # T7 ------------------------------------------------------------------------

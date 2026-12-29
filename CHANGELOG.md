@@ -66,6 +66,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Benchmark manifest `benchmarks/manifest.toml`: 46 commands of 12 tools for the seven tasks of the plan, each command of an original tool with its counterpart here. `cargo xtask bench setup` installs the originals as native programs for macOS on Apple silicon, from a lock file and pinned sources, and `cargo xtask bench try` runs every command once.
 - Benchmark harness: `cargo xtask bench run` times the commands with hyperfine 2 and keeps wall time, processor time and peak memory of every run in `benchmarks/results`, with a description of the machine.
 - Benchmark inputs: `cargo xtask bench prepare` makes 21 files from public data with pinned tools, among them four of the five samples of the DamageProfiler paper, a single-stranded library, a barley genome and a metagenome. `--verify` compares DamageProfiler 1.1 with `legacy` on each, byte for byte. The files are listed in `benchmarks/inputs.md`.
+- Benchmark comparisons: after every timing, the output of an original tool is compared with that of its counterpart, and `cargo xtask bench report` shows no time for a command whose output differs by more than the manifest allows. The timings of all seven tasks are in `benchmarks/results`.
 
 ### Fixed
 

@@ -1,0 +1,65 @@
+{
+  "barley-tu1117": {
+    "reads": 692464
+  },
+  "calculus-b61": {
+    "reads": 945005
+  },
+  "gretzinger-i20653": {
+    "reads": 2751580
+  },
+  "hg00096-chr20": {
+    "reads": 2924253
+  },
+  "jk2067-chr20-21": {
+    "reads": 4233
+  },
+  "jk2134": {
+    "reads": 30067
+  },
+  "jk2134-bowtie2": {
+    "reads": 29879
+  },
+  "jk2134-bwa-mem": {
+    "reads": 30117
+  },
+  "jk2134-minimap2": {
+    "reads": 23664
+  },
+  "jorgen533": {
+    "reads": 15438
+  },
+  "jorgen533-udg": {
+    "reads": 27944
+  },
+  "motala12": {
+    "reads": 94818734
+  },
+  "motala12-100k": {
+    "reads": 100084
+  },
+  "motala12-10m": {
+    "reads": 10001600
+  },
+  "motala12-10m-cram": {
+    "reads": 10001600
+  },
+  "motala12-1m": {
+    "reads": 1000660
+  },
+  "post6-two-colour": {
+    "reads": 92010
+  },
+  "post6-udg-half": {
+    "reads": 73894
+  },
+  "tu7": {
+    "reads": 21321
+  },
+  "wolf-bgiseq": {
+    "reads": 1576126
+  },
+  "wolf-hiseq": {
+    "reads": 1640892
+  }
+}
