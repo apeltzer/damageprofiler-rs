@@ -22,8 +22,8 @@ The machine is a laptop chip with 12 performance and 4 efficiency cores, so 16 t
 
 | Command | 1 | 2 | 4 | 8 | 16 | Speed-up |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `legacy` | 4.58 | 2.88 | 1.80 | 0.65 | 0.45 | 10× |
-| `profile` | 4.95 | 3.27 | 1.78 | 0.70 | 0.46 | 11× |
+| `legacy` | 4.58 | 2.87 | 1.80 | 0.65 | 0.45 | 10× |
+| `profile` | 4.95 | 3.27 | 1.77 | 0.70 | 0.46 | 11× |
 | `profile --emit pmdtools-0.60` | 6.39 | 4.68 | 1.78 | 1.03 | 0.58 | 11× |
 | `profile --emit mapdamage-2.2.3` | 9.61 | 7.95 | 3.19 | 2.23 | 1.36 | 7.1× |
 | pmdshodh | 14.8 | 8.66 | 4.42 | 2.86 | 2.33 | 6.4× |

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400" font-family="Helvetica, Arial, sans-serif" role="img">
+<rect width="800" height="400" fill="#ffffff"/>
+<text x="20.0" y="28.0" text-anchor="start" fill="#191919" font-size="15" font-weight="600">Damage profile, tables only</text>
+<text x="20.0" y="48.0" text-anchor="start" fill="#666666" font-size="12" font-weight="400">Peak memory, one thread, motala12-1m, 1,000,660 reads. Logarithmic axis; less is better</text>
+<line x1="300.0" y1="70.0" x2="300.0" y2="360.0" stroke="#e6e6e6" stroke-width="1" stroke-linecap="round"/>
+<text x="300.0" y="378.0" text-anchor="middle" fill="#666666" font-size="11" font-weight="400">1 MiB</text>
+<line x1="397.5" y1="70.0" x2="397.5" y2="360.0" stroke="#e6e6e6" stroke-width="1" stroke-linecap="round"/>
+<text x="397.5" y="378.0" text-anchor="middle" fill="#666666" font-size="11" font-weight="400">10 MiB</text>
+<line x1="495.0" y1="70.0" x2="495.0" y2="360.0" stroke="#e6e6e6" stroke-width="1" stroke-linecap="round"/>
+<text x="495.0" y="378.0" text-anchor="middle" fill="#666666" font-size="11" font-weight="400">100 MiB</text>
+<line x1="592.5" y1="70.0" x2="592.5" y2="360.0" stroke="#e6e6e6" stroke-width="1" stroke-linecap="round"/>
+<text x="592.5" y="378.0" text-anchor="middle" fill="#666666" font-size="11" font-weight="400">1,000 MiB</text>
+<line x1="690.0" y1="70.0" x2="690.0" y2="360.0" stroke="#e6e6e6" stroke-width="1" stroke-linecap="round"/>
+<text x="690.0" y="378.0" text-anchor="middle" fill="#666666" font-size="11" font-weight="400">10,000 MiB</text>
+<text x="286.0" y="91.0" text-anchor="end" fill="#191919" font-size="12" font-weight="600">damageprofiler-rs legacy</text>
+<circle cx="379.1" cy="87.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>damageprofiler-rs legacy: 6.5 MiB</title></circle>
+<text x="390.1" y="91.0" text-anchor="start" fill="#191919" font-size="12" font-weight="600">6.5 MiB</text>
+<text x="286.0" y="117.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">DamageProfiler 1.1</text>
+<circle cx="650.4" cy="113.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>DamageProfiler 1.1: 3.8 GiB</title></circle>
+<text x="661.4" y="117.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">3.8 GiB</text>
+<text x="286.0" y="143.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">DamageProfiler 0.4.9</text>
+<circle cx="613.6" cy="139.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>DamageProfiler 0.4.9: 1.6 GiB</title></circle>
+<text x="624.6" y="143.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">1.6 GiB</text>
+<text x="286.0" y="169.0" text-anchor="end" fill="#191919" font-size="12" font-weight="600">damageprofiler-rs profile-mapdamage</text>
+<circle cx="560.0" cy="165.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>damageprofiler-rs profile-mapdamage: 464 MiB</title></circle>
+<text x="571.0" y="169.0" text-anchor="start" fill="#191919" font-size="12" font-weight="600">464 MiB</text>
+<text x="286.0" y="195.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">mapDamage 2.2.3</text>
+<circle cx="528.1" cy="191.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>mapDamage 2.2.3: 218 MiB</title></circle>
+<text x="539.1" y="195.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">218 MiB</text>
+<text x="286.0" y="221.0" text-anchor="end" fill="#191919" font-size="12" font-weight="600">damageprofiler-rs profile-pmdtools</text>
+<circle cx="378.7" cy="217.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>damageprofiler-rs profile-pmdtools: 6.4 MiB</title></circle>
+<text x="389.7" y="221.0" text-anchor="start" fill="#191919" font-size="12" font-weight="600">6.4 MiB</text>
+<text x="286.0" y="247.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">PMDtools 0.60</text>
+<circle cx="413.0" cy="243.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>PMDtools 0.60: 14 MiB</title></circle>
+<text x="424.0" y="247.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">14 MiB</text>
+<text x="286.0" y="273.0" text-anchor="end" fill="#191919" font-size="12" font-weight="600">damageprofiler-rs profile</text>
+<circle cx="377.7" cy="269.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>damageprofiler-rs profile: 6.3 MiB</title></circle>
+<text x="388.7" y="273.0" text-anchor="start" fill="#191919" font-size="12" font-weight="600">6.3 MiB</text>
+<text x="286.0" y="299.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">bam2prof 1.1.3</text>
+<circle cx="404.6" cy="295.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>bam2prof 1.1.3: 12 MiB</title></circle>
+<text x="415.6" y="299.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">12 MiB</text>
+<text x="286.0" y="325.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">pmdshodh 0.4.2</text>
+<circle cx="420.2" cy="321.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>pmdshodh 0.4.2: 17 MiB</title></circle>
+<text x="431.2" y="325.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">17 MiB</text>
+<text x="286.0" y="351.0" text-anchor="end" fill="#191919" font-size="12" font-weight="400">metaDMG-cpp 0.5.4</text>
+<circle cx="429.5" cy="347.0" r="5" fill="#8c8c8c" stroke="#ffffff" stroke-width="2"><title>metaDMG-cpp 0.5.4: 21 MiB</title></circle>
+<text x="440.5" y="351.0" text-anchor="start" fill="#191919" font-size="12" font-weight="400">21 MiB</text>
+</svg>
