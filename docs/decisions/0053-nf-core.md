@@ -22,5 +22,5 @@
 
 - The tests of both modules pass. The text files and `dmgprof.json` of `legacy` have the checksums that nf-core recorded for its module of the Java tool: 30 of 30 files, in three tests.
 - `nf-core modules lint` 4.2.2 finds two things in each module: the version and the list of containers, which are missing on purpose.
-- nf-core/eager's profile `test`, without genotyping, metagenomics and consensus, run with the Java tool and then with the patch: RESULT
+- nf-core/eager's profile `test`, without genotyping, metagenomics and consensus, run with the Java tool and then with the patch: for its three libraries, the 30 text files and `dmgprof.json` files are the same, and so are MultiQC's table of the damage and its general statistics. The plots are drawn differently, and the log is missing.
 - Not tried: Singularity and Conda, for lack of a package.
