@@ -27,4 +27,6 @@
     - [Rescaling base qualities](tutorials/rescaling.md) before calling variants
     - [Finding ancient reads](tutorials/pmd-filtering.md) by their PMD score
 
+If you know one of the original tools, start with the guide that maps its options and files: [DamageProfiler](migration/damageprofiler.md), [mapDamage2](migration/mapdamage.md), [PMDtools](migration/pmdtools.md).
+
 The pages under *Commands* list [every option](commands/index.md), those under *Output* [every file](files.md) and column.

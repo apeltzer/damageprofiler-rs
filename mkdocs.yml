@@ -72,6 +72,10 @@ nav:
       - UDG and single-stranded libraries: tutorials/library-types.md
       - Rescaling base qualities: tutorials/rescaling.md
       - Finding ancient reads: tutorials/pmd-filtering.md
+  - Changing over:
+      - From DamageProfiler: migration/damageprofiler.md
+      - From mapDamage2: migration/mapdamage.md
+      - From PMDtools: migration/pmdtools.md
   - Commands:
       - Overview: commands/index.md
       - profile: commands/profile.md
