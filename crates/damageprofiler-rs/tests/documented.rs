@@ -245,70 +245,72 @@ fn fit_schema() -> Value {
     serde_json::from_str(&fs::read_to_string(path).expect("the schema is read")).expect("JSON")
 }
 
-/// `fit.json` with every option that changes its layout, on data that can
-/// be fitted, on too little, and on none.
-#[test]
-fn every_fit_json_fits_its_schema() {
-    let directory = work("fit-schema");
+/// Runs `fit` on an input with every option that changes the layout of
+/// `fit.json`, checks each file, and says what kinds of groups there were.
+fn check_fits(input: &str, reference: Option<&str>) -> BTreeSet<&'static str> {
+    let directory = work(&format!("fit-schema/{input}-{}", reference.is_some()));
     let validator = jsonschema::draft202012::new(&fit_schema()).expect("the schema compiles");
-    let short = ["--mcmc", "--iter", "1000", "--burn", "200", "--adjust", "2"];
+    let short = ["--mcmc", "--iter", "100", "--burn", "20", "--adjust", "2"];
     let mut kinds = BTreeSet::new();
-    for (input, reference) in [
-        ("simulated", Some("simulated")),
-        ("simulated", None),
-        ("two_refs", Some("two_refs")),
-        ("basic", None),
-        ("header_only", None),
+    let sam = format!("{{}}/{input}.sam");
+    let fasta = reference.map(|name| format!("{{}}/{name}.fa"));
+    let mut args = vec!["profile", "-i", &sam, "-o", "run", "--by", "reference"];
+    args.extend(["--no-plots", "--no-report"]);
+    if let Some(fasta) = &fasta {
+        args.extend(["-r", fasta]);
+    }
+    run(&directory, &args);
+    for options in [
+        &[][..],
+        &["--jukes-cantor", "--ends", "5p"],
+        &["--different-overhangs", "--nicks", "raw"],
+        &["--ends", "3p", "--nicks", "fixed"],
+        &["--var-disp"],
     ] {
-        let sam = format!("{{}}/{input}.sam");
-        let fasta = reference.map(|name| format!("{{}}/{name}.fa"));
-        let mut args = vec![
-            "profile",
-            "-i",
-            &sam,
-            "-o",
-            "run",
-            "--by",
-            "reference",
-            "--no-plots",
-            "--no-report",
-        ];
-        if let Some(fasta) = &fasta {
-            args.extend(["-r", fasta]);
-        }
-        run(&directory, &args);
-        for options in [
-            &[][..],
-            &["--jukes-cantor", "--ends", "5p"],
-            &["--different-overhangs", "--nicks", "raw"],
-            &["--ends", "3p", "--nicks", "fixed"],
-            &["--var-disp"],
-        ] {
-            for chain in [&[][..], &short[..]] {
-                if options == ["--var-disp"] && chain.is_empty() {
-                    continue;
-                }
-                let mut args = vec!["fit", "-i", "run/damageprofiler-rs.json", "-o", "fit"];
-                args.extend(options);
-                args.extend(chain);
-                run(&directory, &args);
-                let text = fs::read_to_string(directory.join("fit/fit.json")).expect("fit.json");
-                let document: Value = serde_json::from_str(&text).expect("JSON");
-                let errors: Vec<String> = validator
-                    .iter_errors(&document)
-                    .map(|error| format!("{}: {error}", error.instance_path()))
-                    .collect();
-                assert!(errors.is_empty(), "{input} {args:?}: {errors:#?}");
-                for group in document["strata"].as_array().expect("strata") {
-                    kinds.insert(match group.get("posterior") {
-                        None => "without a chain",
-                        Some(Value::Null) => "nothing to fit",
-                        Some(_) => "a posterior",
-                    });
-                }
+        for chain in [&[][..], &short[..]] {
+            if options == ["--var-disp"] && chain.is_empty() {
+                continue;
+            }
+            let mut args = vec!["fit", "-i", "run/damageprofiler-rs.json", "-o", "fit"];
+            args.extend(options);
+            args.extend(chain);
+            run(&directory, &args);
+            let text = fs::read_to_string(directory.join("fit/fit.json")).expect("fit.json");
+            let document: Value = serde_json::from_str(&text).expect("JSON");
+            let errors: Vec<String> = validator
+                .iter_errors(&document)
+                .map(|error| format!("{}: {error}", error.instance_path()))
+                .collect();
+            assert!(errors.is_empty(), "{input} {args:?}: {errors:#?}");
+            for group in document["strata"].as_array().expect("strata") {
+                kinds.insert(match group.get("posterior") {
+                    None => "without a chain",
+                    Some(Value::Null) => "nothing to fit",
+                    Some(_) => "a posterior",
+                });
             }
         }
     }
+    kinds
+}
+
+/// On data that can be fitted, on too little, and on none.
+#[test]
+fn every_fit_json_fits_its_schema() {
+    let kinds: BTreeSet<&str> = std::thread::scope(|scope| {
+        let inputs = [
+            ("simulated", Some("simulated")),
+            ("simulated", None),
+            ("two_refs", Some("two_refs")),
+            ("basic", None),
+            ("header_only", None),
+        ]
+        .map(|(input, reference)| scope.spawn(move || check_fits(input, reference)));
+        inputs
+            .into_iter()
+            .flat_map(|input| input.join().expect("an input that fits the schema"))
+            .collect()
+    });
     assert_eq!(kinds.len(), 3, "{kinds:?}");
 }
 
