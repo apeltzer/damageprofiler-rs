@@ -15,6 +15,7 @@
 - **The package has no program with the name `damageprofiler`**, which belongs to the package of the Java tool (OP-04 in PLAN.md). The recipe tests that, so both can be in one environment.
 - **The licences of the libraries** are collected by `cargo-bundle-licenses`, as Bioconda's guidelines say. It finds none for noodles, so the copy in `contrib/licences` goes in too.
 - **CI builds it as Bioconda does**, with `bioconda-utils`: lint, package, and the container with the tests of the recipe in it. Then the container and a build of the same commit profile the same reads and have to write the same files. It runs on pull requests that touch the recipe or the locked versions.
+- **The tests of the recipe make their own input and remove their output.** Bioconda runs them again in the container, without the files of the recipe and as root. The first tries failed on both.
 
 ## Checked
 

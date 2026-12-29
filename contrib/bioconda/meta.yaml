@@ -31,6 +31,8 @@ test:
     - test -s profile/report.html
     - damageprofiler-rs legacy -i reads.sam -o legacy
     - test -s legacy/dmgprof.json
+    # The container test runs as root, and folders of root cannot be cleaned up after it.
+    - rm -r profile legacy
     # The Java tool has this name in its own package.
     - test ! -e "${PREFIX}/bin/damageprofiler"
 
