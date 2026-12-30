@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## Unreleased
 
+### Added
+
+- The package is in Bioconda, for Linux and macOS, on Intel or AMD and on ARM or Apple processors.
+- The nf-core modules in `contrib/nf-core` name that package and its containers.
+
 ## 1.0.0 - 2026-12-29
 
 The first release: a Rust rewrite of DamageProfiler that also covers what mapDamage2 and PMDtools offer. It is a single program for Linux and macOS and needs no Java, R or Python.

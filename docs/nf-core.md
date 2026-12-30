@@ -1,6 +1,6 @@
 # nf-core
 
-There are two modules for [nf-core](https://nf-co.re) pipelines and a patch for [nf-core/eager](https://nf-co.re/eager). They are in [`contrib/nf-core`](https://github.com/apeltzer/damageprofiler-rs/tree/main/contrib/nf-core) and not yet part of nf-core, which needs a release and its Bioconda package first.
+There are two modules for [nf-core](https://nf-co.re) pipelines and a patch for [nf-core/eager](https://nf-co.re/eager). They are in [`contrib/nf-core`](https://github.com/apeltzer/damageprofiler-rs/tree/main/contrib/nf-core) and not yet part of nf-core. The modules are proposed there: [`damageprofilerrs/legacy`](https://github.com/nf-core/modules/pull/14651) and [`damageprofilerrs/profile`](https://github.com/nf-core/modules/pull/14653). Until they are merged, copy them from `contrib/nf-core/modules` into the pipeline; they name the Bioconda package and containers of version 1.0.0.
 
 ## The modules
 
@@ -49,7 +49,7 @@ process {
 }
 ```
 
-MultiQC reads the output of `legacy`, but not yet that of `profile`.
+MultiQC reads the output of `legacy`, but not yet that of `profile`; a [change to MultiQC](https://github.com/MultiQC/MultiQC/pull/3893) is proposed.
 
 ## nf-core/eager
 

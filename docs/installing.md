@@ -29,13 +29,26 @@ The programs are not signed with an Apple certificate. If macOS refuses to start
 
 ## With Conda or a container
 
-The package for [Bioconda](https://bioconda.github.io) is submitted after the first release. Once it is there:
+The package is in [Bioconda](https://anaconda.org/bioconda/damageprofiler-rs), for Linux and macOS, on Intel or AMD and on ARM or Apple processors:
 
 ```sh
 conda install -c conda-forge -c bioconda damageprofiler-rs
 ```
 
-[BioContainers](https://biocontainers.pro) makes a container of every Bioconda package, for Docker, Podman, Singularity and Apptainer. Its name is `quay.io/biocontainers/damageprofiler-rs`, with the version and build as the tag. The package can be installed next to the one of the Java tool, `damageprofiler`.
+It can be installed next to the package of the Java tool, `damageprofiler`.
+
+These containers have the package in them. They are the ones of the [nf-core modules](nf-core.md):
+
+| Processor | Container for Docker or Podman |
+| --- | --- |
+| Intel or AMD | `community.wave.seqera.io/library/damageprofiler-rs:1.0.0--92e8e4a7af14b3e5` |
+| ARM | `community.wave.seqera.io/library/damageprofiler-rs:1.0.0--34e5608cf6b013be` |
+
+```sh
+docker run --rm -v "$PWD:$PWD" -w "$PWD" \
+    community.wave.seqera.io/library/damageprofiler-rs:1.0.0--92e8e4a7af14b3e5 \
+    damageprofiler-rs profile -i sample.bam -o results/
+```
 
 ## With Cargo
 
