@@ -7,8 +7,8 @@ process DAMAGEPROFILERRS_PROFILE {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
-        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/SINGULARITY/data'
-        : 'community.wave.seqera.io/library/damageprofiler-rs:VERSION--DOCKER'}"
+        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/76/76ffc037c1ad481d3fc6711de206e88b68e785445d8f862b0e531aaa998a4710/data'
+        : 'community.wave.seqera.io/library/damageprofiler-rs:1.0.0--92e8e4a7af14b3e5'}"
 
     input:
     tuple val(meta), path(input), path(index)

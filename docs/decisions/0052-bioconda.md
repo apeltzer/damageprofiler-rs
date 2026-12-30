@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-29 |
+| Status | Accepted on 2026-12-29. In Bioconda since 2026-12-30: [bioconda-recipes #74147](https://github.com/bioconda/bioconda-recipes/pull/74147) |
 | Issue | M8-08 |
 | Question | How the program gets into Bioconda, and from where the container comes |
 | Code | [`contrib/bioconda`](../../contrib/bioconda), [`bioconda.yml`](../../.github/workflows/bioconda.yml), `recipe` in [`xtask/src/release.rs`](../../xtask/src/release.rs) |
@@ -22,4 +22,10 @@
 - Lint of bioconda-utils 6.1.1: no complaints.
 - Package and container on Linux x86_64 and aarch64: in CI, see above.
 - Package on macOS with Apple silicon: built and tested by hand with conda-build 26.11.0.
-- Not tried: macOS on Intel. Bioconda's own CI will build it.
+- Package on macOS with Intel: built and tested by Bioconda's CI, and by hand under Rosetta.
+
+## After the release
+
+- **All four packages are in Bioconda.** The upload for Linux on ARM failed at first: several platforms were uploaded at once, and each tried to register the new name. Repeating the job was enough.
+- **A build for Intel with the SDK of macOS 27.3 fails.** The `strip` of Conda's tools leaves the string table of the procedural macros misaligned, and macOS 27 does not load them. It works with the SDK 26.5, and Bioconda uses 11.3, so the recipe was not changed. `export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none` in `build.sh` avoids it.
+- **The container of BioContainers was not public on 2026-12-30**: quay.io refused access to `biocontainers/damageprofiler-rs`. The documentation names the containers of the nf-core modules instead.

@@ -10,13 +10,13 @@ Damage patterns of ancient DNA from SAM, BAM and CRAM files: a Rust rewrite of [
 
 ## Install
 
-Download the program for Linux or macOS from the [releases](https://github.com/apeltzer/damageprofiler-rs/releases), or build it with Rust 1.91 or later:
+For Linux and macOS, from [Bioconda](https://anaconda.org/bioconda/damageprofiler-rs):
 
 ```sh
-cargo install --locked damageprofiler-rs
+conda install -c conda-forge -c bioconda damageprofiler-rs
 ```
 
-[Installing](docs/installing.md) has the details and the other ways.
+Or download the program from the [releases](https://github.com/apeltzer/damageprofiler-rs/releases). [Installing](docs/installing.md) has the details, containers, and how to build it with Cargo.
 
 ## Use
 
@@ -51,7 +51,7 @@ It reproduces the known defects of the Java tool on purpose; `--compat fixed` co
 - [Start page](docs/index.md), with tutorials on [a single genome](docs/tutorials/single-genome.md), [many references](docs/tutorials/many-references.md), [UDG and single-stranded libraries](docs/tutorials/library-types.md), [rescaling](docs/tutorials/rescaling.md) and [finding ancient reads](docs/tutorials/pmd-filtering.md)
 - Changing over from [DamageProfiler](docs/migration/damageprofiler.md), [mapDamage2](docs/migration/mapdamage.md) or [PMDtools](docs/migration/pmdtools.md)
 - [All files that are written](docs/files.md)
-- [nf-core modules](docs/nf-core.md), which are ready but not yet part of nf-core
+- [nf-core modules](docs/nf-core.md), which are proposed to nf-core
 - [How to contribute](CONTRIBUTING.md), the [plan](PLAN.md) and the [decisions with their evidence](docs/decisions)
 
 ## Validation status
@@ -65,7 +65,7 @@ The [validation report](docs/validation.md) says for each feature what it was co
 | `score`, `rescale` and `trim` with `--compat` | PMDtools 0.60, mapDamage 2.2.3, bamUtil 1.0.15 | The same scores, qualities and reads, but for registered differences |
 | `fit` | Simulations, mapDamage 2.2.3, metaDMG, PyDamage, ngsBriggs | Every parameter within 0.007 of the truth with 100,000 reads |
 
-**Known gaps:** single-stranded libraries without UDG treatment were tested on simulated reads only. MultiQC does not read the output of `profile` yet; a [change to MultiQC](docs/decisions/0015-multiqc.md) is prepared. Windows was not tried.
+**Known gaps:** single-stranded libraries without UDG treatment were tested on simulated reads only. MultiQC does not read the output of `profile` yet; a [change to MultiQC](https://github.com/MultiQC/MultiQC/pull/3893) is proposed. Windows was not tried.
 
 ## Credits and citation
 

@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-20. The proposal has not been submitted to MultiQC |
+| Status | Accepted on 2026-12-20. Submitted on 2026-12-30: [MultiQC #3893](https://github.com/MultiQC/MultiQC/pull/3893), with test data in [test-data #426](https://github.com/MultiQC/test-data/pull/426) |
 | Issue | M3-07 |
 | Question | [PLAN.md](../../PLAN.md), milestone M3: "Confirm the existing MultiQC module works unchanged; propose native-JSON support upstream". OP-16: "Extend the existing module to accept `tool_name: damageprofiler-rs`, as was done for dedup-rs" |
-| Code | [`contrib/multiqc/damageprofiler-rs.patch`](../../contrib/multiqc/damageprofiler-rs.patch), a change to MultiQC; the MultiQC step of [`xtask/src/differential.rs`](../../xtask/src/differential.rs) |
+| Code | [MultiQC #3893](https://github.com/MultiQC/MultiQC/pull/3893); the MultiQC step of [`xtask/src/differential.rs`](../../xtask/src/differential.rs) |
 | Evidence | [`tests/differential/record.md`](../../tests/differential/record.md); the tests inside the patch; the runs below |
 
 ## What works today
@@ -17,7 +17,7 @@
 ## Decision
 
 - **Support for `profile` goes into the existing DamageProfiler module**, not into a new module, as with dedup-rs (MultiQC #3815). The plots and the General Statistics columns are those of DamageProfiler, so samples of both tools appear side by side and pipelines keep their MultiQC configuration.
-- **The change** ([`contrib/multiqc/damageprofiler-rs.patch`](../../contrib/multiqc/damageprofiler-rs.patch), against MultiQC main at 6dfee3f4c791):
+- **The change**, as first written against MultiQC main at 6dfee3f4c791:
   - The search key `damageprofiler` gets a second pattern: a `.json` file with `"tool_name": "damageprofiler-rs"` in its first five lines. `profile` writes that key on the second line.
   - Such a file is read by a new method of the module. It takes the numbers of all reads, the first entry of `strata`:
     - the `C>T` curve at the 5' end and the `G>A` curve at the 3' end;
@@ -30,7 +30,7 @@
   - A frequency is `null` where no read had the reference base at that position. The two plots leave such a position out; without that, a run without reads stops the module. MultiQC's General Statistics already skip a `null`, so that code is unchanged.
   - A summary file of a format other than 1.x is skipped with a warning.
 - **Only all reads.** The groups of `--by` would each need a sample name and would multiply the samples of a report. They can follow if someone asks for them.
-- **The patch is kept here until damageprofiler-rs has a release.** MultiQC lists the version it reads, and a module for a tool without a release would point users at version 0.0.0. When a release exists, the fixtures of the test should be made again with it, and the patch rebased onto MultiQC main. Then it can be submitted as a pull request. Submitting it is left to the maintainer.
+- **The patch was kept in this repository until damageprofiler-rs had a release.** MultiQC lists the version it reads, and a module for a tool without a release would point users at version 0.0.0. When a release exists, the fixtures of the test should be made again with it, and the patch rebased onto MultiQC main. Then it can be submitted as a pull request. Submitting it is left to the maintainer.
 - **Not changed: the metadata of `legacy`'s `dmgprof.json`.** It names DamageProfiler 1.1, also with `--compat fixed` (PLAN, open since M1-08). Naming damageprofiler-rs there would break the byte-for-byte equality of the default mode. In fixed mode it would need a matching change to MultiQC, which reads only `metadata.version`.
 
 ## How the proposal was tested
@@ -73,3 +73,11 @@ The patch was applied to MultiQC main at 6dfee3f4c791 and installed with its dev
 
 - **A test in this repository's CI** that runs the patch. MultiQC main changes, and the patch would have to follow it. The summary file's format 1.0 is fixed by its schema, and every key the patch reads is part of it.
 - **The groups of `--by`** as samples, see above.
+
+## As submitted
+
+The change was made again for version 1.0.0 and MultiQC main at bc2459c7, and the patch was removed from this repository. It differs from the one above in three points:
+
+- **Single-stranded libraries show C>T at the 3' end**, in a plot and a column of their own. The first version always took G>A. For the single-stranded sample I20653, that would have shown 0.4 % where the damage is 10.5 %.
+- **The tests read real output**, which is in MultiQC's repository for test data, as its rules now ask: two mammoth captures, one of them also from standard input, a share of I20653, and a file without reads.
+- **A summary file without an expected key stops the module** instead of being skipped with a warning, also by MultiQC's rules.
