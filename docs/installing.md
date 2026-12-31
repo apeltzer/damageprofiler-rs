@@ -37,7 +37,7 @@ conda install -c conda-forge -c bioconda damageprofiler-rs
 
 It can be installed next to the package of the Java tool, `damageprofiler`.
 
-These containers have the package in them. They are the ones of the [nf-core modules](nf-core.md):
+These containers have the package in them. They are the ones of the [nf-core modules](https://github.com/nf-core/modules/tree/master/modules/nf-core/damageprofilerrs):
 
 | Processor | Container for Docker or Podman |
 | --- | --- |

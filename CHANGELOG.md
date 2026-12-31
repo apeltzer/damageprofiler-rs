@@ -7,7 +7,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - The package is in Bioconda, for Linux and macOS, on Intel or AMD and on ARM or Apple processors.
-- The nf-core modules in `contrib/nf-core` name that package and its containers.
+
+### Removed
+
+- The Bioconda recipe, the nf-core modules and the patch for nf-core/eager in `contrib`, and `docs/nf-core.md`. The recipe and the modules are kept by [Bioconda](https://github.com/bioconda/bioconda-recipes/tree/master/recipes/damageprofiler-rs) and [nf-core](https://github.com/nf-core/modules/tree/master/modules/nf-core/damageprofilerrs).
 
 ## 1.0.0 - 2026-12-29
 

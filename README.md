@@ -51,7 +51,7 @@ It reproduces the known defects of the Java tool on purpose; `--compat fixed` co
 - [Start page](docs/index.md), with tutorials on [a single genome](docs/tutorials/single-genome.md), [many references](docs/tutorials/many-references.md), [UDG and single-stranded libraries](docs/tutorials/library-types.md), [rescaling](docs/tutorials/rescaling.md) and [finding ancient reads](docs/tutorials/pmd-filtering.md)
 - Changing over from [DamageProfiler](docs/migration/damageprofiler.md), [mapDamage2](docs/migration/mapdamage.md) or [PMDtools](docs/migration/pmdtools.md)
 - [All files that are written](docs/files.md)
-- [nf-core modules](docs/nf-core.md), which are proposed to nf-core
+- Modules for Nextflow pipelines are in [nf-core/modules](https://github.com/nf-core/modules/tree/master/modules/nf-core/damageprofilerrs)
 - [How to contribute](CONTRIBUTING.md), the [plan](PLAN.md) and the [decisions with their evidence](docs/decisions)
 
 ## Validation status

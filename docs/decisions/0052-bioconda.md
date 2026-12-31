@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-29. In Bioconda since 2026-12-30: [bioconda-recipes #74147](https://github.com/bioconda/bioconda-recipes/pull/74147) |
+| Status | Accepted on 2026-12-29. In Bioconda since 2026-12-30: [bioconda-recipes #74147](https://github.com/bioconda/bioconda-recipes/pull/74147). Changed on 2026-12-31: the files are no longer kept here ([0054](0054-packaging-elsewhere.md)) |
 | Issue | M8-08 |
 | Question | How the program gets into Bioconda, and from where the container comes |
-| Code | [`contrib/bioconda`](../../contrib/bioconda), [`bioconda.yml`](../../.github/workflows/bioconda.yml), `recipe` in [`xtask/src/release.rs`](../../xtask/src/release.rs) |
+| Code | [Bioconda's recipe](https://github.com/bioconda/bioconda-recipes/tree/master/recipes/damageprofiler-rs); until 0054, [`contrib/bioconda`](https://github.com/apeltzer/damageprofiler-rs/tree/ebbde5e2d715d538a48a9258d45678c51c95bc06/contrib/bioconda) |
 
 ## Decided
 

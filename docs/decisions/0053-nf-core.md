@@ -2,10 +2,10 @@
 
 | | |
 | --- | --- |
-| Status | Accepted on 2026-12-29. The modules were proposed on 2026-12-30: [nf-core/modules #14651](https://github.com/nf-core/modules/pull/14651) and [#14653](https://github.com/nf-core/modules/pull/14653). The patch for eager was not |
+| Status | Accepted on 2026-12-29. The modules were proposed on 2026-12-30: [nf-core/modules #14651](https://github.com/nf-core/modules/pull/14651) and [#14653](https://github.com/nf-core/modules/pull/14653). The patch for eager was not. Changed on 2026-12-31: the files are no longer kept here ([0054](0054-packaging-elsewhere.md)) |
 | Issue | M8-09 |
 | Question | How the program gets into nf-core's pipelines, and what `legacy` does with `-Xmx` |
-| Code | [`contrib/nf-core`](../../contrib/nf-core), [`nf-core.yml`](../../.github/workflows/nf-core.yml), `is_for_java` in [`legacy.rs`](../../crates/damageprofiler-rs/src/legacy.rs) |
+| Code | [nf-core's modules](https://github.com/nf-core/modules/tree/master/modules/nf-core/damageprofilerrs); until 0054, [`contrib/nf-core`](https://github.com/apeltzer/damageprofiler-rs/tree/ebbde5e2d715d538a48a9258d45678c51c95bc06/contrib/nf-core); `is_for_java` in [`legacy.rs`](../../crates/damageprofiler-rs/src/legacy.rs) |
 
 ## Decided
 

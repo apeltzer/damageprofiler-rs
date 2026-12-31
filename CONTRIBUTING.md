@@ -129,7 +129,7 @@ Floating-point methods whose precision Rust leaves open, such as `powi`, `exp` a
 A tag starts the workflow `release.yml`, which builds and checks the program for four platforms and makes a draft of a release. Publishing the draft and uploading to crates.io are done by hand, because neither can be taken back: crates.io never gives a version number out twice.
 
 1. Look for new releases of the original tools ([docs/upstream-versions.md](docs/upstream-versions.md)), and make the pictures again with `cargo xtask screenshots`.
-2. Set the version in `Cargo.toml`, `crates/damageprofiler-rs/Cargo.toml` and `benches/Cargo.toml`, and run `cargo check`, which updates `Cargo.lock`. The tests of the nf-core modules record the version too: `contrib/nf-core/test.sh --update-snapshot`.
+2. Set the version in `Cargo.toml`, `crates/damageprofiler-rs/Cargo.toml` and `benches/Cargo.toml`, and run `cargo check`, which updates `Cargo.lock`.
 3. In `CHANGELOG.md`, put `## 1.0.0 - 2027-01-31`, with the version and the date, under "Unreleased". That section becomes the text of the release.
 4. For the first release, take "no release" out of `README.md`, `docs/index.md` and `docs/installing.md`.
 5. `cargo xtask release check --tag v1.0.0` names what is still missing. Merge the pull request.
@@ -137,8 +137,7 @@ A tag starts the workflow `release.yml`, which builds and checks the program for
 7. When the workflow is done, look at the draft on GitHub, download the archive for your machine and run the program.
 8. Upload the packages from the tagged commit: `cargo login`, then `cargo publish --locked -p damageprofiler-core -p damageprofiler-rs`.
 9. Publish the draft on GitHub.
-10. For Bioconda, run `cargo xtask release recipe`. Bioconda's bot proposes a new version by itself; if it does not, copy `target/bioconda/recipes/damageprofiler-rs` into a fork of [bioconda-recipes](https://github.com/bioconda/bioconda-recipes) and open a pull request. A change of the recipe goes into `contrib/bioconda` too.
-11. For nf-core, once Bioconda has the package for all four platforms: in a fork of [nf-core/modules](https://github.com/nf-core/modules), put the version into the `environment.yml` of both modules, run `nf-core modules containers create` for each, record the tests again and open a pull request. Copy the modules back to `contrib/nf-core/modules`. After that, `contrib/nf-core/eager.patch` can be proposed to nf-core/eager.
+10. Bioconda and nf-core have the recipe and the modules in their own repositories, and new versions are proposed there: Bioconda's bot does so by itself, and the nf-core modules follow once Bioconda has the package. The recipe needs `contrib/licences/noodles.txt`, so that file stays where it is.
 
 If the workflow fails, nothing has been published: delete the tag, fix the problem and tag again. A version with a hyphen, such as `1.0.0-rc.1`, becomes a pre-release. To build the archives without a release, start the workflow by hand; they are kept with the run for 30 days.
 
