@@ -73,7 +73,7 @@ nf-core/eager 2 runs this version. `legacy` does not take these options, only th
 | `-xaxis_histo_id_min`, `-xaxis_histo_id_max`, `-xaxis_histo_length_min`, `-xaxis_histo_length_max` | none | |
 | `-version` | `legacy -v` | |
 
-For pipelines in Nextflow, see [nf-core](../nf-core.md).
+For pipelines in Nextflow, nf-core has the module [`damageprofilerrs/legacy`](https://github.com/nf-core/modules/tree/master/modules/nf-core/damageprofilerrs/legacy), with the inputs and the output `results` of its module `damageprofiler`.
 
 Version 0.4.9 writes to `<output>/<name of the input>/`, and 1.1 and `legacy` write to `<output>/`.
 

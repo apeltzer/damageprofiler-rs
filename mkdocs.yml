@@ -76,7 +76,6 @@ nav:
       - From DamageProfiler: migration/damageprofiler.md
       - From mapDamage2: migration/mapdamage.md
       - From PMDtools: migration/pmdtools.md
-      - nf-core: nf-core.md
   - Commands:
       - Overview: commands/index.md
       - profile: commands/profile.md
